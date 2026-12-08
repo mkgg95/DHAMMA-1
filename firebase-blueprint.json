@@ -1,0 +1,240 @@
+{
+  "entities": {
+    "Teacher": {
+      "title": "Teacher",
+      "description": "A Myanmar Buddhist Sayadaw / Dhamma teacher profile. Public read, Admin write-only.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "titleHonorific": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "monastery": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lineage": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "birthYear": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "audioCount": {
+          "type": "number"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "name",
+        "titleHonorific",
+        "monastery",
+        "lineage",
+        "birthYear",
+        "bio",
+        "photoUrl",
+        "audioCount",
+        "featured",
+        "sortOrder",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "DhammaCategory": {
+      "title": "DhammaCategory",
+      "description": "A Dhamma audio category. Public read, Admin write-only.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["name", "slug", "description", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "DhammaAudio": {
+      "title": "DhammaAudio",
+      "description": "Authorized Dhamma audio metadata. Published tracks are public read; Admin write-only.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "teacherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "audioUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 1024,
+          "pattern": "^https://"
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["MP3", "M4A", "WAV", "OGG"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "playCount": {
+          "type": "number"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "downloadable": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "title",
+        "teacherId",
+        "teacherName",
+        "categoryId",
+        "categoryName",
+        "audioUrl",
+        "coverUrl",
+        "durationSec",
+        "format",
+        "description",
+        "playCount",
+        "featured",
+        "published",
+        "downloadable",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Pre-provisioned administrator role record (managed only in Firebase Console; client writes forbidden).",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "grantedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["email", "role", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Public read Sayadaw profiles; Admin write-only."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/DhammaCategory" },
+      "description": "Public read Dhamma categories; Admin write-only."
+    },
+    "/audios/{audioId}": {
+      "schema": { "$ref": "#/entities/DhammaAudio" },
+      "description": "Public read for published Dhamma audios; Admin full CRUD."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Console-provisioned admin role records; all client writes denied."
+    }
+  }
+}

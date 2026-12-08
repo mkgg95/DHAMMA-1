@@ -1,0 +1,177 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== Helper Primitives =====
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Verified Admin check:
+    // 1. Primary owner email verified by Firebase Auth, OR
+    // 2. Pre-provisioned document in /admins/{uid} (created ONLY via Firebase Console — zero client writes allowed).
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'bonainglin93@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 120 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSafeImageUrl(url) {
+      return url is string && url.size() <= 1024 && (
+        url == ''
+        || url.matches('^https://.*')
+        || url.matches('^/src/assets/images/.*')
+      );
+    }
+
+    // ===== Entity Validation Blueprints (Anti-Update-Gap) =====
+    function isValidTeacher(data) {
+      return data.keys().hasAll([
+          'name', 'titleHonorific', 'monastery', 'lineage', 'birthYear',
+          'bio', 'photoUrl', 'audioCount', 'featured', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'titleHonorific', 'monastery', 'lineage', 'birthYear',
+          'bio', 'photoUrl', 'audioCount', 'featured', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.titleHonorific is string && data.titleHonorific.size() <= 200
+        && data.monastery is string && data.monastery.size() <= 200
+        && data.lineage is string && data.lineage.size() <= 120
+        && data.birthYear is string && data.birthYear.size() <= 60
+        && data.bio is string && data.bio.size() <= 3000
+        && isSafeImageUrl(data.photoUrl)
+        && data.audioCount is number && data.audioCount >= 0 && data.audioCount <= 100000
+        && data.featured is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9-]+$')
+        && data.description is string && data.description.size() <= 400
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidAudio(data) {
+      return data.keys().hasAll([
+          'title', 'teacherId', 'teacherName', 'categoryId', 'categoryName',
+          'audioUrl', 'coverUrl', 'durationSec', 'format', 'description',
+          'playCount', 'featured', 'published', 'downloadable',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'title', 'teacherId', 'teacherName', 'categoryId', 'categoryName',
+          'audioUrl', 'coverUrl', 'durationSec', 'format', 'description',
+          'playCount', 'featured', 'published', 'downloadable',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 80 && data.teacherId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 160
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 80 && data.categoryId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 120
+        && data.audioUrl is string && data.audioUrl.size() >= 8 && data.audioUrl.size() <= 1024 && data.audioUrl.matches('^https://.*')
+        && isSafeImageUrl(data.coverUrl)
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.format in ['MP3', 'M4A', 'WAV', 'OGG']
+        && data.description is string && data.description.size() <= 2000
+        && data.playCount is number && data.playCount >= 0 && data.playCount <= 100000000
+        && data.featured is bool
+        && data.published is bool
+        && data.downloadable is bool
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt
+        && data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    // ===== Public Read / Admin-Only Write Catalog Collections =====
+    match /teachers/{teacherId} {
+      allow get: if isValidId(teacherId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(teacherId) && isValidTeacher(incoming());
+      allow update: if isAdmin() && isValidId(teacherId)
+        && isValidTeacher(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'titleHonorific', 'monastery', 'lineage', 'birthYear',
+          'bio', 'photoUrl', 'audioCount', 'featured', 'sortOrder', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming());
+      allow update: if isAdmin() && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'description', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /audios/{audioId} {
+      allow get: if isValidId(audioId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(audioId) && isValidAudio(incoming());
+      allow update: if isAdmin() && isValidId(audioId)
+        && isValidAudio(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'teacherId', 'teacherName', 'categoryId', 'categoryName',
+          'audioUrl', 'coverUrl', 'durationSec', 'format', 'description',
+          'playCount', 'featured', 'published', 'downloadable', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isAdmin() && isValidId(audioId);
+    }
+
+    // ===== Admin Role Registry (Strictly Read-Own; ZERO Client-Side Self-Creation or Writes) =====
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Default deny everything else (no public user accounts collection)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

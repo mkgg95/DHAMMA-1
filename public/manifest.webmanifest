@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "DHAMMA AUDIO",
+  "short_name": "DHAMMA AUDIO",
+  "description": "မြန်မာဗုဒ္ဓဘာသာ ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို အေးချမ်းတည်ငြိမ်စွာ နာယူနိုင်သော Dhamma Audio Library Application။",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#EEE6D3",
+  "theme_color": "#F5EFE2",
+  "lang": "my",
+  "categories": ["music", "education", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

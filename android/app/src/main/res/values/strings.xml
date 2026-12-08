@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DHAMMA AUDIO</string>
+    <string name="playback_channel_name">တရားတော် အသံဖွင့်စနစ်</string>
+    <string name="playback_channel_description">Notification Bar နှင့် Lock Screen တွင် တရားတော် အသံဖွင့် ထိန်းချုပ်မှုများ</string>
+</resources>

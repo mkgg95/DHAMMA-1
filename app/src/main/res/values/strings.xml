@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DHAMMA AUDIO</string>
+    <string name="app_subtitle">မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု</string>
+    <string name="playback_channel_name">တရားတော် အသံဖွင့်စနစ်</string>
+    <string name="playback_channel_description">Notification Bar နှင့် Lock Screen တွင် တရားတော် အသံဖွင့် ထိန်းချုပ်မှုများ</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_home">ပင်မ</string>
+    <string name="tab_dhamma">တရားတော်</string>
+    <string name="tab_teachers">ဆရာတော်</string>
+    <string name="tab_saved">သိမ်းထား</string>
+    <string name="tab_settings">ဆက်တင်</string>
+
+    <!-- Common labels -->
+    <string name="action_play">နားထောင်ရန်</string>
+    <string name="action_pause">ခေတ္တရပ်ရန်</string>
+    <string name="action_share">မျှဝေရန်</string>
+    <string name="action_close">ပိတ်ရန်</string>
+    <string name="action_cancel">မလုပ်တော့ပါ</string>
+    <string name="action_delete">ဖျက်ရန်</string>
+    <string name="action_retry">ပြန်ကြိုးစားရန်</string>
+    <string name="action_view_all">အားလုံးကြည့်ရန်</string>
+    <string name="offline_banner">အင်တာနက်ချိတ်ဆက်မှု ပြတ်တောက်နေပါသည် — Offline သိမ်းဆည်းထားသော တရားတော်များကို ဆက်လက်နာယူနိုင်ပါသည်</string>
+
+    <!-- Share messages -->
+    <string name="share_app_chooser">DHAMMA AUDIO ကို မျှဝေရန်</string>
+    <string name="share_app_text">DHAMMA AUDIO — မြန်မာဗုဒ္ဓဘာသာ ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို အေးချမ်းတည်ငြိမ်စွာ နာယူနိုင်သော Application။</string>
+    <string name="share_audio_chooser">တရားတော် မျှဝေရန်</string>
+</resources>

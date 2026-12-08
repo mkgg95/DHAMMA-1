@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="my">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>DHAMMA AUDIO</title>
+    <meta
+      name="description"
+      content="မြန်မာဗုဒ္ဓဘာသာ ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို အေးချမ်းတည်ငြိမ်စွာ နာယူနိုင်သော Dhamma Audio Library Application။"
+    />
+    <meta property="og:title" content="DHAMMA AUDIO" />
+    <meta
+      property="og:description"
+      content="မြန်မာဗုဒ္ဓဘာသာ ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို အေးချမ်းတည်ငြိမ်စွာ နာယူနိုင်သော Dhamma Audio Library Application။"
+    />
+    <meta name="application-name" content="DHAMMA AUDIO" />
+    <meta name="apple-mobile-web-app-title" content="DHAMMA AUDIO" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta property="og:site_name" content="DHAMMA AUDIO" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#F5EFE2" />
+    <link rel="preload" href="/fonts/PaOhMyanmarPyum.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Myanmar:wght@400;500;600;700&family=Padauk:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F7F2E8] text-[#2D2218] antialiased">
+    <div id="root"></div>
+    <script>
+      window.__dhammaDeferredInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__dhammaDeferredInstallPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__dhammaDeferredInstallPrompt = null;
+      });
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
