@@ -258,7 +258,7 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(res.getIdentifier("ic_launcher_background", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_foreground", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_notification_dhamma", "drawable", pkg) != 0)
-        assertTrue(res.getIdentifier("Theme_DhammaAudioPro_Splash", "style", pkg) != 0)
+        assertTrue(res.getIdentifier("Theme.DhammaAudioPro.Splash", "style", pkg) != 0)
         assertTrue(res.getIdentifier("firestore_database_id", "string", pkg) != 0)
         assertTrue(context.getString(R.string.app_name).isNotBlank())
     }
