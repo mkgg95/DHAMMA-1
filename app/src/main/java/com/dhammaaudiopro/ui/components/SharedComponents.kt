@@ -34,22 +34,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Landscape
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.SelfImprovement
-import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,8 +88,15 @@ import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
+import com.dhammaaudiopro.ui.theme.BannerCoolWhite
+import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
+import com.dhammaaudiopro.ui.theme.BannerScrimBottom
+import com.dhammaaudiopro.ui.theme.BannerScrimMid
+import com.dhammaaudiopro.ui.theme.BannerScrimTop
 import com.dhammaaudiopro.ui.theme.EmeraldDone
 import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
+import com.dhammaaudiopro.ui.theme.HeroBorderTeal
+import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -138,14 +145,14 @@ fun categoryIconForKey(key: String): ImageVector {
     val low = key.lowercase()
     return when {
         low.contains("paritta") || low.contains("mangala") || low.contains("ratana") ||
-            low.contains("dhammacakka") || low.contains("abhidhamma") -> Icons.AutoMirrored.Filled.MenuBook
-        low.contains("metta") -> Icons.Filled.Spa
-        low.contains("meditation") || low.contains("vipassana") -> Icons.Filled.SelfImprovement
-        low.contains("magga") -> Icons.Filled.AutoAwesome
-        low.contains("satipatthana") -> Icons.Filled.WbSunny
-        low.contains("retreat") -> Icons.Filled.Landscape
-        low.contains("daily") -> Icons.Filled.GraphicEq
-        else -> Icons.Filled.RecordVoiceOver
+            low.contains("dhammacakka") || low.contains("abhidhamma") -> Icons.AutoMirrored.Rounded.MenuBook
+        low.contains("metta") -> Icons.Rounded.Spa
+        low.contains("meditation") || low.contains("vipassana") -> Icons.Rounded.SelfImprovement
+        low.contains("magga") -> Icons.Rounded.AutoAwesome
+        low.contains("satipatthana") -> Icons.Rounded.WbSunny
+        low.contains("retreat") -> Icons.Rounded.Landscape
+        low.contains("daily") -> Icons.Rounded.GraphicEq
+        else -> Icons.Rounded.RecordVoiceOver
     }
 }
 
@@ -172,17 +179,17 @@ fun SacredIconBadge(
     val startColor = if (highlighted) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.primaryContainer
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val endColor = if (highlighted) {
         MaterialTheme.colorScheme.tertiary
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        MaterialTheme.colorScheme.primaryContainer
     }
     val borderColor = if (highlighted) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     }
     val iconTint = if (highlighted) {
         MaterialTheme.colorScheme.onPrimary
@@ -266,7 +273,7 @@ fun PagodaAtmosphereBanner(
             .fillMaxWidth()
             .heightIn(min = 128.dp)
             .clip(RoundedCornerShape(22.dp))
-            .border(1.dp, Color(0x45ECC278), RoundedCornerShape(22.dp))
+            .border(1.dp, HeroBorderTeal, RoundedCornerShape(22.dp))
     ) {
         Image(
             painter = painterResource(photoRes),
@@ -280,9 +287,9 @@ fun PagodaAtmosphereBanner(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0x5A1C130C),
-                            Color(0xAD1A120B),
-                            Color(0xE818100A)
+                            BannerScrimTop,
+                            BannerScrimMid,
+                            BannerScrimBottom
                         )
                     )
                 )
@@ -302,12 +309,12 @@ fun PagodaAtmosphereBanner(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Color(0xFFFCF9F3)
+                    color = BannerCoolWhite
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFEAD3A3),
+                    color = BannerMintSubtitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -522,9 +529,9 @@ fun AudioTrackRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isActive && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        imageVector = if (isActive && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isActive && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                        tint = if (isActive) Color(0xFFECC278) else Color.White,
+                        tint = if (isActive) PlayerMintHighlight else Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -570,7 +577,7 @@ fun AudioTrackRow(
                     .testTag("add_playlist_${audio.id}")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     contentDescription = "Playlist ထည့်ရန်",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -602,7 +609,7 @@ fun AudioTrackRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Check,
+                            imageVector = Icons.Rounded.Check,
                             contentDescription = "Offline သိမ်းပြီး",
                             tint = EmeraldDone,
                             modifier = Modifier.size(16.dp)
@@ -614,7 +621,7 @@ fun AudioTrackRow(
                         color = MaterialTheme.colorScheme.primary
                     )
                     else -> Icon(
-                        imageVector = Icons.Filled.Download,
+                        imageVector = Icons.Rounded.Download,
                         contentDescription = "Offline Download",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -630,7 +637,7 @@ fun AudioTrackRow(
                 .testTag("fav_${audio.id}")
         ) {
             Icon(
-                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = "အကြိုက်ဆုံး",
                 tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -696,9 +703,9 @@ fun AddToPlaylistDialog(
                                         Text("${pl.audioIds.size} ပုဒ်", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (alreadyIn) {
-                                        Icon(Icons.Filled.Check, contentDescription = "ထည့်ပြီး", tint = EmeraldDone, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Check, contentDescription = "ထည့်ပြီး", tint = EmeraldDone, modifier = Modifier.size(18.dp))
                                     } else {
-                                        Icon(Icons.Filled.Add, contentDescription = "ထည့်ရန်", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Add, contentDescription = "ထည့်ရန်", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }

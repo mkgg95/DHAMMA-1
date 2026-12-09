@@ -314,6 +314,9 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<FavoriteEntity>>
 
+    @Query("SELECT * FROM favorites")
+    suspend fun getAllOnce(): List<FavoriteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: FavoriteEntity)
 
@@ -325,6 +328,9 @@ interface FavoriteDao {
 interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlists")
+    suspend fun getAllOnce(): List<PlaylistEntity>
 
     @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): PlaylistEntity?
@@ -384,6 +390,12 @@ interface PlaybackProgressDao {
     @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC LIMIT 20")
     fun observeRecentlyPlayed(): Flow<List<PlaybackProgressEntity>>
 
+    @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC LIMIT 50")
+    suspend fun getAllOnce(): List<PlaybackProgressEntity>
+
+    @Query("SELECT * FROM playback_progress WHERE audioId = :audioId LIMIT 1")
+    suspend fun getById(audioId: String): PlaybackProgressEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: PlaybackProgressEntity)
 }
@@ -404,6 +416,9 @@ interface SearchHistoryDao {
 interface AppSettingsDao {
     @Query("SELECT * FROM app_settings WHERE id = 1")
     fun observeSettings(): Flow<AppSettingsEntity?>
+
+    @Query("SELECT * FROM app_settings WHERE id = 1")
+    suspend fun getOnce(): AppSettingsEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(settings: AppSettingsEntity)

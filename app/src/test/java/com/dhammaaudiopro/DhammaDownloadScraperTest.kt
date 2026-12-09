@@ -1,5 +1,6 @@
 package com.dhammaaudiopro
 
+import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
@@ -93,6 +94,23 @@ class DhammaDownloadScraperTest {
 
         val expandedMy = BilingualSearchMap.expandSearchQuery("အဘိဓမ္မာ")
         assertTrue(expandedMy.expandedTokens.contains("abhidhamma"))
+
+        val shweParami = BilingualSearchMap.expandSearchQuery("shweparami")
+        assertTrue(shweParami.expandedTokens.contains("ရွှေပါရမီ"))
+
+        val kammatthana = BilingualSearchMap.expandSearchQuery("kammatthana")
+        assertTrue(kammatthana.expandedTokens.contains("ကမ္မဋ္ဌာန်း"))
+
+        val tejaniya = BilingualSearchMap.expandSearchQuery("tejaniya")
+        assertTrue(tejaniya.expandedTokens.contains("တေဇနိယ"))
+    }
+
+    @Test
+    fun verifiedBioForSayadaw_returnsKnownBiosAndEmptyForUnknown() {
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("မဟာစည်ဆရာတော်", "mahasi").isNotBlank())
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("သီတဂူဆရာတော်", "sitagu").isNotBlank())
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("ရွှေပါရမီဆရာတော်", "shweparami").isNotBlank())
+        assertEquals("", DhammaCatalogConstants.verifiedBioForSayadaw("Unknown Teacher", "unknown"))
     }
 
     @Test

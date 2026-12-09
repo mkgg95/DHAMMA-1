@@ -18,67 +18,96 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Exact Monastic Ivory, Sandalwood Linen & Antique Bronze palette from src/index.css
-val IvoryBg = Color(0xFFF6F2E9)
-val IvoryHeader = Color(0xFFFAF6EE)
-val WarmBeige = Color(0xFFEDE6D8)
-val SandColor = Color(0xFFE3DAC8)
-val CardPorcelain = Color(0xFFFCFBF7)
-val InkPrimary = Color(0xFF241C14)
-val InkSecondary = Color(0xFF5E4E3E)
-val InkMuted = Color(0xFF7E6E5C)
-val GoldAccent = Color(0xFF9F742C)
-val GoldBright = Color(0xFFAD8037)
-val GoldDeep = Color(0xFF805B1E)
-val GoldBadgeBg = Color(0xFFF1EADB)
-val HairlineWarm = Color(0x1F4A3928)
-val EmeraldDone = Color(0xFF1F6E4A)
-val EmeraldDoneBg = Color(0x1A1F6E4A)
-val DangerCrimson = Color(0xFF9E2B25)
+// Serene Sacred Sanctuary Palette: Deep Teal, Forest Green, Emerald Green, Soft Mint, Cool White, Mist Grey, Slate & Dark Charcoal
+val CoolWhiteBg = Color(0xFFF6FAF9)
+val MistSurfaceLow = Color(0xFFECF4F2)
+val MistSurface = Color(0xFFE2ECEA)
+val MistSurfaceHigh = Color(0xFFD5E4E1)
+val CardCoolWhite = Color(0xFFFFFFFF)
+
+val DeepTealPrimary = Color(0xFF0D4F52)
+val ForestGreenDeep = Color(0xFF14533C)
+val EmeraldAccent = Color(0xFF107A57)
+val SoftMintContainer = Color(0xFFD6EFE6)
+
+val InkCharcoal = Color(0xFF101F20)
+val SlateSecondary = Color(0xFF43595B)
+val SlateMuted = Color(0xFF617779)
+val HairlineTeal = Color(0x1F0D4F52)
+
+val EmeraldDone = Color(0xFF0E7C5B)
+val EmeraldDoneBg = Color(0x1A107A57)
+val DangerCrimson = Color(0xFFB3261E)
+
+// Overlay, Scrim & Player Tokens (replacing legacy warm gold/brown tones)
+val HeroBorderTeal = Color(0x558EE3C6)
+val ScrimTealTop = Color(0x38072628)
+val ScrimTealMid = Color(0xA8093033)
+val ScrimTealBottom = Color(0xEE062022)
+val BannerScrimTop = Color(0x5208282A)
+val BannerScrimMid = Color(0xAA08282A)
+val BannerScrimBottom = Color(0xEB061F21)
+val BannerCoolWhite = Color(0xFFF4FAF8)
+val BannerMintSubtitle = Color(0xFFAEEBD6)
+val PlayerMintHighlight = Color(0xFF8EE3C6)
+val PlayerEmeraldThumb = Color(0xFF42B88D)
+val PlayerDeepInk = Color(0xFF062526)
+val OfflineBannerTeal = Color(0xFF0D4F52)
 
 private val DhammaLightColors = lightColorScheme(
-    primary = GoldAccent,
-    onPrimary = CardPorcelain,
-    primaryContainer = GoldBadgeBg,
-    onPrimaryContainer = GoldDeep,
-    secondary = InkSecondary,
-    onSecondary = CardPorcelain,
-    secondaryContainer = WarmBeige,
-    onSecondaryContainer = InkPrimary,
-    tertiary = GoldBright,
-    onTertiary = CardPorcelain,
-    background = IvoryBg,
-    onBackground = InkPrimary,
-    surface = CardPorcelain,
-    onSurface = InkPrimary,
-    surfaceVariant = WarmBeige,
-    onSurfaceVariant = InkSecondary,
-    surfaceContainerLowest = CardPorcelain,
-    surfaceContainerLow = IvoryHeader,
-    surfaceContainer = WarmBeige,
-    surfaceContainerHigh = SandColor,
-    outline = HairlineWarm,
-    outlineVariant = Color(0x144A3928),
+    primary = DeepTealPrimary,
+    onPrimary = CardCoolWhite,
+    primaryContainer = SoftMintContainer,
+    onPrimaryContainer = ForestGreenDeep,
+    secondary = ForestGreenDeep,
+    onSecondary = CardCoolWhite,
+    secondaryContainer = MistSurface,
+    onSecondaryContainer = InkCharcoal,
+    tertiary = EmeraldAccent,
+    onTertiary = CardCoolWhite,
+    tertiaryContainer = Color(0xFFCCEBE0),
+    onTertiaryContainer = Color(0xFF083827),
+    background = CoolWhiteBg,
+    onBackground = InkCharcoal,
+    surface = CardCoolWhite,
+    onSurface = InkCharcoal,
+    surfaceVariant = MistSurface,
+    onSurfaceVariant = SlateSecondary,
+    surfaceContainerLowest = CardCoolWhite,
+    surfaceContainerLow = MistSurfaceLow,
+    surfaceContainer = MistSurface,
+    surfaceContainerHigh = MistSurfaceHigh,
+    outline = HairlineTeal,
+    outlineVariant = Color(0x140D4F52),
     error = DangerCrimson,
-    onError = CardPorcelain
+    onError = CardCoolWhite
 )
 
 private val DhammaDarkColors = darkColorScheme(
-    primary = Color(0xFFD9A14A),
-    onPrimary = Color(0xFF1A130B),
-    primaryContainer = Color(0xFF332615),
-    onPrimaryContainer = Color(0xFFECC278),
-    secondary = Color(0xFFCBBBA4),
-    onSecondary = Color(0xFF1E1710),
-    background = Color(0xFF14110D),
-    onBackground = Color(0xFFF2EFE9),
-    surface = Color(0xFF1D1813),
-    onSurface = Color(0xFFF2EFE9),
-    surfaceVariant = Color(0xFF2A221A),
-    onSurfaceVariant = Color(0xFFB5A796),
-    outline = Color(0x2EFFFFFF),
-    error = Color(0xFFE57373),
-    onError = Color(0xFF1F0C0C)
+    primary = Color(0xFF6FD9B6),
+    onPrimary = Color(0xFF062526),
+    primaryContainer = Color(0xFF113F3E),
+    onPrimaryContainer = Color(0xFFBDF5E1),
+    secondary = Color(0xFF9AC4BE),
+    onSecondary = Color(0xFF0A2425),
+    secondaryContainer = Color(0xFF183031),
+    onSecondaryContainer = Color(0xFFD4ECE8),
+    tertiary = Color(0xFF42B88D),
+    onTertiary = Color(0xFF052419),
+    background = Color(0xFF0B1516),
+    onBackground = Color(0xFFEBF4F2),
+    surface = Color(0xFF122021),
+    onSurface = Color(0xFFEBF4F2),
+    surfaceVariant = Color(0xFF1B2E30),
+    onSurfaceVariant = Color(0xFFA6BEBC),
+    surfaceContainerLowest = Color(0xFF0F1B1C),
+    surfaceContainerLow = Color(0xFF142426),
+    surfaceContainer = Color(0xFF192C2E),
+    surfaceContainerHigh = Color(0xFF21373A),
+    outline = Color(0x2E8EE3C6),
+    outlineVariant = Color(0x1CFFFFFF),
+    error = Color(0xFFF28B82),
+    onError = Color(0xFF330C09)
 )
 
 val DhammaShapes = Shapes(

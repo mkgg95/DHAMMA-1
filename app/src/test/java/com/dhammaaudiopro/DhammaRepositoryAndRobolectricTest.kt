@@ -1,6 +1,11 @@
 package com.dhammaaudiopro
 
+import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dhammaaudiopro.data.local.DhammaAudioEntity
@@ -9,6 +14,7 @@ import com.dhammaaudiopro.data.local.DownloadEntity
 import com.dhammaaudiopro.data.local.SayadawEntity
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.repository.DhammaRepository
+import com.dhammaaudiopro.service.DhammaPlaybackService
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -248,6 +254,43 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(res.getIdentifier("bg_shwedagon_pagoda", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("bg_bagan_pagodas", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("bg_mahamuni_pagoda", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("dhamma_brand_icon", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("ic_launcher_background", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("ic_launcher_foreground", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("ic_notification_dhamma", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("Theme_DhammaAudioPro_Splash", "style", pkg) != 0)
+        assertTrue(res.getIdentifier("firestore_database_id", "string", pkg) != 0)
         assertTrue(context.getString(R.string.app_name).isNotBlank())
+    }
+
+    @Test
+    fun verifiedSayadawBiosAndSupportConstants_matchProductionSpec() {
+        assertEquals("nainglin012@goatmail.uk", DhammaCatalogConstants.SUPPORT_EMAIL)
+        assertEquals("1.0.0", DhammaCatalogConstants.APP_VERSION_NAME)
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("mingun", "မင်းကွန်းဆရာတော်ဘုရားကြီး").isNotBlank())
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("chanmyay", "ချမ်းမြေ့ဆရာတော်").isNotBlank())
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("webu", "ဝေဘူဆရာတော်").isNotBlank())
+        assertTrue(DhammaCatalogConstants.verifiedBioForSayadaw("mogok", "မိုးကုတ်ဆရာတော်").isNotBlank())
+    }
+
+    @Test
+    fun backgroundPlaybackServiceAndPermissions_areDeclaredInManifest() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+        val serviceComponent = ComponentName(context, DhammaPlaybackService::class.java)
+        val serviceInfo = pm.getServiceInfo(serviceComponent, PackageManager.GET_META_DATA)
+        assertTrue(serviceInfo.exported)
+        assertTrue((serviceInfo.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) != 0)
+
+        val mediaSessionIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(context.packageName)
+        val resolved = pm.queryIntentServices(mediaSessionIntent, 0)
+        assertTrue(resolved.any { it.serviceInfo.name == DhammaPlaybackService::class.java.name })
+
+        val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val perms = pkgInfo.requestedPermissions?.toSet().orEmpty()
+        assertTrue(perms.contains(Manifest.permission.FOREGROUND_SERVICE))
+        assertTrue(perms.contains(Manifest.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK))
+        assertTrue(perms.contains(Manifest.permission.POST_NOTIFICATIONS))
+        assertTrue(perms.contains(Manifest.permission.WAKE_LOCK))
     }
 }

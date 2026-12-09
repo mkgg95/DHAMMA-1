@@ -17,19 +17,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -174,9 +174,9 @@ fun SavedScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val tabItems = listOf(
-                        Triple(SavedSubTab.FAVORITES, Icons.Filled.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
-                        Triple(SavedSubTab.PLAYLISTS, Icons.AutoMirrored.Filled.QueueMusic, playlists.size),
-                        Triple(SavedSubTab.DOWNLOADS, Icons.Filled.Download, completedDownloads.size)
+                        Triple(SavedSubTab.FAVORITES, Icons.Rounded.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
+                        Triple(SavedSubTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, playlists.size),
+                        Triple(SavedSubTab.DOWNLOADS, Icons.Rounded.Download, completedDownloads.size)
                     )
                     tabItems.forEach { (tab, icon, count) ->
                         val active = subTab == tab
@@ -221,11 +221,11 @@ fun SavedScreen(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = { Text("သိမ်းဆည်းထားသည်များထဲတွင် ရှာဖွေပါ...") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "ရှင်းရန်")
+                            Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
                         }
                     }
                 },
@@ -270,7 +270,7 @@ fun SavedScreen(
                                                 Text("${teacher.audioCount} ပုဒ်", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             IconButton(onClick = { onToggleFavoriteTeacher(teacher) }) {
-                                                Icon(Icons.Filled.Favorite, contentDescription = "ဖယ်ရှားရန်", tint = MaterialTheme.colorScheme.primary)
+                                                Icon(Icons.Rounded.Favorite, contentDescription = "ဖယ်ရှားရန်", tint = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                         if (idx < favTeachers.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -316,7 +316,7 @@ fun SavedScreen(
                             .height(48.dp)
                             .testTag("saved_create_playlist_button")
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Playlist အသစ် ဖန်တီးရန်")
                     }
@@ -349,11 +349,11 @@ fun SavedScreen(
                                         Row {
                                             if (tracks.isNotEmpty()) {
                                                 IconButton(onClick = { onPlayAudio(tracks.first(), tracks) }) {
-                                                    Icon(Icons.Filled.PlayArrow, contentDescription = "ဖွင့်ရန်", tint = MaterialTheme.colorScheme.primary)
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "ဖွင့်ရန်", tint = MaterialTheme.colorScheme.primary)
                                                 }
                                             }
                                             IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                                Icon(Icons.Filled.Delete, contentDescription = "Playlist ဖျက်ရန်", tint = MaterialTheme.colorScheme.error)
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Playlist ဖျက်ရန်", tint = MaterialTheme.colorScheme.error)
                                             }
                                         }
                                     }
@@ -378,7 +378,7 @@ fun SavedScreen(
                                                     Text(audio.teacherName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                                 }
                                                 IconButton(onClick = { onRemoveFromPlaylist(pl.id, audio.id) }) {
-                                                    Icon(Icons.Filled.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                             if (idx < tracks.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -401,7 +401,7 @@ fun SavedScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Filled.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Offline သိမ်းဆည်းမှု · ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)})",
@@ -420,14 +420,14 @@ fun SavedScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (activeDownloads.isNotEmpty()) {
                                         OutlinedButton(onClick = onPauseAllDownloads, modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("အားလုံးရပ်")
                                         }
                                     }
                                     if (downloads.isNotEmpty()) {
                                         OutlinedButton(onClick = { confirmDeleteAll = true }, modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                                             Spacer(Modifier.width(4.dp))
                                             Text("အားလုံးဖျက်", color = MaterialTheme.colorScheme.error)
                                         }
@@ -486,7 +486,7 @@ fun SavedScreen(
                                             Spacer(Modifier.height(4.dp))
                                             when {
                                                 isDone -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldDone, modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldDone, modifier = Modifier.size(14.dp))
                                                     Text("Offline အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
                                                 }
                                                 isDownloading -> Column {
@@ -501,7 +501,7 @@ fun SavedScreen(
                                                     Text("ဒေါင်းလုဒ်လုပ်နေသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                                 }
                                                 isFailed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                                                     Text(rec.errorMessage ?: "မအောင်မြင်ပါ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                                 }
                                                 else -> Text("ခေတ္တရပ်ထားသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -510,22 +510,22 @@ fun SavedScreen(
                                         if (isDone) {
                                             IconButton(onClick = { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }) {
                                                 Icon(
-                                                    imageVector = if (active && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                    imageVector = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                                     contentDescription = "ဖွင့်ရန်",
                                                     tint = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         } else if (isDownloading) {
                                             IconButton(onClick = { onPauseDownload(rec.audioId) }) {
-                                                Icon(Icons.Filled.Pause, contentDescription = "ခေတ္တရပ်ရန်")
+                                                Icon(Icons.Rounded.Pause, contentDescription = "ခေတ္တရပ်ရန်")
                                             }
                                         } else {
                                             IconButton(onClick = { onRetryDownload(rec) }) {
-                                                Icon(Icons.Filled.Refresh, contentDescription = "ပြန်လည်ဒေါင်းလုဒ်လုပ်ရန်", tint = MaterialTheme.colorScheme.primary)
+                                                Icon(Icons.Rounded.Refresh, contentDescription = "ပြန်လည်ဒေါင်းလုဒ်လုပ်ရန်", tint = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                         IconButton(onClick = { confirmDeleteSingle = rec }) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "ဖျက်ရန်", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                                            Icon(Icons.Rounded.Delete, contentDescription = "ဖျက်ရန်", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                                         }
                                     }
                                     if (idx < filteredDownloads.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

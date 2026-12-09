@@ -28,28 +28,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,7 +93,16 @@ import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.RepeatMode
 import com.dhammaaudiopro.data.model.SleepMode
+import com.dhammaaudiopro.ui.theme.BannerCoolWhite
+import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
 import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.HeroBorderTeal
+import com.dhammaaudiopro.ui.theme.PlayerDeepInk
+import com.dhammaaudiopro.ui.theme.PlayerEmeraldThumb
+import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
+import com.dhammaaudiopro.ui.theme.ScrimTealBottom
+import com.dhammaaudiopro.ui.theme.ScrimTealMid
+import com.dhammaaudiopro.ui.theme.ScrimTealTop
 import com.dhammaaudiopro.viewmodel.PlayerUiState
 
 @Composable
@@ -147,7 +156,7 @@ fun MiniAudioPlayerDock(
                         if (state.isOfflineSource) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
-                                imageVector = Icons.Filled.OfflinePin,
+                                imageVector = Icons.Rounded.OfflinePin,
                                 contentDescription = "Offline",
                                 tint = EmeraldDone,
                                 modifier = Modifier.size(14.dp)
@@ -169,7 +178,7 @@ fun MiniAudioPlayerDock(
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("mini_player_play_pause")
                 ) {
                     if (state.isBuffering) {
@@ -187,7 +196,7 @@ fun MiniAudioPlayerDock(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
@@ -202,7 +211,7 @@ fun MiniAudioPlayerDock(
                         .testTag("mini_player_close")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = Icons.Rounded.Close,
                         contentDescription = "ပိတ်ရန်",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -272,9 +281,9 @@ fun FullAudioPlayerOverlay(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xBA1E150E),
-                            Color(0xDC1B130C),
-                            Color(0xF6140E09)
+                            ScrimTealTop,
+                            ScrimTealMid,
+                            ScrimTealBottom
                         )
                     )
                 )
@@ -304,9 +313,9 @@ fun FullAudioPlayerOverlay(
                         .testTag("full_player_collapse")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "လျှော့ချရန်",
-                        tint = Color(0xFFFCF9F3),
+                        tint = BannerCoolWhite,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -314,12 +323,12 @@ fun FullAudioPlayerOverlay(
                     Text(
                         text = if (state.isOfflineSource) "OFFLINE ဖွင့်နေသည်" else "ယခုဖွင့်နေသော တရားတော်",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (state.isOfflineSource) Color(0xFF81C784) else Color(0xFFECC278)
+                        color = PlayerMintHighlight
                     )
                     Text(
                         text = track.categoryName,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFD6CBB9),
+                        color = BannerMintSubtitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -329,9 +338,9 @@ fun FullAudioPlayerOverlay(
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Share,
+                        imageVector = Icons.Rounded.Share,
                         contentDescription = "မျှဝေရန်",
-                        tint = Color(0xFFFCF9F3),
+                        tint = BannerCoolWhite,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -342,7 +351,7 @@ fun FullAudioPlayerOverlay(
             // Artwork
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.5.dp, Color(0x55ECC278)),
+                border = BorderStroke(1.5.dp, HeroBorderTeal),
                 shadowElevation = 20.dp,
                 modifier = Modifier.size(248.dp)
             ) {
@@ -361,7 +370,7 @@ fun FullAudioPlayerOverlay(
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.titleLarge,
-                color = Color(0xFFFCF9F3),
+                color = BannerCoolWhite,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -370,7 +379,7 @@ fun FullAudioPlayerOverlay(
             Text(
                 text = track.teacherName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFECC278),
+                color = PlayerMintHighlight,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -381,25 +390,25 @@ fun FullAudioPlayerOverlay(
                 Spacer(Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0x33E57373),
-                    border = BorderStroke(1.dp, Color(0x66E57373))
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Color(0xFFFFB4AB), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         Text(
                             text = state.errorMessage,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFFDAD6),
+                            color = BannerCoolWhite,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color(0xFFECC278), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = PlayerMintHighlight, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(2.dp))
-                            Text("ပြန်ဖွင့်", color = Color(0xFFECC278), style = MaterialTheme.typography.labelSmall)
+                            Text("ပြန်ဖွင့်", color = PlayerMintHighlight, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -420,9 +429,9 @@ fun FullAudioPlayerOverlay(
                 },
                 valueRange = 0f..sliderMax,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFFECC278),
-                    activeTrackColor = Color(0xFFD9A14A),
-                    inactiveTrackColor = Color(0x38FFFFFF)
+                    thumbColor = PlayerMintHighlight,
+                    activeTrackColor = PlayerEmeraldThumb,
+                    inactiveTrackColor = BannerCoolWhite.copy(alpha = 0.24f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -430,11 +439,11 @@ fun FullAudioPlayerOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatTimeSec(displayPos), style = MaterialTheme.typography.labelSmall, color = Color(0xFFD6CBB9))
+                Text(formatTimeSec(displayPos), style = MaterialTheme.typography.labelSmall, color = BannerMintSubtitle)
                 Text(
                     text = if (state.durationSec > 0) formatTimeSec(state.durationSec) else "--:--",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFD6CBB9)
+                    color = BannerMintSubtitle
                 )
             }
 
@@ -447,15 +456,15 @@ fun FullAudioPlayerOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = "အရှေ့တစ်ပုဒ်", tint = Color(0xFFFCF9F3), modifier = Modifier.size(30.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "အရှေ့တစ်ပုဒ်", tint = BannerCoolWhite, modifier = Modifier.size(30.dp))
                 }
                 IconButton(onClick = { onSeekDelta(-10) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "၁၀ စက္ကန့် နောက်ပြန်", tint = Color(0xFFE8DFD1), modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Replay10, contentDescription = "၁၀ စက္ကန့် နောက်ပြန်", tint = BannerCoolWhite.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
                 }
                 Surface(
                     onClick = onTogglePlayPause,
                     shape = CircleShape,
-                    color = Color(0xFFD9A14A),
+                    color = PlayerEmeraldThumb,
                     modifier = Modifier
                         .size(68.dp)
                         .testTag("full_player_play_pause")
@@ -465,23 +474,23 @@ fun FullAudioPlayerOverlay(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
                                 strokeWidth = 3.dp,
-                                color = Color(0xFF1A120B)
+                                color = PlayerDeepInk
                             )
                         } else {
                             Icon(
-                                imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                                tint = Color(0xFF1A120B),
+                                tint = PlayerDeepInk,
                                 modifier = Modifier.size(36.dp)
                             )
                         }
                     }
                 }
                 IconButton(onClick = { onSeekDelta(10) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Forward10, contentDescription = "၁၀ စက္ကန့် ရှေ့တိုး", tint = Color(0xFFE8DFD1), modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Forward10, contentDescription = "၁၀ စက္ကန့် ရှေ့တိုး", tint = BannerCoolWhite.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
                 }
                 IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = "နောက်တစ်ပုဒ်", tint = Color(0xFFFCF9F3), modifier = Modifier.size(30.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "နောက်တစ်ပုဒ်", tint = BannerCoolWhite, modifier = Modifier.size(30.dp))
                 }
             }
 
@@ -495,17 +504,17 @@ fun FullAudioPlayerOverlay(
             ) {
                 IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        imageVector = Icons.Filled.Shuffle,
+                        imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (state.shuffle) Color(0xFFECC278) else Color(0x99FCF9F3),
+                        tint = if (state.shuffle) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 IconButton(onClick = { onToggleFavorite(track) }, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "အကြိုက်ဆုံး",
-                        tint = if (isFavorite) Color(0xFFECC278) else Color(0x99FCF9F3),
+                        tint = if (isFavorite) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -520,16 +529,16 @@ fun FullAudioPlayerOverlay(
                     modifier = Modifier.size(48.dp)
                 ) {
                     when (downloadRecord?.status) {
-                        "completed" -> Icon(Icons.Filled.Check, contentDescription = "Offline သိမ်းပြီး", tint = Color(0xFF81C784), modifier = Modifier.size(22.dp))
-                        "downloading" -> Text("${downloadRecord.progress}%", style = MaterialTheme.typography.labelSmall, color = Color(0xFFECC278))
-                        else -> Icon(Icons.Filled.Download, contentDescription = "Offline Download", tint = Color(0x99FCF9F3), modifier = Modifier.size(22.dp))
+                        "completed" -> Icon(Icons.Rounded.Check, contentDescription = "Offline သိမ်းပြီး", tint = PlayerMintHighlight, modifier = Modifier.size(22.dp))
+                        "downloading" -> Text("${downloadRecord.progress}%", style = MaterialTheme.typography.labelSmall, color = PlayerMintHighlight)
+                        else -> Icon(Icons.Rounded.Download, contentDescription = "Offline Download", tint = BannerCoolWhite.copy(alpha = 0.62f), modifier = Modifier.size(22.dp))
                     }
                 }
                 IconButton(onClick = onCycleRepeat, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = "Repeat",
-                        tint = if (state.repeatMode != RepeatMode.OFF) Color(0xFFECC278) else Color(0x99FCF9F3),
+                        tint = if (state.repeatMode != RepeatMode.OFF) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -543,7 +552,7 @@ fun FullAudioPlayerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PlayerPillButton(
-                    icon = Icons.Filled.Speed,
+                    icon = Icons.Rounded.Speed,
                     label = "${state.speed}x",
                     active = state.speed != 1.0f,
                     onClick = { showSpeedDialog = true },
@@ -555,14 +564,14 @@ fun FullAudioPlayerOverlay(
                     else -> "Sleep"
                 }
                 PlayerPillButton(
-                    icon = Icons.Filled.Bedtime,
+                    icon = Icons.Rounded.Bedtime,
                     label = sleepLabel,
                     active = state.sleepMode != SleepMode.OFF,
                     onClick = { showSleepDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 PlayerPillButton(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     label = "Queue (${state.queue.size})",
                     active = false,
                     onClick = { showQueueSheet = true },
@@ -603,7 +612,7 @@ fun FullAudioPlayerOverlay(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
-                                if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -647,7 +656,7 @@ fun FullAudioPlayerOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(label, style = MaterialTheme.typography.titleSmall)
-                                if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -735,7 +744,7 @@ fun FullAudioPlayerOverlay(
                                 Spacer(Modifier.width(6.dp))
                             }
                             IconButton(onClick = { onRemoveFromQueue(idx) }) {
-                                Icon(Icons.Filled.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
                             }
                         }
                         if (idx < state.queue.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -758,8 +767,8 @@ private fun PlayerPillButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (active) Color(0x40D9A14A) else Color(0x1EFFFFFF),
-        border = BorderStroke(1.dp, if (active) Color(0x99ECC278) else Color(0x2EFFFFFF)),
+        color = if (active) PlayerEmeraldThumb.copy(alpha = 0.25f) else BannerCoolWhite.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, if (active) PlayerMintHighlight.copy(alpha = 0.65f) else BannerCoolWhite.copy(alpha = 0.20f)),
         modifier = modifier.height(42.dp)
     ) {
         Row(
@@ -770,14 +779,14 @@ private fun PlayerPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) Color(0xFFECC278) else Color(0xFFFCF9F3),
+                tint = if (active) PlayerMintHighlight else BannerCoolWhite,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (active) Color(0xFFECC278) else Color(0xFFFCF9F3),
+                color = if (active) PlayerMintHighlight else BannerCoolWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

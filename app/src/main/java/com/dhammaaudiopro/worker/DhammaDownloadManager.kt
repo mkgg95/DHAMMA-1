@@ -38,7 +38,7 @@ class DhammaDownloadManager(context: Context) {
 
         workManager.enqueueUniqueWork(
             uniqueWorkName(safeId),
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request
         )
     }

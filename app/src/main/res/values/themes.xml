@@ -3,7 +3,13 @@
     <style name="Theme.DhammaAudioPro" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#F6F2E9</item>
+        <item name="android:windowBackground">#F6FAF9</item>
         <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Theme.DhammaAudioPro.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0D5456</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.DhammaAudioPro</item>
     </style>
 </resources>

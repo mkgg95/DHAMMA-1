@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,11 +18,13 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.dhammaaudiopro.MainActivity
 import com.dhammaaudiopro.R
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Foreground Audio Playback Service using Android Media3 ExoPlayer & MediaSession.
- * Displays rich Notification Bar & Lock Screen controls, supports Bluetooth media keys,
- * keeps audio playing when the screen is locked, and reopens the in-app Player when tapped.
+ * Handles background playback when screen is locked or app is closed, Audio Focus (calls/interruptions),
+ * headphone/Bluetooth unplug pauses, rich Notification Bar & Lock Screen controls, and reopening Player UI.
  */
 class DhammaPlaybackService : MediaSessionService() {
 
@@ -61,8 +64,27 @@ class DhammaPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val callback = object : MediaSession.Callback {
+            override fun onAddMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>
+            ): ListenableFuture<MutableList<MediaItem>> {
+                val updated = mediaItems.map { item ->
+                    val resolvedUri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri
+                    if (resolvedUri != null && item.localConfiguration?.uri == null) {
+                        item.buildUpon().setUri(resolvedUri).build()
+                    } else {
+                        item
+                    }
+                }.toMutableList()
+                return Futures.immediateFuture(updated)
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(callback)
             .build()
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
@@ -97,7 +119,10 @@ class DhammaPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player != null && (!player.playWhenReady || player.playbackState == Player.STATE_ENDED)) {
+        if (player != null &&
+            !player.playWhenReady &&
+            player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        ) {
             stopSelf()
         }
     }

@@ -1,6 +1,8 @@
 package com.dhammaaudiopro
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,18 +45,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -106,28 +109,36 @@ import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
 import com.dhammaaudiopro.ui.theme.DhammaAudioTheme
+import com.dhammaaudiopro.ui.theme.OfflineBannerTeal
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel: DhammaViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-        )
         handleNotificationIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            LaunchedEffect(settings.darkTheme) {
+                val barStyle = if (settings.darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
             DhammaAudioTheme(darkTheme = settings.darkTheme) {
                 DhammaAppShell(
                     viewModel = viewModel,
                     onShareApp = { shareText(getString(R.string.share_app_text), getString(R.string.share_app_chooser)) },
                     onShareAudio = { audio -> shareAudio(audio) },
                     onShareTeacher = { teacher -> shareTeacher(teacher) },
-                    onContactDeveloper = { openExternalUrl(DhammaCatalogConstants.DEVELOPER_FACEBOOK_URL) }
+                    onContactDeveloper = { openExternalUrl(DhammaCatalogConstants.DEVELOPER_FACEBOOK_URL) },
+                    onCopySupportEmail = { email -> copySupportEmail(email) },
+                    onOpenSupportEmail = { subject, body -> openSupportEmail(subject, body) }
                 )
             }
         }
@@ -171,6 +182,30 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Exception) {
+            viewModel.showSnackbar("လင့်ခ်ကို ဖွင့်၍ မရပါ")
+        }
+    }
+
+    private fun copySupportEmail(email: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("DHAMMA AUDIO Support Email", email))
+        viewModel.showSnackbar("$email ကို ကူးယူပြီးပါပြီ")
+    }
+
+    private fun openSupportEmail(subject: String, body: String) {
+        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:")
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(DhammaCatalogConstants.SUPPORT_EMAIL))
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            if (body.isNotBlank()) {
+                putExtra(Intent.EXTRA_TEXT, body)
+            }
+        }
+        try {
+            startActivity(Intent.createChooser(emailIntent, "Email ဖြင့် ဆက်သွယ်ရန်"))
+        } catch (_: Exception) {
+            copySupportEmail(DhammaCatalogConstants.SUPPORT_EMAIL)
+            viewModel.showSnackbar("Email App မတွေ့သဖြင့် ${DhammaCatalogConstants.SUPPORT_EMAIL} ကို ကူးယူပေးထားပါသည်")
         }
     }
 }
@@ -183,11 +218,11 @@ private data class NavTabItem(
 )
 
 private val NAV_TABS = listOf(
-    NavTabItem(AppTab.HOME, R.string.tab_home, Icons.Filled.Home, Icons.Outlined.Home),
-    NavTabItem(AppTab.DHAMMA, R.string.tab_dhamma, Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
-    NavTabItem(AppTab.TEACHERS, R.string.tab_teachers, Icons.Filled.Groups, Icons.Outlined.Groups),
-    NavTabItem(AppTab.SAVED, R.string.tab_saved, Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder),
-    NavTabItem(AppTab.SETTINGS, R.string.tab_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    NavTabItem(AppTab.HOME, R.string.tab_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    NavTabItem(AppTab.DHAMMA, R.string.tab_dhamma, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
+    NavTabItem(AppTab.TEACHERS, R.string.tab_teachers, Icons.Rounded.Groups, Icons.Outlined.Groups),
+    NavTabItem(AppTab.SAVED, R.string.tab_saved, Icons.Rounded.Bookmark, Icons.Outlined.BookmarkBorder),
+    NavTabItem(AppTab.SETTINGS, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
 
 @Composable
@@ -196,7 +231,9 @@ private fun DhammaAppShell(
     onShareApp: () -> Unit,
     onShareAudio: (DhammaAudio) -> Unit,
     onShareTeacher: (Teacher) -> Unit,
-    onContactDeveloper: () -> Unit
+    onContactDeveloper: () -> Unit,
+    onCopySupportEmail: (String) -> Unit,
+    onOpenSupportEmail: (subject: String, body: String) -> Unit
 ) {
     val context = LocalContext.current
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
@@ -222,6 +259,7 @@ private fun DhammaAppShell(
     val teacherDirSort by viewModel.teacherDirSort.collectAsStateWithLifecycle()
     val teacherDetail by viewModel.teacherDetail.collectAsStateWithLifecycle()
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
 
@@ -236,6 +274,18 @@ private fun DhammaAppShell(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.updateSettings { it.copy(notificationsEnabled = granted) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     val handleNotificationToggle: (Boolean) -> Unit = { enable ->
@@ -289,7 +339,7 @@ private fun DhammaAppShell(
                 ) {
                     Spacer(Modifier.height(12.dp))
                     Image(
-                        painter = painterResource(R.drawable.buddha_app_icon),
+                        painter = painterResource(R.drawable.dhamma_brand_icon),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -350,7 +400,7 @@ private fun DhammaAppShell(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Image(
-                                        painter = painterResource(R.drawable.buddha_app_icon),
+                                        painter = painterResource(R.drawable.dhamma_brand_icon),
                                         contentDescription = stringResource(R.string.app_name),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -371,7 +421,7 @@ private fun DhammaAppShell(
                                     .testTag("topbar_share_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Share,
+                                    imageVector = Icons.Rounded.Share,
                                     contentDescription = stringResource(R.string.action_share),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
@@ -382,12 +432,12 @@ private fun DhammaAppShell(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFF8C6423))
+                                    .background(OfflineBannerTeal)
                                     .padding(horizontal = 16.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Filled.WifiOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                                 Text(
                                     text = stringResource(R.string.offline_banner),
                                     style = MaterialTheme.typography.labelSmall,
@@ -610,13 +660,21 @@ private fun DhammaAppShell(
                                 downloadCount = completedDownloads.size,
                                 downloadedBytes = completedBytes,
                                 searchHistoryCount = searchHistory.size,
+                                cloudAccount = cloudAccount,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onUpdateSettings = { viewModel.updateSettings(it) },
                                 onToggleNotifications = handleNotificationToggle,
                                 onClearCache = { viewModel.clearCacheAndHistory() },
+                                onSignInGoogle = { viewModel.signInWithGoogle(context) },
+                                onSyncCloudNow = { viewModel.syncCloudNow() },
+                                onSignOutAccount = { viewModel.signOutAccount(context) },
                                 onShareApp = onShareApp,
                                 onContactDeveloper = onContactDeveloper,
-                                onRequestExit = { viewModel.requestExitDialog() }
+                                onCopySupportEmail = onCopySupportEmail,
+                                onOpenSupportEmail = onOpenSupportEmail,
+                                onSubmitFeedback = { name, email, category, subject, message ->
+                                    viewModel.submitSupportFeedback(name, email, category, subject, message)
+                                }
                             )
                         }
                     }
@@ -667,7 +725,11 @@ private fun DhammaAppShell(
                 },
                 text = {
                     Text(
-                        text = "နောက်ခံတွင် တရားတော် ဖွင့်နေပါက ဆက်လက်နားထောင်လိုလျှင် ဆက်လက်အသုံးပြုမည်ကို ရွေးချယ်နိုင်ပါသည်။",
+                        text = if (playerState.isPlaying) {
+                            "နောက်ခံတွင် တရားတော် ဆက်လက်ဖွင့်နေပါမည်။ App မျက်နှာပြင်မှ ထွက်ခွာလိုပါသလား?"
+                        } else {
+                            "DHAMMA AUDIO မှ ထွက်ခွာလိုပါသလား?"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

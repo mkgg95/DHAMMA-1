@@ -5,54 +5,19 @@
       "description": "A Myanmar Buddhist Sayadaw / Dhamma teacher profile. Public read, Admin write-only.",
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "titleHonorific": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "monastery": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "lineage": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "birthYear": {
-          "type": "string",
-          "maxLength": 60
-        },
-        "bio": {
-          "type": "string",
-          "maxLength": 3000
-        },
-        "photoUrl": {
-          "type": "string",
-          "maxLength": 1024
-        },
-        "audioCount": {
-          "type": "number"
-        },
-        "featured": {
-          "type": "boolean"
-        },
-        "sortOrder": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "number"
-        },
-        "updatedAt": {
-          "type": "number"
-        },
-        "updatedBy": {
-          "type": "string",
-          "maxLength": 128
-        }
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleHonorific": { "type": "string", "maxLength": 200 },
+        "monastery": { "type": "string", "maxLength": 200 },
+        "lineage": { "type": "string", "maxLength": 120 },
+        "birthYear": { "type": "string", "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 3000 },
+        "photoUrl": { "type": "string", "maxLength": 1024 },
+        "audioCount": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
         "name",
@@ -75,30 +40,12 @@
       "description": "A Dhamma audio category. Public read, Admin write-only.",
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "slug": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "pattern": "^[a-z0-9-]+$"
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "sortOrder": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "number"
-        },
-        "updatedAt": {
-          "type": "number"
-        }
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
       },
       "required": ["name", "slug", "description", "sortOrder", "createdAt", "updatedAt"]
     },
@@ -107,76 +54,23 @@
       "description": "Authorized Dhamma audio metadata. Published tracks are public read; Admin write-only.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 240
-        },
-        "teacherId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "teacherName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "categoryId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "categoryName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "audioUrl": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 1024,
-          "pattern": "^https://"
-        },
-        "coverUrl": {
-          "type": "string",
-          "maxLength": 1024
-        },
-        "durationSec": {
-          "type": "number"
-        },
-        "format": {
-          "type": "string",
-          "enum": ["MP3", "M4A", "WAV", "OGG"]
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 2000
-        },
-        "playCount": {
-          "type": "number"
-        },
-        "featured": {
-          "type": "boolean"
-        },
-        "published": {
-          "type": "boolean"
-        },
-        "downloadable": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "number"
-        },
-        "updatedAt": {
-          "type": "number"
-        },
-        "updatedBy": {
-          "type": "string",
-          "maxLength": 128
-        }
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "audioUrl": { "type": "string", "minLength": 8, "maxLength": 1024, "pattern": "^https://" },
+        "coverUrl": { "type": "string", "maxLength": 1024 },
+        "durationSec": { "type": "number" },
+        "format": { "type": "string", "enum": ["MP3", "M4A", "WAV", "OGG"] },
+        "description": { "type": "string", "maxLength": 2000 },
+        "playCount": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "downloadable": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
         "title",
@@ -203,20 +97,161 @@
       "description": "Pre-provisioned administrator role record (managed only in Firebase Console; client writes forbidden).",
       "type": "object",
       "properties": {
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 200
-        },
-        "role": {
-          "type": "string",
-          "enum": ["admin"]
-        },
-        "grantedAt": {
-          "type": "number"
-        }
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "grantedAt": { "type": "number" }
       },
       "required": ["email", "role", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-only Firebase Auth user profile for cross-device sync.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoUrl": { "type": "string", "maxLength": 1024 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoUrl", "createdAt", "updatedAt"]
+    },
+    "SyncedFavorite": {
+      "title": "SyncedFavorite",
+      "description": "Owner-only synced favorite Dhamma talk or Sayadaw reference.",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["audio", "teacher"] },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "subtitle": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "itemId", "title", "subtitle", "createdAt"]
+    },
+    "SyncedPlaylist": {
+      "title": "SyncedPlaylist",
+      "description": "Owner-only synced user Dhamma playlist.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "audioIds": { "type": "array", "maxItems": 150, "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "audioIds", "createdAt", "updatedAt"]
+    },
+    "SyncedHistory": {
+      "title": "SyncedHistory",
+      "description": "Owner-only synced listening progress and history entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "teacherId": { "type": "string", "maxLength": 120 },
+        "teacherName": { "type": "string", "maxLength": 160 },
+        "categoryId": { "type": "string", "maxLength": 80 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "audioUrl": { "type": "string", "maxLength": 1024 },
+        "coverUrl": { "type": "string", "maxLength": 1024 },
+        "format": { "type": "string", "maxLength": 20 },
+        "positionSec": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "teacherId",
+        "teacherName",
+        "categoryId",
+        "categoryName",
+        "audioUrl",
+        "coverUrl",
+        "format",
+        "positionSec",
+        "durationSec",
+        "completed",
+        "updatedAt"
+      ]
+    },
+    "SyncedDownload": {
+      "title": "SyncedDownload",
+      "description": "Owner-only synced download catalog metadata (never stores device filesystem paths).",
+      "type": "object",
+      "properties": {
+        "sayadawId": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "teacherName": { "type": "string", "maxLength": 160 },
+        "coverUrl": { "type": "string", "maxLength": 1024 },
+        "remoteAudioUrl": { "type": "string", "maxLength": 1024 },
+        "format": { "type": "string", "maxLength": 20 },
+        "durationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "paused", "failed", "downloading"] },
+        "bytesDownloaded": { "type": "number" },
+        "totalBytes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sayadawId",
+        "title",
+        "teacherName",
+        "coverUrl",
+        "remoteAudioUrl",
+        "format",
+        "durationSec",
+        "status",
+        "bytesDownloaded",
+        "totalBytes",
+        "updatedAt"
+      ]
+    },
+    "SyncedSettings": {
+      "title": "SyncedSettings",
+      "description": "Owner-only synced playback and theme preferences.",
+      "type": "object",
+      "properties": {
+        "darkTheme": { "type": "boolean" },
+        "audioQuality": { "type": "string", "enum": ["standard", "high"] },
+        "defaultSpeed": { "type": "number" },
+        "wifiOnlyDownload": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "darkTheme",
+        "audioQuality",
+        "defaultSpeed",
+        "wifiOnlyDownload",
+        "notificationsEnabled",
+        "updatedAt"
+      ]
+    },
+    "FeedbackSubmission": {
+      "title": "FeedbackSubmission",
+      "description": "Owner-only immutable bug report / support message submitted by the user.",
+      "type": "object",
+      "properties": {
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["bug", "suggestion", "content", "other"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "appVersion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["submitted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderName",
+        "senderEmail",
+        "category",
+        "subject",
+        "message",
+        "appVersion",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -235,6 +270,34 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Console-provisioned admin role records; all client writes denied."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document."
+    },
+    "/users/{userId}/favorites/{favId}": {
+      "schema": { "$ref": "#/entities/SyncedFavorite" },
+      "description": "Owner-only synced favorites."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/SyncedPlaylist" },
+      "description": "Owner-only synced playlists."
+    },
+    "/users/{userId}/history/{audioId}": {
+      "schema": { "$ref": "#/entities/SyncedHistory" },
+      "description": "Owner-only synced playback history."
+    },
+    "/users/{userId}/downloads/{audioId}": {
+      "schema": { "$ref": "#/entities/SyncedDownload" },
+      "description": "Owner-only synced offline download metadata."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SyncedSettings" },
+      "description": "Owner-only synced user preferences."
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackSubmission" },
+      "description": "Owner-only immutable bug reports & support submissions."
     }
   }
 }

@@ -15,19 +15,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,10 +45,12 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -102,6 +105,8 @@ fun LibraryScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var playlistTargetAudio by remember { mutableStateOf<DhammaAudio?>(null) }
 
+    val listState = rememberLazyListState()
+
     val allCategoryChips = remember(categories) {
         buildList {
             add("all" to "အားလုံး")
@@ -110,7 +115,23 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(listState, state.categoryId, state.items.size, state.total, state.isLoading) {
+        if (state.categoryId == "cat-paritta" || state.items.isEmpty() || state.items.size >= state.total || state.isLoading) {
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to layoutInfo.totalItemsCount
+        }.collect { (lastVisible, totalItems) ->
+            if (totalItems > 0 && lastVisible >= totalItems - 2 && !state.isLoading && state.items.size < state.total) {
+                onLoadMore()
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -130,7 +151,7 @@ fun LibraryScreen(
                         modifier = Modifier.testTag("library_back_to_home")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "ပင်မသို့ ပြန်သွားရန်",
                             modifier = Modifier.size(18.dp)
                         )
@@ -165,7 +186,7 @@ fun LibraryScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
                                         Text(state.sortBy.label.take(8), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                     }
                                 }
@@ -190,7 +211,7 @@ fun LibraryScreen(
                                 modifier = Modifier.testTag("library_view_toggle")
                             ) {
                                 Icon(
-                                    imageVector = if (state.isGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                                    imageVector = if (state.isGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                                     contentDescription = "မြင်ကွင်းပြောင်းရန်",
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -208,11 +229,11 @@ fun LibraryScreen(
                     value = state.query,
                     onValueChange = onQueryChange,
                     placeholder = { Text("တရားအမည် (သို့) ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
                             IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "ရှင်းရန်")
+                                Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
                             }
                         }
                     },
@@ -267,7 +288,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("မကြာသေးမီက ရှာဖွေမှုများ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = onClearSearchHistory, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
@@ -389,7 +410,7 @@ fun LibraryScreen(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                     Icon(
-                                        imageVector = if (active && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        imageVector = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = null,
                                         tint = androidx.compose.ui.graphics.Color.White,
                                         modifier = Modifier

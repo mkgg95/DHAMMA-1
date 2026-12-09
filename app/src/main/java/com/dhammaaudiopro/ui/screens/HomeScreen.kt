@@ -23,19 +23,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,8 +77,16 @@ import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.components.formatTimeSec
+import com.dhammaaudiopro.ui.theme.BannerCoolWhite
+import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldDone
 import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
+import com.dhammaaudiopro.ui.theme.HeroBorderTeal
+import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
+import com.dhammaaudiopro.ui.theme.ScrimTealBottom
+import com.dhammaaudiopro.ui.theme.ScrimTealMid
+import com.dhammaaudiopro.ui.theme.ScrimTealTop
 import java.util.Calendar
 
 @Composable
@@ -158,7 +166,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_search_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Search,
+                                imageVector = Icons.Rounded.Search,
                                 contentDescription = "တရားတော် ရှာဖွေရန်",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(21.dp)
@@ -170,7 +178,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_notification_button")
                         ) {
                             Icon(
-                                imageVector = if (notificationsEnabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                                imageVector = if (notificationsEnabled) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
                                 contentDescription = if (notificationsEnabled) "အသိပေးချက် ပိတ်ရန်" else "အသိပေးချက် ဖွင့်ရန်",
                                 tint = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(21.dp)
@@ -198,7 +206,7 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 SacredIconBadge(
-                                    icon = Icons.Filled.GraphicEq,
+                                    icon = Icons.Rounded.GraphicEq,
                                     highlighted = true,
                                     size = 38.dp,
                                     iconSize = 19.dp
@@ -215,7 +223,7 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Groups,
+                                            imageVector = Icons.Rounded.Groups,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(14.dp)
@@ -241,7 +249,7 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.DownloadDone,
+                                            imageVector = Icons.Rounded.DownloadDone,
                                             contentDescription = null,
                                             tint = EmeraldDone,
                                             modifier = Modifier.size(14.dp)
@@ -267,7 +275,7 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .height(258.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, Color(0x45ECC278), RoundedCornerShape(24.dp))
+                    .border(1.dp, HeroBorderTeal, RoundedCornerShape(24.dp))
             ) {
                 Image(
                     painter = painterResource(R.drawable.bg_shwedagon_pagoda),
@@ -281,9 +289,9 @@ fun HomeScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0x281B120B),
-                                    Color(0x981B120B),
-                                    Color(0xEC160F09)
+                                    ScrimTealTop,
+                                    ScrimTealMid,
+                                    ScrimTealBottom
                                 )
                             )
                         )
@@ -302,14 +310,14 @@ fun HomeScreen(
                             "ရွှေတိဂုံစေတီတော်မြတ်ကြီး · DHAMMA AUDIO"
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFECC278),
+                        color = PlayerMintHighlight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = heroAudio?.title ?: "မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု",
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
-                        color = Color(0xFFFCF9F3),
+                        color = BannerCoolWhite,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -324,7 +332,7 @@ fun HomeScreen(
                             "ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို App အတွင်း၌သာ တိုက်ရိုက်နာယူနိုင်ပါသည်။"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFE8DFD1),
+                        color = BannerMintSubtitle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -339,8 +347,8 @@ fun HomeScreen(
                                 onClick = { onPlayAudio(heroAudio, latestAudios) },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFAD8037),
-                                    contentColor = Color(0xFFFCF9F3)
+                                    containerColor = DeepTealPrimary,
+                                    contentColor = BannerCoolWhite
                                 ),
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                 modifier = Modifier
@@ -348,7 +356,7 @@ fun HomeScreen(
                                     .testTag("hero_play_button")
                             ) {
                                 Icon(
-                                    imageVector = if (heroActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    imageVector = if (heroActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -361,17 +369,17 @@ fun HomeScreen(
                             Surface(
                                 onClick = { onShareAudio(heroAudio) },
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0x30FCF9F3),
-                                border = BorderStroke(1.dp, Color(0x45FCF9F3)),
+                                color = BannerCoolWhite.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, BannerCoolWhite.copy(alpha = 0.28f)),
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("hero_share_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Filled.Share,
+                                        imageVector = Icons.Rounded.Share,
                                         contentDescription = "တရားတော် မျှဝေရန်",
-                                        tint = Color(0xFFFCF9F3),
+                                        tint = BannerCoolWhite,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -382,14 +390,14 @@ fun HomeScreen(
                             onClick = onViewAllAudios,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFAD8037),
-                                contentColor = Color(0xFFFCF9F3)
+                                containerColor = DeepTealPrimary,
+                                contentColor = BannerCoolWhite
                             ),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("hero_browse_button")
                         ) {
-                            Icon(Icons.Filled.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("တရားတော်များ ကြည့်ရန်", style = MaterialTheme.typography.labelLarge)
                         }
@@ -439,7 +447,7 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onSyncRetry) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("ပြန်ကြိုးစား")
                         }
@@ -520,9 +528,9 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = if (currentAudioId == continueItem.audioId && isPlaying) {
-                                        Icons.Filled.Pause
+                                        Icons.Rounded.Pause
                                     } else {
-                                        Icons.Filled.PlayArrow
+                                        Icons.Rounded.PlayArrow
                                     },
                                     contentDescription = "ဆက်လက်နားထောင်ရန်",
                                     tint = MaterialTheme.colorScheme.onPrimary,
@@ -639,7 +647,7 @@ fun HomeScreen(
                                                 iconSize = 19.dp
                                             )
                                             Icon(
-                                                imageVector = Icons.Filled.ChevronRight,
+                                                imageVector = Icons.Rounded.ChevronRight,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                                 modifier = Modifier.size(16.dp)
@@ -776,7 +784,7 @@ fun HomeScreen(
                                         )
                                     }
                                     Icon(
-                                        imageVector = Icons.Filled.ChevronRight,
+                                        imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
@@ -797,7 +805,7 @@ fun HomeScreen(
             item(key = "recent") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SacredIconBadge(icon = Icons.Filled.History, size = 28.dp, iconSize = 15.dp)
+                        SacredIconBadge(icon = Icons.Rounded.History, size = 28.dp, iconSize = 15.dp)
                         Text("မကြာသေးမီက နားထောင်ထားသော တရားတော်များ", style = MaterialTheme.typography.titleMedium)
                     }
                     GlassCard {
@@ -839,7 +847,7 @@ fun HomeScreen(
                                         )
                                     }
                                     Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
+                                        imageVector = Icons.Rounded.PlayArrow,
                                         contentDescription = "ဖွင့်ရန်",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(22.dp)
@@ -885,7 +893,7 @@ private fun SectionHeader(
                 color = MaterialTheme.colorScheme.primary
             )
             Icon(
-                imageVector = Icons.Filled.ChevronRight,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp)

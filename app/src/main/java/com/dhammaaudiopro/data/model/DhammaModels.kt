@@ -177,6 +177,8 @@ data class TopicFilter(
 )
 
 object DhammaCatalogConstants {
+    const val SUPPORT_EMAIL = "nainglin012@goatmail.uk"
+    const val APP_VERSION_NAME = "1.0.0"
     const val DEVELOPER_FACEBOOK_URL = "https://www.facebook.com/share/1J4Y2i5YDc/link"
 
     val CANONICAL_CATEGORIES: List<DhammaCategory> = listOf(
@@ -247,15 +249,58 @@ object DhammaCatalogConstants {
     )
 
     val TOPIC_FILTERS: List<TopicFilter> = listOf(
+        TopicFilter("ဝိပဿနာ", "ဝိပဿနာ"),
         TopicFilter("ပဋ္ဌာန်း", "ပဋ္ဌာန်း"),
         TopicFilter("ဓမ္မစကြာ", "ဓမ္မစကြာ"),
-        TopicFilter("တရားဂုဏ်တော်", "တရားဂုဏ်တော်"),
-        TopicFilter("သံဃာဂုဏ်တော်", "သံဃာဂုဏ်တော်"),
-        TopicFilter("မေတ္တာပို့", "မေတ္တာပို့"),
+        TopicFilter("သတိပဋ္ဌာန်", "သတိပဋ္ဌာန်"),
+        TopicFilter("မေတ္တာ", "မေတ္တာ"),
+        TopicFilter("ကမ္မဋ္ဌာန်း", "ကမ္မဋ္ဌာန်း"),
         TopicFilter("ပဋိစ္စသမုပ္ပါဒ်", "ပဋိစ္စသမုပ္ပါဒ်"),
+        TopicFilter("နိဗ္ဗာန်", "နိဗ္ဗာန်"),
         TopicFilter("မင်္ဂလသုတ်", "မင်္ဂလသုတ်"),
-        TopicFilter("နိဗ္ဗာန်", "နိဗ္ဗာန်")
+        TopicFilter("အဘိဓမ္မာ", "အဘိဓမ္မာ")
     )
+
+    fun verifiedBioForSayadaw(name: String, englishSlug: String): String {
+        val key = "$name $englishSlug".lowercase()
+        return when {
+            key.contains("mahasi") || key.contains("မဟာစည်") ->
+                "မြန်မာနိုင်ငံနှင့် ကမ္ဘာတစ်ဝန်း ဝိပဿနာသတိပဋ္ဌာန် ရှုမှတ်နည်းကို ကျယ်ပြန့်စွာ ဟောကြားပြသတော်မူခဲ့သော ကျေးဇူးတော်ရှင် မဟာစည်ဆရာတော်ဘုရားကြီး၏ တရားတော်များ။"
+            key.contains("mogok") || key.contains("မိုးကုတ်") ->
+                "ပဋိစ္စသမုပ္ပါဒ်တရားတော်နှင့် ခန္ဓာဉာဏ်ရောက် ဝိပဿနာတရားတော်များကို ရှင်းလင်းပြတ်သားစွာ ဟောကြားတော်မူခဲ့သော ကျေးဇူးတော်ရှင် မိုးကုတ်ဆရာတော်ဘုရားကြီး။"
+            key.contains("nyanissara") || key.contains("sitagu") || key.contains("သီတဂူ") ->
+                "သီတဂူကမ္ဘာ့ဗုဒ္ဓတက္ကသိုလ် အဓိပတိ သီတဂူဆရာတော်ဘုရားကြီး ဒေါက်တာအရှင်ဉာဏိဿရ ဟောကြားတော်မူသော တရားတော်များ။"
+            key.contains("paauk") || key.contains("pa-auk") || key.contains("ဖားအောက်") ->
+                "သမထနှင့် ဝိပဿနာ ကမ္မဋ္ဌာန်းကျင့်စဉ်တရားတော်များကို နည်းစနစ်တကျ ဟောကြားပြသတော်မူသော ဖားအောက်တောရဆရာတော်ဘုရားကြီး။"
+            key.contains("nandamala") || key.contains("ပါမောက္ခချုပ်") || key.contains("နန္ဒမာလာ") ->
+                "အဘိဓမ္မာတရားတော်များ၊ ပဋိစ္စသမုပ္ပါဒ်နှင့် သုတ္တန်ဒေသနာတော်များကို ကျမ်းဂန်အထောက်အထားခိုင်မာစွာ ဟောကြားတော်မူသော ပါမောက္ခချုပ်ဆရာတော် ဒေါက်တာဘဒ္ဒန္တနန္ဒမာလာဘိဝံသ။"
+            key.contains("sandadika") || key.contains("shweparami") || key.contains("ရွှေပါရမီ") || key.contains("ဆန္ဒာဓိက") ->
+                "နေ့စဉ်ဘဝ ကျင့်သုံးဖွယ် ဓမ္မစာပေနှင့် တရားတော်များကို ဟောကြားတော်မူသော ရွှေပါရမီတောရဆရာတော် အရှင်ဆန္ဒာဓိက။"
+            key.contains("chanmyay") || key.contains("janakabhivamsa") || key.contains("ချမ်းမြေ့") || key.contains("ဇနကာဘိဝံသ") ->
+                "ချမ်းမြေ့ရိပ်သာ ကျောင်းတိုက်၏ အဓိပတိ ဆရာတော်ကြီး အရှင်ဇနကာဘိဝံသ ဟောကြားတော်မူသော သတိပဋ္ဌာန်နှင့် ဗုဒ္ဓစာပေတရားတော်များ။"
+            key.contains("jotika") || key.contains("ဇောတိက") ->
+                "မဟာမြိုင်တောရ ဆရာတော် ဦးဇောတိက ဟောကြားတော်မူသော စိတ်နှလုံးငြိမ်းချမ်းရေးနှင့် သတိပဋ္ဌာန်တရားတော်များ။"
+            key.contains("tejaniya") || key.contains("တေဇနိယ") || key.contains("ရွှေဥမင်") ->
+                "ရွှေဥမင်ဓမ္မသုခတောရ ဆရာတော် အရှင်တေဇနိယ ဟောကြားတော်မူသော နေ့စဉ်ဘဝ သတိပဋ္ဌာန် ရှုမှတ်နည်းတရားတော်များ။"
+            key.contains("oxford") || key.contains("dhammasami") || key.contains("အောက်စဖို့ဒ်") || key.contains("ဓမ္မသာမိ") ->
+                "ရှမ်းပြည်နယ် ဗုဒ္ဓတက္ကသိုလ် တည်ထောင်သူ အောက်စဖို့ဒ်ဆရာတော် ဒေါက်တာအရှင်ဓမ္မသာမိ ဟောကြားတော်မူသော တရားတော်များ။"
+            key.contains("silananda") || key.contains("သီလာနန္ဒ") ->
+                "သီတဂူနှင့် ထေရဝါဒဗုဒ္ဓသာသနာပြု ဆရာတော်ကြီး ဦးသီလာနန္ဒာဘိဝံသ ဟောကြားတော်မူသော အဘိဓမ္မာနှင့် ဝိပဿနာတရားတော်များ။"
+            key.contains("pilot") || key.contains("jeyapandita") || key.contains("ပိုင်းလော့") || key.contains("ဇေယျပဏ္ဍိတ") ->
+                "မိုးညှင်းသိင်္ဂီရိပ်သာ ပိုင်းလော့ဆရာတော် အရှင်ဇေယျပဏ္ဍိတ ဟောကြားတော်မူသော ခန္ဓာဉာဏ်ရောက် တရားတော်များ။"
+            key.contains("mingun") || key.contains("မင်းကွန်း") ->
+                "တိပိဋကဓရ ဓမ္မဘဏ္ဍာဂါရိက မင်းကွန်းဆရာတော်ဘုရားကြီး ဦးဝိစိတ္တသာရာဘိဝံသ ဟောကြားရွတ်ဖတ်တော်မူခဲ့သော ပရိတ်ကြီးနှင့် မဟာဗုဒ္ဓဝင် တရားတော်များ။"
+            key.contains("webu") || key.contains("ဝေဘူ") ->
+                "သီလ၊ သမာဓိ၊ ပညာနှင့် အာနာပါန ကျင့်စဉ်ကို အားထုတ်ကျင့်ကြံရန် ဟောကြားဆုံးမတော်မူခဲ့သော ကျေးဇူးတော်ရှင် ဝေဘူဆရာတော်ဘုရားကြီး။"
+            key.contains("sunlun") || key.contains("စွန်းလွန်း") ->
+                "စွန်းလွန်းဂူကျောင်း ဝိပဿနာ ရှုမှတ်နည်းကို ဟောကြားပြသတော်မူခဲ့သော ကျေးဇူးတော်ရှင် စွန်းလွန်းဆရာတော်ဘုရားကြီး။"
+            key.contains("ledi") || key.contains("လယ်တီ") ->
+                "မြန်မာဗုဒ္ဓစာပေနှင့် ဝိပဿနာတရားတော်များကို ကျမ်းဂန်များစွာဖြင့် ဟောကြားပြုစုတော်မူခဲ့သော လယ်တီဆရာတော်ဘုရားကြီး။"
+            key.contains("mrauk") || key.contains("waryamainda") || key.contains("မြောက်ဦး") ->
+                "မြောက်ဦးဆရာတော် အရှင်ဝါယာမိန္ဒ ဟောကြားတော်မူသော ဝိပဿနာနှင့် ဓမ္မဒေသနာတရားတော်များ။"
+            else -> ""
+        }
+    }
 
     val PARITTA_11_SUTTAS: List<ParittaSuttaDef> = listOf(
         ParittaSuttaDef(

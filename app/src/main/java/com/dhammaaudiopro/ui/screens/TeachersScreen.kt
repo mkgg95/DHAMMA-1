@@ -18,17 +18,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,11 +54,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
@@ -194,7 +197,7 @@ fun TeachersScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
                             Text(dirSort.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
@@ -221,11 +224,11 @@ fun TeachersScreen(
                 value = dirQuery,
                 onValueChange = onDirQueryChange,
                 placeholder = { Text("ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (dirQuery.isNotEmpty()) {
                         IconButton(onClick = { onDirQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "ရှင်းရန်")
+                            Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
                         }
                     }
                 },
@@ -316,14 +319,14 @@ fun TeachersScreen(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                imageVector = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "အကြိုက်ဆုံး ဆရာတော်",
                                 tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Icon(
-                            imageVector = Icons.Filled.ChevronRight,
+                            imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -412,12 +415,12 @@ private fun TeacherDetailContent(
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier.testTag("teacher_detail_back")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("ဆရာတော်စာရင်းသို့ ပြန်သွားရန်")
                 }
-                IconButton(onClick = onRefresh, enabled = !state.isLoading) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "ပြန်လည်ရယူရန်")
+                IconButton(onClick = onRefresh, enabled = !state.isLoading, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "ပြန်လည်ရယူရန်")
                 }
             }
         }
@@ -462,6 +465,50 @@ private fun TeacherDetailContent(
                         }
                     }
 
+                    val uriHandler = LocalUriHandler.current
+                    val biographyText = remember(teacher.id, teacher.bio, teacher.name, teacher.englishSlug) {
+                        teacher.bio.ifBlank {
+                            DhammaCatalogConstants.verifiedBioForSayadaw(teacher.name, teacher.englishSlug)
+                        }
+                    }
+                    if (biographyText.isNotBlank()) {
+                        Text(
+                            text = biographyText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "မူရင်းရင်းမြစ်: ${teacher.sourceName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (teacher.pageUrl.startsWith("https://")) {
+                            TextButton(
+                                onClick = {
+                                    runCatching { uriHandler.openUri(teacher.pageUrl) }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("မူရင်းစာမျက်နှာ", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = "မူရင်းစာမျက်နှာ ဖွင့်ရန်",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -473,9 +520,9 @@ private fun TeacherDetailContent(
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .height(48.dp)
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("အားလုံးဖွင့်မည်", maxLines = 1)
                             }
@@ -483,10 +530,10 @@ private fun TeacherDetailContent(
                         OutlinedButton(
                             onClick = onToggleFavoriteTeacher,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
                             Icon(
-                                imageVector = if (isFavoriteTeacher) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                imageVector = if (isFavoriteTeacher) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "အကြိုက်ဆုံး",
                                 tint = if (isFavoriteTeacher) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
@@ -495,9 +542,9 @@ private fun TeacherDetailContent(
                         OutlinedButton(
                             onClick = onShareTeacher,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(Icons.Filled.Share, contentDescription = "မျှဝေရန်", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = "မျှဝေရန်", modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -507,7 +554,7 @@ private fun TeacherDetailContent(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             val countLabel = minOf(filteredAudios.size, 20)
                             Text("Offline Download ($countLabel ပုဒ် စီတန်းရန်)")
@@ -524,11 +571,11 @@ private fun TeacherDetailContent(
                     value = state.query,
                     onValueChange = onQueryChange,
                     placeholder = { Text("ဤဆရာတော်၏ တရားတော်များထဲတွင် ရှာဖွေပါ...") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
                             IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "ရှင်းရန်")
+                                Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
                             }
                         }
                     },

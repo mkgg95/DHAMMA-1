@@ -49,7 +49,14 @@ service cloud.firestore {
       );
     }
 
-    // ===== Entity Validation Blueprints (Anti-Update-Gap) =====
+    function isSafeOptionalHttpsUrl(url) {
+      return url is string && url.size() <= 1024 && (
+        url == ''
+        || url.matches('^https://.*')
+      );
+    }
+
+    // ===== Public Catalog Entity Validation Blueprints (Anti-Update-Gap) =====
     function isValidTeacher(data) {
       return data.keys().hasAll([
           'name', 'titleHonorific', 'monastery', 'lineage', 'birthYear',
@@ -119,6 +126,115 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
 
+    // ===== Owner-Only Cloud Sync Entity Validators =====
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && isSafeOptionalHttpsUrl(data.photoUrl)
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedFavorite(data) {
+      return data.keys().hasAll(['itemType', 'itemId', 'title', 'subtitle', 'createdAt'])
+        && data.keys().hasOnly(['itemType', 'itemId', 'title', 'subtitle', 'createdAt'])
+        && data.itemType in ['audio', 'teacher']
+        && data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.subtitle is string && data.subtitle.size() <= 200
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSyncedPlaylist(data) {
+      return data.keys().hasAll(['name', 'description', 'audioIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'audioIds', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 400
+        && data.audioIds is list && data.audioIds.size() <= 150
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedHistory(data) {
+      return data.keys().hasAll([
+          'title', 'teacherId', 'teacherName', 'categoryId', 'categoryName',
+          'audioUrl', 'coverUrl', 'format', 'positionSec', 'durationSec', 'completed', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'teacherId', 'teacherName', 'categoryId', 'categoryName',
+          'audioUrl', 'coverUrl', 'format', 'positionSec', 'durationSec', 'completed', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.teacherId is string && data.teacherId.size() <= 120
+        && data.teacherName is string && data.teacherName.size() <= 160
+        && data.categoryId is string && data.categoryId.size() <= 80
+        && data.categoryName is string && data.categoryName.size() <= 120
+        && isSafeOptionalHttpsUrl(data.audioUrl)
+        && isSafeOptionalHttpsUrl(data.coverUrl)
+        && data.format is string && data.format.size() <= 20
+        && data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.completed is bool
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedDownload(data) {
+      return data.keys().hasAll([
+          'sayadawId', 'title', 'teacherName', 'coverUrl', 'remoteAudioUrl',
+          'format', 'durationSec', 'status', 'bytesDownloaded', 'totalBytes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sayadawId', 'title', 'teacherName', 'coverUrl', 'remoteAudioUrl',
+          'format', 'durationSec', 'status', 'bytesDownloaded', 'totalBytes', 'updatedAt'
+        ])
+        && data.sayadawId is string && data.sayadawId.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.teacherName is string && data.teacherName.size() <= 160
+        && isSafeOptionalHttpsUrl(data.coverUrl)
+        && isSafeOptionalHttpsUrl(data.remoteAudioUrl)
+        && data.format is string && data.format.size() <= 20
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.status in ['completed', 'paused', 'failed', 'downloading']
+        && data.bytesDownloaded is number && data.bytesDownloaded >= 0
+        && data.totalBytes is number && data.totalBytes >= 0
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedSettings(data) {
+      return data.keys().hasAll([
+          'darkTheme', 'audioQuality', 'defaultSpeed', 'wifiOnlyDownload', 'notificationsEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'darkTheme', 'audioQuality', 'defaultSpeed', 'wifiOnlyDownload', 'notificationsEnabled', 'updatedAt'
+        ])
+        && data.darkTheme is bool
+        && data.audioQuality in ['standard', 'high']
+        && data.defaultSpeed is number && data.defaultSpeed >= 0.5 && data.defaultSpeed <= 2.5
+        && data.wifiOnlyDownload is bool
+        && data.notificationsEnabled is bool
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFeedbackSubmission(data) {
+      return data.keys().hasAll([
+          'senderName', 'senderEmail', 'category', 'subject', 'message', 'appVersion', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'senderName', 'senderEmail', 'category', 'subject', 'message', 'appVersion', 'status', 'createdAt'
+        ])
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderEmail is string && data.senderEmail.size() <= 200
+        && data.category in ['bug', 'suggestion', 'content', 'other']
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 40
+        && data.status == 'submitted'
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
     // ===== Public Read / Admin-Only Write Catalog Collections =====
     match /teachers/{teacherId} {
       allow get: if isValidId(teacherId);
@@ -162,6 +278,69 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(audioId);
     }
 
+    // ===== Owner-Only Cloud Sync Collections =====
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /favorites/{favId} {
+        allow get: if isValidId(favId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(favId) && isOwner(userId) && isValidSyncedFavorite(incoming());
+        allow update: if isValidId(favId) && isOwner(userId)
+          && isValidSyncedFavorite(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['itemType', 'itemId', 'title', 'subtitle']);
+        allow delete: if isValidId(favId) && isOwner(userId);
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isValidId(playlistId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(playlistId) && isOwner(userId) && isValidSyncedPlaylist(incoming());
+        allow update: if isValidId(playlistId) && isOwner(userId)
+          && isValidSyncedPlaylist(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'audioIds', 'updatedAt']);
+        allow delete: if isValidId(playlistId) && isOwner(userId);
+      }
+
+      match /history/{audioId} {
+        allow get: if isValidId(audioId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(audioId) && isOwner(userId) && isValidSyncedHistory(incoming());
+        allow delete: if isValidId(audioId) && isOwner(userId);
+      }
+
+      match /downloads/{audioId} {
+        allow get: if isValidId(audioId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(audioId) && isOwner(userId) && isValidSyncedDownload(incoming());
+        allow delete: if isValidId(audioId) && isOwner(userId);
+      }
+
+      match /settings/{settingId} {
+        allow get: if isValidId(settingId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(settingId) && settingId == 'preferences' && isOwner(userId) && isValidSyncedSettings(incoming());
+        allow delete: if isValidId(settingId) && isOwner(userId);
+      }
+
+      match /feedback/{feedbackId} {
+        allow get: if isValidId(feedbackId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(feedbackId) && isOwner(userId) && isValidFeedbackSubmission(incoming());
+        allow update, delete: if false;
+      }
+    }
+
     // ===== Admin Role Registry (Strictly Read-Own; ZERO Client-Side Self-Creation or Writes) =====
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isOwner(adminUid);
@@ -169,7 +348,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Default deny everything else (no public user accounts collection)
+    // Default deny everything else
     match /{document=**} {
       allow read, write: if false;
     }

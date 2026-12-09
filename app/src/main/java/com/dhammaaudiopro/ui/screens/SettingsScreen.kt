@@ -1,5 +1,6 @@
 package com.dhammaaudiopro.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,32 +9,41 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -55,18 +65,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.UserAppSettings
+import com.dhammaaudiopro.data.remote.CloudAccountState
 import com.dhammaaudiopro.ui.components.GlassCard
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
+import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
 
 @Composable
 fun SettingsScreen(
@@ -76,16 +93,31 @@ fun SettingsScreen(
     downloadCount: Int,
     downloadedBytes: Long,
     searchHistoryCount: Int,
+    cloudAccount: CloudAccountState,
     bottomPaddingDp: Int,
     onUpdateSettings: ((UserAppSettings) -> UserAppSettings) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onClearCache: () -> Unit,
+    onSignInGoogle: () -> Unit,
+    onSyncCloudNow: () -> Unit,
+    onSignOutAccount: () -> Unit,
     onShareApp: () -> Unit,
     onContactDeveloper: () -> Unit,
-    onRequestExit: () -> Unit
+    onCopySupportEmail: (String) -> Unit,
+    onOpenSupportEmail: (subject: String, body: String) -> Unit,
+    onSubmitFeedback: suspend (
+        senderName: String,
+        senderEmail: String,
+        category: String,
+        subject: String,
+        message: String
+    ) -> Result<String>
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var supportOpen by remember { mutableStateOf(false) }
+    var privacyOpen by remember { mutableStateOf(false) }
+    var signOutConfirmOpen by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -101,10 +133,201 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("ဆက်တင်", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    text = "အသံဖွင့်စနစ်၊ Offline နားထောင်မှုနှင့် App အချက်အလက်",
+                    text = "အကောင့် Cloud Sync၊ အသံဖွင့်စနစ်၊ Offline နှင့် Support Center",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        // 0. Optional Account & Cloud Sync
+        item(key = "account_cloud_section") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "အကောင့်နှင့် Cloud Sync (ရွေးချယ်နိုင်သည်)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                GlassCard(
+                    borderColor = if (cloudAccount.isSignedIn) EmeraldDone.copy(alpha = 0.38f)
+                    else MaterialTheme.colorScheme.outline
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (cloudAccount.isSignedIn) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (cloudAccount.photoUrl.startsWith("https://")) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(LocalContext.current)
+                                                .data(cloudAccount.photoUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = cloudAccount.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = cloudAccount.displayName.ifBlank { "Dhamma Listener" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (cloudAccount.email.isNotBlank()) {
+                                        Text(
+                                            text = cloudAccount.email,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = EmeraldDoneBg
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CloudDone,
+                                                contentDescription = null,
+                                                tint = EmeraldDone,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = if (cloudAccount.isSyncing) "Sync လုပ်နေသည်..." else "Cloud Sync ချိတ်ဆက်ပြီး",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EmeraldDone
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (!cloudAccount.syncStatusMessage.isNullOrBlank()) {
+                                Text(
+                                    text = cloudAccount.syncStatusMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onSyncCloudNow,
+                                    enabled = !cloudAccount.isSyncing && !cloudAccount.isAuthBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_cloud_sync_button")
+                                ) {
+                                    if (cloudAccount.isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ယခု Sync လုပ်ရန်", style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { signOutConfirmOpen = true },
+                                    enabled = !cloudAccount.isAuthBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("settings_sign_out_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ထွက်မည်", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SacredIconBadge(
+                                    icon = Icons.Rounded.CloudSync,
+                                    highlighted = true,
+                                    size = 44.dp,
+                                    iconSize = 22.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Google ဖြင့် Cloud Sync ချိတ်ဆက်ရန်",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "အကောင့်မဝင်ဘဲ တရားနာယူနိုင်ပါသည်။ ဝင်ရောက်ပါက Favorites, Playlist နှင့် နားထောင်မှုမှတ်တမ်းများကို စက်အမျိုးမျိုးတွင် သိမ်းဆည်းပေးပါမည်။",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = onSignInGoogle,
+                                enabled = !cloudAccount.isAuthBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_google_sign_in_button")
+                            ) {
+                                if (cloudAccount.isAuthBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(17.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("ချိတ်ဆက်နေသည်...", style = MaterialTheme.typography.labelLarge)
+                                } else {
+                                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Google အကောင့်ဖြင့် ဝင်ရောက်ရန်", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -119,7 +342,7 @@ fun SettingsScreen(
                 GlassCard {
                     Column {
                         SettingRowContainer(
-                            icon = Icons.Filled.GraphicEq,
+                            icon = Icons.Rounded.GraphicEq,
                             title = "အသံအရည်အသွေး",
                             subtitle = "အင်တာနက်မြန်နှုန်းနှင့် ကိုက်ညီသော အသံအရည်အသွေး"
                         ) {
@@ -150,7 +373,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.Speed,
+                            icon = Icons.Rounded.Speed,
                             title = "မူလအသံဖွင့်နှုန်း",
                             subtitle = "တရားတော်အသစ် စဖွင့်ချိန် အသုံးပြုမည့် အမြန်နှုန်း"
                         ) {
@@ -183,7 +406,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.DarkMode,
+                            icon = Icons.Rounded.DarkMode,
                             title = "ညဘက်မြင်ကွင်း (Dark Mode)",
                             subtitle = "ညဘက် တရားနာယူချိန် မျက်စိအေးစေရန်"
                         ) {
@@ -198,7 +421,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.Notifications,
+                            icon = Icons.Rounded.Notifications,
                             title = "အသံဖွင့် အသိပေးချက်",
                             subtitle = "Notification Bar နှင့် Lock Screen ထိန်းချုပ်မှုများ"
                         ) {
@@ -225,7 +448,7 @@ fun SettingsScreen(
                 GlassCard {
                     Column {
                         SettingRowContainer(
-                            icon = Icons.Filled.Wifi,
+                            icon = Icons.Rounded.Wifi,
                             title = "Wi-Fi ဖြင့်သာ Download လုပ်ရန်",
                             subtitle = "မိုဘိုင်းဒေတာ မကုန်စေရန် Wi-Fi ချိတ်မှသာ သိမ်းဆည်းမည်"
                         ) {
@@ -240,7 +463,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.DownloadDone,
+                            icon = Icons.Rounded.DownloadDone,
                             title = "Offline သိမ်းဆည်းထားသော တရားတော်",
                             subtitle = "အင်တာနက်မလို နာယူနိုင်သည့် တရားတော် ${formatNumber(downloadCount)} ပုဒ် (${formatBytes(downloadedBytes)})"
                         ) {}
@@ -248,7 +471,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.DeleteSweep,
+                            icon = Icons.Rounded.DeleteSweep,
                             title = "ယာယီမှတ်တမ်း ရှင်းလင်းရန်",
                             subtitle = "ရှာဖွေမှုမှတ်တမ်း ${formatNumber(searchHistoryCount)} ခုကို ရှင်းလင်းမည် (Offline ဖိုင်များ မပျက်ပါ)"
                         ) {
@@ -266,26 +489,43 @@ fun SettingsScreen(
             }
         }
 
-        // 3. About & Contact
+        // 3. Support, Privacy & About
         item(key = "about_section") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "App အချက်အလက်နှင့် ဆက်သွယ်ရန်",
+                    text = "အကူအညီ၊ ကိုယ်ရေးလုံခြုံမှုနှင့် App အချက်အလက်",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
                 GlassCard {
                     Column {
                         ClickableSettingRow(
-                            icon = Icons.Filled.Info,
-                            title = "App အကြောင်း (အသေးစိတ်)",
-                            subtitle = "ရည်ရွယ်ချက်၊ လုပ်ဆောင်ချက်များ၊ ကိုယ်ရေးလုံခြုံမှုနှင့် Version 1.0.0",
+                            icon = Icons.Rounded.SupportAgent,
+                            title = "အကူအညီနှင့် ဆက်သွယ်ရန် (Support Center)",
+                            subtitle = "${DhammaCatalogConstants.SUPPORT_EMAIL} · အကြံပြုချက်နှင့် Bug Report",
+                            highlighted = true,
+                            onClick = { supportOpen = true },
+                            modifier = Modifier.testTag("settings_support_row")
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ClickableSettingRow(
+                            icon = Icons.Rounded.PrivacyTip,
+                            title = "ကိုယ်ရေးလုံခြုံမှုနှင့် စည်းကမ်းချက်များ",
+                            subtitle = "Privacy Policy, Terms of Use နှင့် ဒေတာအသုံးပြုမှု",
+                            onClick = { privacyOpen = true },
+                            modifier = Modifier.testTag("settings_privacy_row")
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ClickableSettingRow(
+                            icon = Icons.Rounded.Info,
+                            title = "App အကြောင်း (Version ${DhammaCatalogConstants.APP_VERSION_NAME})",
+                            subtitle = "ရည်ရွယ်ချက်၊ လုပ်ဆောင်ချက်များနှင့် စုစည်းမှုအခြေအနေ",
                             onClick = { aboutOpen = true },
                             modifier = Modifier.testTag("settings_about_row")
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ClickableSettingRow(
-                            icon = Icons.Filled.Share,
+                            icon = Icons.Rounded.Share,
                             title = "DHAMMA AUDIO ကို မျှဝေရန်",
                             subtitle = "မိတ်ဆွေ၊ မိသားစုများထံ တရားတော် App ကို ဓမ္မဒါန မျှဝေပါ",
                             onClick = onShareApp,
@@ -293,26 +533,69 @@ fun SettingsScreen(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ClickableSettingRow(
-                            icon = Icons.AutoMirrored.Filled.Message,
-                            title = "Developer ကို ဆက်သွယ်ရန်",
-                            subtitle = "အကြံပြုချက်နှင့် တရားတော်တောင်းဆိုမှုများ ပေးပို့ရန်",
-                            trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                            highlighted = true,
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            title = "Developer Page (Facebook)",
+                            subtitle = "သတင်းအသစ်များနှင့် တရားတော်တောင်းဆိုမှုများ",
+                            trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                             onClick = onContactDeveloper,
                             modifier = Modifier.testTag("settings_contact_row")
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        ClickableSettingRow(
-                            icon = Icons.AutoMirrored.Filled.ExitToApp,
-                            title = "App မှ ထွက်ရန်",
-                            subtitle = "DHAMMA AUDIO မှ ထွက်ခွာရန် (အတည်ပြုမေးမြန်းမည်)",
-                            onClick = onRequestExit,
-                            modifier = Modifier.testTag("settings_exit_row")
                         )
                     }
                 }
             }
         }
+    }
+
+    if (signOutConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { signOutConfirmOpen = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("အကောင့်မှ ထွက်ခွာမည်လား?") },
+            text = {
+                Text(
+                    text = "Google အကောင့်မှ ထွက်ခွာသော်လည်း စက်ထဲတွင် Offline Download လုပ်ထားသော တရားတော်များ ဆက်လက်ရှိနေပါမည်။",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        signOutConfirmOpen = false
+                        onSignOutAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("ထွက်ခွာမည်")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { signOutConfirmOpen = false }) {
+                    Text("မလုပ်တော့ပါ")
+                }
+            }
+        )
+    }
+
+    if (supportOpen) {
+        SupportContactDialog(
+            cloudAccount = cloudAccount,
+            onDismiss = { supportOpen = false },
+            onCopyEmail = onCopySupportEmail,
+            onOpenEmailIntent = onOpenSupportEmail,
+            onSignInGoogle = {
+                supportOpen = false
+                onSignInGoogle()
+            },
+            onSubmitFeedback = onSubmitFeedback
+        )
+    }
+
+    if (privacyOpen) {
+        PrivacyAndTermsDialog(
+            onDismiss = { privacyOpen = false },
+            onOpenSupport = { supportOpen = true }
+        )
     }
 
     if (aboutOpen) {
@@ -325,7 +608,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.buddha_app_icon),
+                        painter = painterResource(R.drawable.dhamma_brand_icon),
                         contentDescription = "DHAMMA AUDIO",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -335,7 +618,7 @@ fun SettingsScreen(
                     Column {
                         Text("DHAMMA AUDIO", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "v1.0.0 · မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု",
+                            text = "v${DhammaCatalogConstants.APP_VERSION_NAME} · မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -375,18 +658,18 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Text("ကိုယ်ရေးလုံခြုံမှု", style = MaterialTheme.typography.titleSmall)
+                                Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Text("ကိုယ်ရေးလုံခြုံမှုနှင့် ဆက်သွယ်ရန်", style = MaterialTheme.typography.titleSmall)
                             }
                             Text(
-                                text = "အကောင့်ဝင်ရန် မလိုအပ်ပါ။ ကိုယ်ရေးအချက်အလက် စုဆောင်းခြင်းမရှိဘဲ အကြိုက်ဆုံးများ၊ Playlist နှင့် Offline တရားတော်များကို သင့်ဖုန်းအတွင်း၌သာ လုံခြုံစွာ သိမ်းဆည်းပေးပါသည်။",
+                                text = "အကောင့်မဝင်ဘဲ တရားနာယူနိုင်ပါသည်။ Google Cloud Sync ကို ရွေးချယ်အသုံးပြုနိုင်ပြီး Support Email (${DhammaCatalogConstants.SUPPORT_EMAIL}) သို့ အချိန်မရွေး ဆက်သွယ်နိုင်ပါသည်။",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     Text(
-                        text = "• နောက်ခံအသံဖွင့်စနစ် (Screen ပိတ်ထားချိန်နှင့် Lock Screen မှ ထိန်းချုပ်နိုင်ခြင်း)\n• အင်တာနက်မလို Offline နားထောင်ရန် Download သိမ်းဆည်းနိုင်ခြင်း\n• အိပ်ချိန်သတ်မှတ်စက် (Sleep Timer)၊ အမြန်နှုန်း (0.5x–2x)၊ Shuffle နှင့် Repeat\n• မြန်မာ (Unicode) နှင့် အင်္ဂလိပ် နှစ်ဘာသာဖြင့် တရားတော်နှင့် ဆရာတော် ရှာဖွေနိုင်ခြင်း",
+                        text = "• နောက်ခံအသံဖွင့်စနစ် (Screen ပိတ်ထားချိန်နှင့် Lock Screen မှ ထိန်းချုပ်နိုင်ခြင်း)\n• အင်တာနက်မလို Offline နားထောင်ရန် Download သိမ်းဆည်းနိုင်ခြင်း\n• Google Sign-In ဖြင့် Favorites နှင့် Playlists Cloud Sync လုပ်နိုင်ခြင်း\n• အိပ်ချိန်သတ်မှတ်စက် (Sleep Timer)၊ အမြန်နှုန်း (0.5x–2x)၊ Shuffle နှင့် Repeat\n• မြန်မာ (Unicode) နှင့် အင်္ဂလိပ် နှစ်ဘာသာဖြင့် တရားတော်နှင့် ဆရာတော် ရှာဖွေနိုင်ခြင်း",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -396,11 +679,11 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         aboutOpen = false
-                        onContactDeveloper()
+                        supportOpen = true
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("Developer ကို ဆက်သွယ်ရန်")
+                    Text("Support ကို ဆက်သွယ်ရန်")
                 }
             },
             dismissButton = {
@@ -438,7 +721,7 @@ private fun ClickableSettingRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    trailingIcon: ImageVector = Icons.Filled.ChevronRight,
+    trailingIcon: ImageVector = Icons.Rounded.ChevronRight,
     highlighted: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
