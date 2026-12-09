@@ -20,8 +20,6 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +41,7 @@ import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.ui.components.AudioTrackRow
+import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.GlassCard
 
 @Composable
@@ -90,16 +89,12 @@ fun ParittaSection(
                 )
                 val queueToPlay = if (primaryAudios.isNotEmpty()) primaryAudios else fullSetAudios
                 if (queueToPlay.isNotEmpty()) {
-                    Button(
+                    DhammaRaisedButton(
+                        text = "အားလုံး ဆက်တိုက်ဖွင့်ရန် (${queueToPlay.size} ပုဒ်)",
+                        icon = Icons.Rounded.PlayArrow,
                         onClick = { onPlayAudio(queueToPlay.first(), queueToPlay) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("အားလုံး ဆက်တိုက်ဖွင့်ရန် (${queueToPlay.size} ပုဒ်)")
-                    }
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
+                    )
                 }
             }
         }
@@ -162,19 +157,33 @@ fun ParittaSection(
                                     onClick = { openTextId = if (showText) null else sutta.id },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.MenuBook,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Spacer(Modifier.width(4.dp))
-                                    Text(if (showText) "စာသားပိတ်ရန်" else "ပါဠိ / အဓိပ္ပာယ်", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        text = if (showText) "စာသားပိတ်ရန်" else "ပါဠိ / အဓိပ္ပာယ်",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 if (matched.isNotEmpty()) {
                                     TextButton(
                                         onClick = { expandedAudioId = if (showAudios) null else sutta.id },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
-                                        Text("အသံဖိုင် ${matched.size} ပုဒ်", style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            text = "အသံဖိုင် ${matched.size} ပုဒ်",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                         Icon(
                                             imageVector = if (showAudios) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                             contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.tertiary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Description
@@ -29,15 +28,11 @@ import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +48,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
-import com.dhammaaudiopro.data.remote.CloudAccountState
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
+import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.GlassCard
-import com.dhammaaudiopro.ui.theme.EmeraldDone
-import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
-import kotlinx.coroutines.launch
 
 private data class FeedbackCategoryOption(
     val key: String,
@@ -75,28 +67,16 @@ private val FEEDBACK_CATEGORIES = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SupportContactDialog(
-    cloudAccount: CloudAccountState,
     onDismiss: () -> Unit,
     onCopyEmail: (String) -> Unit,
-    onOpenEmailIntent: (subject: String, body: String) -> Unit,
-    onSignInGoogle: () -> Unit,
-    onSubmitFeedback: suspend (
-        senderName: String,
-        senderEmail: String,
-        category: String,
-        subject: String,
-        message: String
-    ) -> Result<String>
+    onOpenEmailIntent: (subject: String, body: String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var senderName by remember(cloudAccount.displayName) { mutableStateOf(cloudAccount.displayName) }
-    var senderEmail by remember(cloudAccount.email) { mutableStateOf(cloudAccount.email) }
+    var senderName by remember { mutableStateOf("") }
+    var senderEmail by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("suggestion") }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var submitting by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    var submittedRefId by remember { mutableStateOf<String?>(null) }
 
     fun buildFormattedEmailBody(): String = buildString {
         val catLabel = FEEDBACK_CATEGORIES.firstOrNull { it.key == selectedCategory }?.label ?: "Other"
@@ -108,7 +88,7 @@ fun SupportContactDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!submitting) onDismiss() },
+        onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Row(
@@ -182,34 +162,27 @@ fun SupportContactDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Button(
+                            DhammaRaisedButton(
+                                text = "Email ပို့ရန်",
+                                icon = Icons.Rounded.Email,
                                 onClick = {
                                     val emailSubject = subject.trim().ifBlank { "DHAMMA AUDIO Support" }
                                     onOpenEmailIntent(emailSubject, buildFormattedEmailBody())
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("support_open_email_button")
-                            ) {
-                                Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Email ပို့ရန်", style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(
+                            )
+                            DhammaEmbossedSecondaryButton(
                                 onClick = { onCopyEmail(DhammaCatalogConstants.SUPPORT_EMAIL) },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                icon = Icons.Rounded.ContentCopy,
+                                text = "ကူးယူရန်",
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("support_copy_email_button")
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ကူးယူရန်", style = MaterialTheme.typography.labelMedium)
-                            }
+                            )
                         }
                     }
                 }
@@ -232,39 +205,6 @@ fun SupportContactDialog(
                     )
                 }
 
-                if (submittedRefId != null) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = EmeraldDoneBg,
-                        border = BorderStroke(1.dp, EmeraldDone.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = EmeraldDone,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "ပေးပို့မှု အောင်မြင်ပါသည်",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = EmeraldDone
-                                )
-                                Text(
-                                    text = "Reference ID: $submittedRefId — ကျေးဇူးတင်ပါသည်။",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -277,7 +217,7 @@ fun SupportContactDialog(
                             label = { Text(cat.label, style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -334,89 +274,31 @@ fun SupportContactDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-
-                if (!cloudAccount.isSignedIn) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Email App ဖြင့် တိုက်ရိုက်ပို့နိုင်သလို Cloud မှ တစ်ဆင့်ပို့လိုပါက Google ဖြင့် ဝင်ရောက်နိုင်ပါသည်။",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(
-                                onClick = onSignInGoogle,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text("Google အကောင့်ဖြင့် ဝင်ရောက်မည်", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
-            Button(
-                enabled = !submitting,
+            DhammaRaisedButton(
+                text = "Email ဖြင့် ပေးပို့မည်",
+                icon = Icons.Rounded.Send,
                 onClick = {
                     val cleanSubject = subject.trim()
                     val cleanMessage = message.trim()
                     if (cleanSubject.isBlank() || cleanMessage.isBlank()) {
                         formError = "ခေါင်းစဉ်နှင့် အသေးစိတ်အကြောင်းအရာကို ဖြည့်သွင်းပေးပါ။"
-                        return@Button
+                        return@DhammaRaisedButton
                     }
-                    if (!cloudAccount.isSignedIn) {
-                        onOpenEmailIntent(
-                            "DHAMMA AUDIO Support: $cleanSubject",
-                            buildFormattedEmailBody()
-                        )
-                        return@Button
-                    }
-                    submitting = true
-                    formError = null
-                    scope.launch {
-                        val res = onSubmitFeedback(
-                            senderName,
-                            senderEmail,
-                            selectedCategory,
-                            cleanSubject,
-                            cleanMessage
-                        )
-                        submitting = false
-                        res.onSuccess { refId ->
-                            submittedRefId = refId
-                            subject = ""
-                            message = ""
-                        }.onFailure { err ->
-                            formError = err.localizedMessage ?: "ပေးပို့၍ မရပါ — Email ခလုတ်မှ ပေးပို့နိုင်ပါသည်။"
-                        }
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.testTag("support_submit_button")
-            ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                    onOpenEmailIntent(
+                        "DHAMMA AUDIO Support: $cleanSubject",
+                        buildFormattedEmailBody()
                     )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(if (cloudAccount.isSignedIn) "Cloud ဖြင့် ပေးပို့မည်" else "Email ဖြင့် ပေးပို့မည်")
-            }
+                },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.testTag("support_submit_button")
+            )
         },
         dismissButton = {
-            TextButton(enabled = !submitting, onClick = onDismiss) {
-                Text("ပိတ်ရန်")
+            TextButton(onClick = onDismiss) {
+                Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )
@@ -461,7 +343,7 @@ fun PrivacyAndTermsDialog(
                 PolicySectionCard(
                     icon = Icons.Rounded.PrivacyTip,
                     title = "၁။ ကိုယ်ရေးလုံခြုံမှု မူဝါဒ (Privacy Policy)",
-                    body = "DHAMMA AUDIO ကို အကောင့်မဝင်ဘဲ လွတ်လပ်စွာ တရားနာယူခြင်း၊ Offline Download သိမ်းဆည်းခြင်းများ ပြုလုပ်နိုင်ပါသည်။ Google Sign-In ဖြင့် Cloud Sync ကို ရွေးချယ်အသုံးပြုမှသာ သင့် UID နှင့် ချိတ်ဆက်ပြီး Favorites, Playlists, နားထောင်မှုမှတ်တမ်းနှင့် App Settings များကို Firestore တွင် သီးသန့်လုံခြုံစွာ သိမ်းဆည်းပေးပါသည်။ ကိုယ်ရေးအချက်အလက်များကို ပြင်ပသို့ ရောင်းချခြင်း သို့မဟုတ် ကြော်ငြာအတွက် မျှဝေခြင်း လုံးဝမရှိပါ။"
+                    body = "DHAMMA AUDIO ကို အကောင့်ဝင်ရန် မလိုဘဲ လွတ်လပ်စွာ တရားနာယူခြင်း၊ Offline Download သိမ်းဆည်းခြင်းများ ပြုလုပ်နိုင်ပါသည်။ Favorites, Playlists, နားထောင်မှုမှတ်တမ်းနှင့် App Settings များကို သင့်စက်အတွင်း၌သာ သီးသန့်လုံခြုံစွာ သိမ်းဆည်းထားပါသည်။ ကိုယ်ရေးအချက်အလက်များကို စုဆောင်းခြင်း၊ ပြင်ပသို့ ရောင်းချခြင်း သို့မဟုတ် ကြော်ငြာအတွက် မျှဝေခြင်း လုံးဝမရှိပါ။"
                 )
                 PolicySectionCard(
                     icon = Icons.Rounded.DataUsage,
@@ -476,19 +358,19 @@ fun PrivacyAndTermsDialog(
             }
         },
         confirmButton = {
-            Button(
+            DhammaRaisedButton(
+                text = "Support သို့ ဆက်သွယ်ရန်",
+                icon = Icons.Rounded.SupportAgent,
                 onClick = {
                     onDismiss()
                     onOpenSupport()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Text("Support သို့ ဆက်သွယ်ရန်")
-            }
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            )
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("နားလည်ပါပြီ")
+                Text("နားလည်ပါပြီ", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

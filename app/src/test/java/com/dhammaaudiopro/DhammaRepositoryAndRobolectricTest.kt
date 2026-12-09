@@ -255,12 +255,13 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(res.getIdentifier("bg_bagan_pagodas", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("bg_mahamuni_pagoda", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("dhamma_brand_icon", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("buddha_app_icon", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_background", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_foreground", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_notification_dhamma", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("Theme.DhammaAudioPro.Splash", "style", pkg) != 0)
-        assertTrue(res.getIdentifier("firestore_database_id", "string", pkg) != 0)
-        assertTrue(context.getString(R.string.app_name).isNotBlank())
+        assertEquals("Dhamma Audio", context.getString(R.string.app_name))
+        context.assets.open("fonts/PaOhMyanmarPyum.ttf").close()
     }
 
     @Test
@@ -292,5 +293,80 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(perms.contains(Manifest.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK))
         assertTrue(perms.contains(Manifest.permission.POST_NOTIFICATIONS))
         assertTrue(perms.contains(Manifest.permission.WAKE_LOCK))
+    }
+
+    @Test
+    fun localPersonalDataCrud_favoritesPlaylistsProgressSettingsPersistOffline() = runBlocking {
+        val sampleAudio = com.dhammaaudiopro.data.model.DhammaAudio(
+            id = "aud-local-1",
+            title = "မေတ္တာတရားတော်",
+            teacherId = "s-local-1",
+            teacherName = "သီတဂူဆရာတော်",
+            categoryId = "cat-daily-dhamma",
+            categoryName = "နေ့စဉ်တရားတော်များ",
+            audioUrl = "https://www.dhammadownload.com/mp3/sample.mp3",
+            durationSec = 1800
+        )
+        val sampleTeacher = com.dhammaaudiopro.data.model.Teacher(
+            id = "s-local-1",
+            name = "သီတဂူဆရာတော်",
+            audioCount = 42
+        )
+
+        repo.toggleFavoriteAudio(sampleAudio, currentlyFavorite = false)
+        repo.toggleFavoriteTeacher(sampleTeacher, currentlyFavorite = false)
+        var favs = repo.favoritesFlow.first()
+        assertTrue(favs.any { it.itemType == "audio" && it.itemId == sampleAudio.id })
+        assertTrue(favs.any { it.itemType == "teacher" && it.itemId == sampleTeacher.id })
+
+        repo.toggleFavoriteAudio(sampleAudio, currentlyFavorite = true)
+        favs = repo.favoritesFlow.first()
+        assertTrue(favs.none { it.itemType == "audio" && it.itemId == sampleAudio.id })
+
+        val pl = repo.createPlaylist("နံနက်ခင်း တရားစု", "မေတ္တာနှင့် ပရိတ်", initialAudioId = sampleAudio.id)
+        requireNotNull(pl)
+        assertEquals("နံနက်ခင်း တရားစု", pl.name)
+        assertEquals(listOf(sampleAudio.id), pl.audioIds)
+
+        repo.addAudioToPlaylist(pl.id, "aud-local-2")
+        var allPls = repo.playlistsFlow.first()
+        assertEquals(listOf(sampleAudio.id, "aud-local-2"), allPls.first { it.id == pl.id }.audioIds)
+
+        repo.removeAudioFromPlaylist(pl.id, sampleAudio.id)
+        allPls = repo.playlistsFlow.first()
+        assertEquals(listOf("aud-local-2"), allPls.first { it.id == pl.id }.audioIds)
+
+        repo.deletePlaylist(pl.id)
+        assertTrue(repo.playlistsFlow.first().none { it.id == pl.id })
+
+        repo.savePlaybackProgress(sampleAudio, positionSec = 325, durationSec = 1800, completed = false)
+        val resume = repo.continueListeningFlow.first()
+        assertEquals(sampleAudio.id, resume?.audioId)
+        assertEquals(325, resume?.positionSec)
+
+        repo.saveSettings(
+            com.dhammaaudiopro.data.model.UserAppSettings(
+                darkTheme = true,
+                audioQuality = "high",
+                defaultSpeed = 1.25f,
+                wifiOnlyDownload = true,
+                notificationsEnabled = true
+            )
+        )
+        val savedSettings = repo.settingsFlow.first()
+        assertTrue(savedSettings.darkTheme)
+        assertEquals(1.25f, savedSettings.defaultSpeed)
+        assertTrue(savedSettings.wifiOnlyDownload)
+    }
+
+    @Test
+    fun firebaseSdkAndAccountComponents_areCompletelyRemoved() {
+        val firebasePresent = try {
+            Class.forName("com.google.firebase.FirebaseApp")
+            true
+        } catch (_: ClassNotFoundException) {
+            false
+        }
+        assertTrue("FirebaseApp must not be packaged in APK", !firebasePresent)
     }
 }

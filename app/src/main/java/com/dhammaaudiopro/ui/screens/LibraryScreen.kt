@@ -38,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
@@ -69,6 +68,7 @@ import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.GlassCard
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.formatNumber
@@ -153,10 +153,15 @@ fun LibraryScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "ပင်မသို့ ပြန်သွားရန်",
+                            tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("ပင်မသို့ ပြန်သွားရန်", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = "ပင်မသို့ ပြန်သွားရန်",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
                 val subtitleText = when {
@@ -174,22 +179,13 @@ fun LibraryScreen(
                     if (state.categoryId != "cat-paritta") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box {
-                                GlassCard(
-                                    shape = RoundedCornerShape(14.dp),
+                                DhammaEmbossedSecondaryButton(
                                     onClick = { sortMenuExpanded = true },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("library_sort_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
-                                        Text(state.sortBy.label.take(8), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
-                                }
+                                    icon = Icons.AutoMirrored.Rounded.Sort,
+                                    text = state.sortBy.label.take(8),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("library_sort_button")
+                                )
                                 DropdownMenu(
                                     expanded = sortMenuExpanded,
                                     onDismissRequest = { sortMenuExpanded = false }
@@ -213,6 +209,7 @@ fun LibraryScreen(
                                 Icon(
                                     imageVector = if (state.isGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                                     contentDescription = "မြင်ကွင်းပြောင်းရန်",
+                                    tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -376,9 +373,10 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (state.sortBy != AudioSortOption.OFFLINE && state.query.isBlank()) {
-                            OutlinedButton(onClick = onIndexMore) {
-                                Text("ပြန်လည်ရယူရန်")
-                            }
+                            DhammaEmbossedSecondaryButton(
+                                text = "ပြန်လည်ရယူရန်",
+                                onClick = onIndexMore
+                            )
                         }
                     }
                 }
@@ -474,17 +472,12 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    OutlinedButton(
+                    DhammaEmbossedSecondaryButton(
                         onClick = onLoadMore,
                         enabled = !state.isLoading,
+                        text = if (state.isLoading) "ရယူနေသည်..." else "နောက်ထပ် ဖော်ပြရန် (${formatNumber(state.items.size)} / ${formatNumber(state.total)})",
                         modifier = Modifier.testTag("library_load_more_button")
-                    ) {
-                        if (state.isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text("နောက်ထပ် ဖော်ပြရန် (${formatNumber(state.items.size)} / ${formatNumber(state.total)})")
-                    }
+                    )
                 }
             }
         }

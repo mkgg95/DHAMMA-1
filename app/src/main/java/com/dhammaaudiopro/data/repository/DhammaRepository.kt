@@ -22,10 +22,6 @@ import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
-import com.dhammaaudiopro.data.remote.SyncedFavoriteDoc
-import com.dhammaaudiopro.data.remote.SyncedHistoryDoc
-import com.dhammaaudiopro.data.remote.SyncedPlaylistDoc
-import com.dhammaaudiopro.data.remote.SyncedSettingsDoc
 import com.dhammaaudiopro.data.remote.WebsiteAudioDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -304,7 +300,7 @@ class DhammaRepository(
      * remaining unindexed Sayadaw pages from dhammadownload.com so the user's
      * Room catalog grows automatically to full archive capacity without any admin button.
      */
-    suspend fun syncRemainingCatalogBatches(startPage: Int = 7, maxBatchGroups: Int = 65): Int =
+    suspend fun syncRemainingCatalogBatches(startPage: Int = 7, maxBatchGroups: Int = 165): Int =
         withContext(Dispatchers.IO) {
             var newlyInserted = 0
             try {
@@ -341,7 +337,7 @@ class DhammaRepository(
 
                 // Index any remaining directory Sayadaws not covered by Website API
                 var safetyRounds = 0
-                while (safetyRounds < 25) {
+                while (safetyRounds < 120) {
                     val remaining = catalogDao.getTopUnindexedSayadaws(6)
                     if (remaining.isEmpty()) break
                     coroutineScope {
@@ -793,106 +789,6 @@ class DhammaRepository(
                 updatedAt = settings.updatedAt
             )
         )
-    }
-
-    // ----- Cloud Sync Snapshot & Merge Helpers -----
-
-    suspend fun getAllFavoritesOnce(): List<FavoriteItem> = withContext(Dispatchers.IO) {
-        favoriteDao.getAllOnce().map { it.toModel() }
-    }
-
-    suspend fun getAllPlaylistsOnce(): List<Playlist> = withContext(Dispatchers.IO) {
-        playlistDao.getAllOnce().map { it.toModel() }
-    }
-
-    suspend fun getAllHistoryOnce(): List<PlaybackProgress> = withContext(Dispatchers.IO) {
-        progressDao.getAllOnce().map { it.toModel() }
-    }
-
-    suspend fun getAllDownloadsOnce(): List<DownloadRecord> = withContext(Dispatchers.IO) {
-        downloadDao.getAllOnce().map { it.toModel() }
-    }
-
-    suspend fun getSettingsOnce(): UserAppSettings = withContext(Dispatchers.IO) {
-        settingsDao.getOnce()?.toModel() ?: UserAppSettings()
-    }
-
-    suspend fun mergeRemoteFavorites(remote: List<SyncedFavoriteDoc>) = withContext(Dispatchers.IO) {
-        val existingIds = favoriteDao.getAllOnce().mapTo(hashSetOf()) { it.id }
-        for (doc in remote) {
-            if (!existingIds.contains(doc.id)) {
-                favoriteDao.upsert(
-                    FavoriteEntity(
-                        id = doc.id,
-                        itemType = doc.itemType,
-                        itemId = doc.itemId,
-                        title = doc.title,
-                        subtitle = doc.subtitle,
-                        createdAt = doc.createdAtMs
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun mergeRemotePlaylists(remote: List<SyncedPlaylistDoc>) = withContext(Dispatchers.IO) {
-        for (doc in remote) {
-            val local = playlistDao.getById(doc.id)
-            if (local == null || doc.updatedAtMs > local.updatedAt) {
-                playlistDao.upsert(
-                    PlaylistEntity(
-                        id = doc.id,
-                        name = doc.name,
-                        description = doc.description,
-                        audioIdsCsv = doc.audioIds.joinToString(","),
-                        createdAt = doc.createdAtMs,
-                        updatedAt = doc.updatedAtMs
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun mergeRemoteHistory(remote: List<SyncedHistoryDoc>) = withContext(Dispatchers.IO) {
-        for (doc in remote) {
-            val local = progressDao.getById(doc.audioId)
-            if (local == null || doc.updatedAtMs > local.updatedAt) {
-                progressDao.upsert(
-                    PlaybackProgressEntity(
-                        audioId = doc.audioId,
-                        title = doc.title,
-                        teacherId = doc.teacherId,
-                        teacherName = doc.teacherName,
-                        categoryId = doc.categoryId,
-                        categoryName = doc.categoryName,
-                        audioUrl = doc.audioUrl,
-                        coverUrl = doc.coverUrl,
-                        format = doc.format,
-                        positionSec = doc.positionSec,
-                        durationSec = doc.durationSec,
-                        completed = doc.completed,
-                        updatedAt = doc.updatedAtMs
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun mergeRemoteSettings(remote: SyncedSettingsDoc) = withContext(Dispatchers.IO) {
-        val local = settingsDao.getOnce()
-        if (local == null || remote.updatedAtMs > local.updatedAt) {
-            settingsDao.upsert(
-                AppSettingsEntity(
-                    id = 1,
-                    darkTheme = remote.darkTheme,
-                    audioQuality = remote.audioQuality,
-                    defaultSpeed = remote.defaultSpeed,
-                    wifiOnlyDownload = remote.wifiOnlyDownload,
-                    notificationsEnabled = remote.notificationsEnabled,
-                    updatedAt = remote.updatedAtMs
-                )
-            )
-        }
     }
 
     // ----- Mappers -----

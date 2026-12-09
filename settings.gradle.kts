@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DHAMMA AUDIO"
+rootProject.name = "Dhamma Audio"
 include(":app")

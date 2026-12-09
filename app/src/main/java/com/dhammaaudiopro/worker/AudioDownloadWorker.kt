@@ -234,8 +234,10 @@ class AudioDownloadWorker(
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
             clean.endsWith(".m4a") -> "m4a"
+            clean.endsWith(".aac") -> "aac"
             clean.endsWith(".wav") -> "wav"
             clean.endsWith(".ogg") -> "ogg"
+            clean.endsWith(".flac") -> "flac"
             else -> "mp3"
         }
     }

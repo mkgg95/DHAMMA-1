@@ -124,22 +124,22 @@ dependencies {
     implementation(libs.jsoup)
 
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.play.services)
+    // implementation(libs.kotlinx.coroutines.play.services)
 
-    // Firebase Auth & Cloud Firestore + Jetpack Credential Manager (Google Sign-In)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.googleid)
+    // Firebase Auth & Cloud Firestore + Jetpack Credential Manager (disabled: local-only mode)
+    // implementation(platform(libs.firebase.bom))
+    // implementation(libs.firebase.auth)
+    // implementation(libs.firebase.firestore)
+    // implementation(libs.androidx.credentials)
+    // implementation(libs.androidx.credentials.play.services.auth)
+    // implementation(libs.googleid)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }
 
-// Firebase configuration is optional. Build the APK even when google-services.json is not provided.
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
+// Firebase configuration disabled for local-only build.
+// if (file("google-services.json").exists()) {
+//     apply(plugin = "com.google.gms.google-services")
+// }

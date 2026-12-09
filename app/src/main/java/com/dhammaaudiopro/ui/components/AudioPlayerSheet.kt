@@ -1,10 +1,16 @@
 package com.dhammaaudiopro.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,13 +38,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,9 +61,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -61,7 +71,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -77,8 +86,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -86,7 +97,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
@@ -95,11 +108,16 @@ import com.dhammaaudiopro.data.model.RepeatMode
 import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.ui.theme.BannerCoolWhite
 import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
+import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.EmeraldDone
 import com.dhammaaudiopro.ui.theme.HeroBorderTeal
 import com.dhammaaudiopro.ui.theme.PlayerDeepInk
 import com.dhammaaudiopro.ui.theme.PlayerEmeraldThumb
 import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
+import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
+import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
+import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.ScrimTealBottom
 import com.dhammaaudiopro.ui.theme.ScrimTealMid
 import com.dhammaaudiopro.ui.theme.ScrimTealTop
@@ -108,12 +126,14 @@ import com.dhammaaudiopro.viewmodel.PlayerUiState
 @Composable
 fun MiniAudioPlayerDock(
     state: PlayerUiState,
+    teacherPhotoUrl: String = "",
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = state.currentTrack ?: return
+    val effectiveCover = track.coverUrl.ifBlank { teacherPhotoUrl }
     val progress = if (state.durationSec > 0) {
         (state.positionSec.toFloat() / state.durationSec).coerceIn(0f, 1f)
     } else 0f
@@ -126,8 +146,8 @@ fun MiniAudioPlayerDock(
             .testTag("mini_player_dock"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-        shadowElevation = 8.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 12.dp
     ) {
         Column {
             Row(
@@ -138,7 +158,7 @@ fun MiniAudioPlayerDock(
             ) {
                 DhammaCoverImage(
                     categoryId = track.categoryId,
-                    customUrl = track.coverUrl,
+                    customUrl = effectiveCover,
                     contentDescription = track.title,
                     modifier = Modifier.size(44.dp),
                     shape = RoundedCornerShape(11.dp)
@@ -190,17 +210,27 @@ fun MiniAudioPlayerDock(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
+                                .shadow(elevation = 5.dp, shape = CircleShape, clip = false)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
+                                .background(PrimaryBaseShadow)
                         ) {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary)))
+                                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -234,6 +264,7 @@ fun MiniAudioPlayerDock(
 @Composable
 fun FullAudioPlayerOverlay(
     state: PlayerUiState,
+    teacherPhotoUrl: String = "",
     isFavorite: Boolean,
     downloadRecord: DownloadRecord?,
     onCollapse: () -> Unit,
@@ -256,6 +287,9 @@ fun FullAudioPlayerOverlay(
 ) {
     val track = state.currentTrack ?: return
     BackHandler { onCollapse() }
+
+    val resolvedTeacherPhoto = teacherPhotoUrl.ifBlank { track.coverUrl }
+    val effectiveArtwork = track.coverUrl.ifBlank { teacherPhotoUrl }
 
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -295,36 +329,57 @@ fun FullAudioPlayerOverlay(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
                 .widthIn(max = 560.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar
+            // Top bar with 3D glass orbs and status pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "လျှော့ချရန်",
+                    iconTint = BannerCoolWhite,
+                    iconSize = 26.dp,
                     onClick = onCollapse,
+                    modifier = Modifier.testTag("full_player_collapse")
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("full_player_collapse")
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "လျှော့ချရန်",
-                        tint = BannerCoolWhite,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (state.isOfflineSource) "OFFLINE ဖွင့်နေသည်" else "ယခုဖွင့်နေသော တရားတော်",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PlayerMintHighlight
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color(0xCC0A2A35),
+                        border = BorderStroke(1.dp, HeroBorderTeal)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.isOfflineSource) PlayerMintHighlight else SageMintAccent)
+                            )
+                            Text(
+                                text = if (state.isOfflineSource) "OFFLINE ဖွင့်နေသည်" else "တိုက်ရိုက်နာယူနေသည်",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = BannerCoolWhite,
+                                maxLines = 1
+                            )
+                        }
+                    }
                     Text(
                         text = track.categoryName,
                         style = MaterialTheme.typography.labelMedium,
@@ -333,63 +388,143 @@ fun FullAudioPlayerOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = { onShare(track) },
-                    modifier = Modifier.size(48.dp)
+
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = "မျှဝေရန်",
+                    iconTint = PlayerMintHighlight,
+                    iconSize = 20.dp,
+                    onClick = { onShare(track) }
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // 3D Layered Artwork Frame with Queue & Format Badges
+            Box(
+                modifier = Modifier
+                    .size(248.dp)
+                    .shadow(elevation = 20.dp, shape = RoundedCornerShape(28.dp), clip = false)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xFF071C24))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 4.dp)
+                        .clip(RoundedCornerShape(27.dp))
+                        .border(
+                            1.5.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.55f),
+                                    HeroBorderTeal
+                                )
+                            ),
+                            RoundedCornerShape(27.dp)
+                        )
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = "မျှဝေရန်",
-                        tint = BannerCoolWhite,
-                        modifier = Modifier.size(21.dp)
+                    DhammaCoverImage(
+                        categoryId = track.categoryId,
+                        customUrl = effectiveArtwork,
+                        contentDescription = track.title,
+                        shape = RoundedCornerShape(27.dp),
+                        modifier = Modifier.fillMaxSize()
                     )
+
+                    if (state.queue.size > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xCC092630),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "${state.currentIndex + 1} / ${state.queue.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = BannerCoolWhite,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xCC092630),
+                        border = BorderStroke(1.dp, PlayerMintHighlight.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "${track.format} · ${if (state.isOfflineSource) "Offline" else "Online"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = PlayerMintHighlight,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // Artwork
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.5.dp, HeroBorderTeal),
-                shadowElevation = 20.dp,
-                modifier = Modifier.size(248.dp)
-            ) {
-                DhammaCoverImage(
-                    categoryId = track.categoryId,
-                    customUrl = track.coverUrl,
-                    contentDescription = track.title,
-                    shape = RoundedCornerShape(26.dp),
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            Spacer(Modifier.height(26.dp))
-
-            // Track Title & Sayadaw
+            // Track Title
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
                 color = BannerCoolWhite,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = track.teacherName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = PlayerMintHighlight,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Spacer(Modifier.height(10.dp))
+
+            // Clear Sayadaw Portrait & Name Pill
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = Color(0xB80E3442),
+                border = BorderStroke(1.dp, HeroBorderTeal)
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    TeacherAvatar(
+                        name = track.teacherName,
+                        photoUrl = resolvedTeacherPhoto,
+                        size = 32.dp
+                    )
+                    Text(
+                        text = track.teacherName,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = PlayerMintHighlight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!track.section.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = track.section,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BannerMintSubtitle,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             // Error notice
             if (state.errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
                 ) {
@@ -407,69 +542,134 @@ fun FullAudioPlayerOverlay(
                         )
                         TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = PlayerMintHighlight, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("ပြန်ဖွင့်", color = PlayerMintHighlight, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.width(3.dp))
+                            Text("ပြန်ဖွင့်", color = BannerCoolWhite, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Scrubber
-            Slider(
-                value = displayPos.toFloat().coerceIn(0f, sliderMax),
-                onValueChange = {
-                    isScrubbing = true
-                    scrubValue = it
-                },
-                onValueChangeFinished = {
-                    onSeekTo(scrubValue.toInt())
-                    isScrubbing = false
-                },
-                valueRange = 0f..sliderMax,
-                colors = SliderDefaults.colors(
-                    thumbColor = PlayerMintHighlight,
-                    activeTrackColor = PlayerEmeraldThumb,
-                    inactiveTrackColor = BannerCoolWhite.copy(alpha = 0.24f)
-                ),
+            // Frosted Scrubber Rail Container
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0x8808232D),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatTimeSec(displayPos), style = MaterialTheme.typography.labelSmall, color = BannerMintSubtitle)
-                Text(
-                    text = if (state.durationSec > 0) formatTimeSec(state.durationSec) else "--:--",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BannerMintSubtitle
-                )
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Slider(
+                        value = displayPos.toFloat().coerceIn(0f, sliderMax),
+                        onValueChange = {
+                            isScrubbing = true
+                            scrubValue = it
+                        },
+                        onValueChangeFinished = {
+                            onSeekTo(scrubValue.toInt())
+                            isScrubbing = false
+                        },
+                        valueRange = 0f..sliderMax,
+                        colors = SliderDefaults.colors(
+                            thumbColor = PlayerMintHighlight,
+                            activeTrackColor = PlayerEmeraldThumb,
+                            inactiveTrackColor = BannerCoolWhite.copy(alpha = 0.24f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = formatTimeSec(displayPos),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = BannerCoolWhite
+                        )
+                        if (state.durationSec > 0) {
+                            val remaining = (state.durationSec - displayPos).coerceAtLeast(0)
+                            Text(
+                                text = "ကျန်ချိန် -${formatTimeSec(remaining)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PlayerMintHighlight.copy(alpha = 0.85f)
+                            )
+                        }
+                        Text(
+                            text = if (state.durationSec > 0) formatTimeSec(state.durationSec) else "--:--",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = BannerMintSubtitle
+                        )
+                    }
+                }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Primary transport controls
+            // Primary transport controls with 3D tactile glass orbs
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "အရှေ့တစ်ပုဒ်", tint = BannerCoolWhite, modifier = Modifier.size(30.dp))
-                }
-                IconButton(onClick = { onSeekDelta(-10) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Replay10, contentDescription = "၁၀ စက္ကန့် နောက်ပြန်", tint = BannerCoolWhite.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
-                }
-                Surface(
-                    onClick = onTogglePlayPause,
-                    shape = CircleShape,
-                    color = PlayerEmeraldThumb,
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = "အရှေ့တစ်ပုဒ်",
+                    iconTint = BannerCoolWhite,
+                    iconSize = 26.dp,
+                    onClick = onPrev
+                )
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.Replay10,
+                    contentDescription = "၁၀ စက္ကန့် နောက်ပြန်",
+                    iconTint = PlayerMintHighlight,
+                    iconSize = 24.dp,
+                    onClick = { onSeekDelta(-10) }
+                )
+
+                val orbInteraction = remember { MutableInteractionSource() }
+                val orbPressed by orbInteraction.collectIsPressedAsState()
+                val orbOffset by animateFloatAsState(
+                    targetValue = if (orbPressed) 2f else 0f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "fullPlayOrb"
+                )
+                Box(
                     modifier = Modifier
-                        .size(68.dp)
-                        .testTag("full_player_play_pause")
+                        .size(74.dp)
+                        .shadow(elevation = if (orbPressed) 4.dp else 14.dp, shape = CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0E5E46))
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 4.dp)
+                            .offset(y = orbOffset.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF28B589), PlayerEmeraldThumb)
+                                )
+                            )
+                            .border(
+                                1.5.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.50f),
+                                        Color(0xFF0E5E46)
+                                    )
+                                ),
+                                CircleShape
+                            )
+                            .clickable(
+                                interactionSource = orbInteraction,
+                                indication = null,
+                                onClick = onTogglePlayPause
+                            )
+                            .testTag("full_player_play_pause"),
+                        contentAlignment = Alignment.Center
+                    ) {
                         if (state.isBuffering) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
@@ -481,44 +681,63 @@ fun FullAudioPlayerOverlay(
                                 imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
                                 tint = PlayerDeepInk,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(38.dp)
                             )
                         }
                     }
                 }
-                IconButton(onClick = { onSeekDelta(10) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Forward10, contentDescription = "၁၀ စက္ကန့် ရှေ့တိုး", tint = BannerCoolWhite.copy(alpha = 0.9f), modifier = Modifier.size(28.dp))
-                }
-                IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "နောက်တစ်ပုဒ်", tint = BannerCoolWhite, modifier = Modifier.size(30.dp))
-                }
+
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.Forward10,
+                    contentDescription = "၁၀ စက္ကန့် ရှေ့တိုး",
+                    iconTint = PlayerMintHighlight,
+                    iconSize = 24.dp,
+                    onClick = { onSeekDelta(10) }
+                )
+                PlayerGlassOrbButton(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = "နောက်တစ်ပုဒ်",
+                    iconTint = BannerCoolWhite,
+                    iconSize = 26.dp,
+                    onClick = onNext
+                )
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Secondary actions row (Shuffle, Favorite, Download, Repeat)
+            // Secondary actions row (3D Tactile Mini Tiles with Icon + Label)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (state.shuffle) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
-                        modifier = Modifier.size(22.dp)
-                    )
+                PlayerMiniActionTile(
+                    icon = Icons.Rounded.Shuffle,
+                    label = "Shuffle",
+                    active = state.shuffle,
+                    onClick = onToggleShuffle,
+                    modifier = Modifier.weight(1f)
+                )
+                PlayerMiniActionTile(
+                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = if (isFavorite) "သိမ်းပြီး" else "အကြိုက်ဆုံး",
+                    active = isFavorite,
+                    onClick = { onToggleFavorite(track) },
+                    modifier = Modifier.weight(1f)
+                )
+                val dlIcon = when (downloadRecord?.status) {
+                    "completed" -> Icons.Rounded.OfflinePin
+                    else -> Icons.Rounded.Download
                 }
-                IconButton(onClick = { onToggleFavorite(track) }, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "အကြိုက်ဆုံး",
-                        tint = if (isFavorite) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
-                        modifier = Modifier.size(22.dp)
-                    )
+                val dlLabel = when (downloadRecord?.status) {
+                    "completed" -> "သိမ်းပြီး"
+                    "downloading" -> "${downloadRecord.progress}%"
+                    else -> "Download"
                 }
-                IconButton(
+                PlayerMiniActionTile(
+                    icon = dlIcon,
+                    label = dlLabel,
+                    active = downloadRecord?.status == "completed" || downloadRecord?.status == "downloading",
                     onClick = {
                         when (downloadRecord?.status) {
                             "downloading" -> onCancelDownload(track.id)
@@ -526,25 +745,22 @@ fun FullAudioPlayerOverlay(
                             else -> onDownload(track)
                         }
                     },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    when (downloadRecord?.status) {
-                        "completed" -> Icon(Icons.Rounded.Check, contentDescription = "Offline သိမ်းပြီး", tint = PlayerMintHighlight, modifier = Modifier.size(22.dp))
-                        "downloading" -> Text("${downloadRecord.progress}%", style = MaterialTheme.typography.labelSmall, color = PlayerMintHighlight)
-                        else -> Icon(Icons.Rounded.Download, contentDescription = "Offline Download", tint = BannerCoolWhite.copy(alpha = 0.62f), modifier = Modifier.size(22.dp))
-                    }
-                }
-                IconButton(onClick = onCycleRepeat, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (state.repeatMode != RepeatMode.OFF) PlayerMintHighlight else BannerCoolWhite.copy(alpha = 0.62f),
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                    modifier = Modifier.weight(1f)
+                )
+                PlayerMiniActionTile(
+                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    label = when (state.repeatMode) {
+                        RepeatMode.ONE -> "၁ ပုဒ်ထပ်"
+                        RepeatMode.ALL -> "အားလုံးထပ်"
+                        RepeatMode.OFF -> "Repeat"
+                    },
+                    active = state.repeatMode != RepeatMode.OFF,
+                    onClick = onCycleRepeat,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
             // Utility pills: Speed, Sleep Timer, Queue
             Row(
@@ -587,101 +803,275 @@ fun FullAudioPlayerOverlay(
         AlertDialog(
             onDismissRequest = { showSpeedDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("အသံဖွင့်နှုန်း (Speed)") },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SacredIconBadge(
+                        icon = Icons.Rounded.Speed,
+                        tone = BadgeTone.TEAL,
+                        size = 42.dp,
+                        iconSize = 21.dp
+                    )
+                    Column {
+                        Text("အသံဖွင့်နှုန်း (Speed)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "တရားနာယူရန် သင့်တော်သော အမြန်နှုန်းကို ရွေးပါ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     DhammaCatalogConstants.PLAYBACK_SPEEDS.forEach { spd ->
                         val selected = state.speed == spd
-                        Surface(
+                        val desc = when (spd) {
+                            0.5f -> "အနှေးဆုံး (စာဝါလိုက်မှတ်ရန်)"
+                            0.75f -> "နှေးနှေးအေးအေး"
+                            1.0f -> "ပုံမှန်မူလအသံနှုန်း"
+                            1.25f -> "အနည်းငယ်မြန်"
+                            1.5f -> "မြန်မြန်နာယူရန်"
+                            1.75f -> "ပိုမိုမြန်ဆန်"
+                            2.0f -> "အမြန်ဆုံး"
+                            else -> ""
+                        }
+                        DhammaEmbossedCard(
+                            shapeRadius = 14.dp,
                             onClick = {
                                 onSetSpeed(spd)
                                 showSpeedDialog = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                            }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .then(
+                                        if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (spd == 1.0f) "1.0x (ပုံမှန်)" else "${spd}x",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Column {
+                                    Text(
+                                        text = "${spd}x",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (desc.isNotBlank()) {
+                                        Text(
+                                            text = desc,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "ရွေးထားသည်",
+                                        tint = EmeraldAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSpeedDialog = false }) { Text("ပိတ်ရန်") } }
+            confirmButton = {
+                TextButton(onClick = { showSpeedDialog = false }) {
+                    Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         )
     }
 
-    // Sleep timer dialog
+    // Upgraded Sleep timer dialog
     if (showSleepDialog) {
+        val activeStatusText = when {
+            state.sleepMode == SleepMode.END_OF_TRACK -> "ယခုသတ်မှတ်ချက် — လက်ရှိတရားတော် ပြီးဆုံးချိန်တွင် ရပ်မည်"
+            state.sleepRemainingSec != null -> "ကျန်ရှိချိန် — ${formatTimeSec(state.sleepRemainingSec)} အကြာတွင် အလိုအလျောက် ရပ်မည်"
+            else -> "သတ်မှတ်ချိန်ပြည့်ပါက တရားသံ အလိုအလျောက် ရပ်နားပါမည်"
+        }
+
         AlertDialog(
             onDismissRequest = { showSleepDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("အိပ်ချိန်သတ်မှတ်ရန် (Sleep Timer)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val options = listOf(
-                        SleepMode.OFF to "ပိတ်ထားရန် (Off)",
-                        SleepMode.MIN_15 to "၁၅ မိနစ်",
-                        SleepMode.MIN_30 to "၃၀ မိနစ်",
-                        SleepMode.MIN_45 to "၄၅ မိနစ်",
-                        SleepMode.MIN_60 to "၆၀ မိနစ် (၁ နာရီ)",
-                        SleepMode.END_OF_TRACK to "ဤတရားတော် ပြီးဆုံးချိန်"
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SacredIconBadge(
+                        icon = Icons.Rounded.Bedtime,
+                        tone = BadgeTone.MIDNIGHT_TEAL,
+                        size = 44.dp,
+                        iconSize = 22.dp
                     )
-                    options.forEach { (mode, label) ->
-                        val selected = state.sleepMode == mode
-                        Surface(
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("အိပ်ချိန်သတ်မှတ်ရန်", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = activeStatusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.sleepMode != SleepMode.OFF) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val options = listOf(
+                        SleepTimerOption(
+                            mode = SleepMode.OFF,
+                            icon = Icons.Rounded.NotificationsOff,
+                            tone = BadgeTone.CREAM_MINT,
+                            title = "ပိတ်ထားရန် (Timer Off)",
+                            subtitle = "အချိန်သတ်မှတ်မှုကို ပယ်ဖျက်ပြီး ပုံမှန်ဆက်ဖွင့်ထားမည်"
+                        ),
+                        SleepTimerOption(
+                            mode = SleepMode.MIN_15,
+                            icon = Icons.Rounded.Timer,
+                            tone = BadgeTone.TEAL,
+                            title = "၁၅ မိနစ်",
+                            subtitle = "၁၅ မိနစ်ကြာပြီးနောက် အသံအလိုအလျောက် ရပ်ပါမည်"
+                        ),
+                        SleepTimerOption(
+                            mode = SleepMode.MIN_30,
+                            icon = Icons.Rounded.Timer,
+                            tone = BadgeTone.EMERALD,
+                            title = "၃၀ မိနစ်",
+                            subtitle = "မိနစ် ၃၀ ပြည့်လျှင် တရားသံ အေးချမ်းစွာ ရပ်နားပါမည်"
+                        ),
+                        SleepTimerOption(
+                            mode = SleepMode.MIN_45,
+                            icon = Icons.Rounded.HourglassBottom,
+                            tone = BadgeTone.TEAL,
+                            title = "၄၅ မိနစ်",
+                            subtitle = "၄၅ မိနစ်ကြာ နာယူပြီးနောက် အလိုအလျောက် ရပ်ပါမည်"
+                        ),
+                        SleepTimerOption(
+                            mode = SleepMode.MIN_60,
+                            icon = Icons.Rounded.Bedtime,
+                            tone = BadgeTone.MIDNIGHT_TEAL,
+                            title = "၆၀ မိနစ် (၁ နာရီ)",
+                            subtitle = "၁ နာရီပြည့်ချိန်တွင် ညအိပ်ရာဝင် အလိုအလျောက် ရပ်ပါမည်"
+                        ),
+                        SleepTimerOption(
+                            mode = SleepMode.END_OF_TRACK,
+                            icon = Icons.Rounded.MusicOff,
+                            tone = BadgeTone.EMERALD,
+                            title = "ဤတရားတော် ပြီးဆုံးချိန်",
+                            subtitle = "လက်ရှိနာယူနေသော တရားတော်တစ်ပုဒ် ပြီးဆုံးမှသာ ရပ်ပါမည်"
+                        )
+                    )
+
+                    options.forEach { opt ->
+                        val selected = state.sleepMode == opt.mode
+                        DhammaEmbossedCard(
+                            shapeRadius = 15.dp,
                             onClick = {
-                                onSetSleep(mode, 20)
+                                onSetSleep(opt.mode, 20)
                                 showSleepDialog = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                            }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .then(
+                                        if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f))
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(label, style = MaterialTheme.typography.titleSmall)
-                                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                SacredIconBadge(
+                                    icon = opt.icon,
+                                    tone = if (selected) BadgeTone.EMERALD else opt.tone,
+                                    size = 36.dp,
+                                    iconSize = 18.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = opt.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = opt.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "ရွေးထားသည်",
+                                        tint = EmeraldAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = customSleepText,
-                            onValueChange = { customSleepText = it.filter { ch -> ch.isDigit() }.take(3) },
-                            label = { Text("စိတ်ကြိုက် (မိနစ်)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = {
-                                val min = customSleepText.toIntOrNull() ?: 20
-                                onSetSleep(SleepMode.CUSTOM, min)
-                                showSleepDialog = false
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) { Text("သတ်မှတ်") }
+
+                    // Custom minutes input card
+                    DhammaEmbossedCard(shapeRadius = 15.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "စိတ်ကြိုက်အချိန် သတ်မှတ်ရန်",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customSleepText,
+                                    onValueChange = { customSleepText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                    label = { Text("မိနစ် (ဥပမာ 20)") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                DhammaRaisedButton(
+                                    text = "သတ်မှတ်မည်",
+                                    onClick = {
+                                        val min = (customSleepText.toIntOrNull() ?: 20).coerceIn(1, 240)
+                                        onSetSleep(SleepMode.CUSTOM, min)
+                                        showSleepDialog = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                                )
+                            }
+                        }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSleepDialog = false }) { Text("ပိတ်ရန်") } }
+            confirmButton = {
+                TextButton(onClick = { showSleepDialog = false }) {
+                    Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         )
     }
 
@@ -756,37 +1146,201 @@ fun FullAudioPlayerOverlay(
     }
 }
 
+private data class SleepTimerOption(
+    val mode: SleepMode,
+    val icon: ImageVector,
+    val tone: BadgeTone,
+    val title: String,
+    val subtitle: String
+)
+
 @Composable
-private fun PlayerPillButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun PlayerGlassOrbButton(
+    icon: ImageVector,
+    contentDescription: String,
+    iconTint: Color,
+    iconSize: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 2f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "glassOrbPress"
+    )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .shadow(elevation = if (pressed) 2.dp else 6.dp, shape = CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(Color(0xFF071D26))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 3.dp)
+                .offset(y = pressDp.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF1F5466).copy(alpha = 0.88f),
+                            Color(0xFF103441).copy(alpha = 0.92f)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerMiniActionTile(
+    icon: ImageVector,
     label: String,
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) PlayerEmeraldThumb.copy(alpha = 0.25f) else BannerCoolWhite.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, if (active) PlayerMintHighlight.copy(alpha = 0.65f) else BannerCoolWhite.copy(alpha = 0.20f)),
-        modifier = modifier.height(42.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 1.5f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "miniTilePress"
+    )
+    val lipColor = if (active) Color(0xFF0A4735) else Color(0xFF071D26)
+    val capGrad = if (active) {
+        listOf(Color(0xFF218F6E), Color(0xFF135C48))
+    } else {
+        listOf(Color(0xFF1A4352).copy(alpha = 0.82f), Color(0xFF0E2C37).copy(alpha = 0.88f))
+    }
+
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .shadow(elevation = if (pressed) 2.dp else 5.dp, shape = RoundedCornerShape(14.dp), clip = false)
+            .clip(RoundedCornerShape(14.dp))
+            .background(lipColor),
+        propagateMinConstraints = true
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(bottom = 2.5.dp)
+                .offset(y = pressDp.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Brush.verticalGradient(capGrad))
+                .border(
+                    1.dp,
+                    if (active) PlayerMintHighlight.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.20f),
+                    RoundedCornerShape(13.dp)
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) PlayerMintHighlight else SageMintAccent,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (active) BannerCoolWhite else BannerMintSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerPillButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 1.5f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "pillBtnPress"
+    )
+    val lipColor = if (active) Color(0xFF0A4735) else Color(0xFF071D26)
+    val capGrad = if (active) {
+        listOf(Color(0xFF218F6E), Color(0xFF135C48))
+    } else {
+        listOf(Color(0xFF1F4E5F).copy(alpha = 0.85f), Color(0xFF113542).copy(alpha = 0.88f))
+    }
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .shadow(elevation = if (pressed) 2.dp else 6.dp, shape = RoundedCornerShape(15.dp), clip = false)
+            .clip(RoundedCornerShape(15.dp))
+            .background(lipColor),
+        propagateMinConstraints = true
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier
+                .padding(bottom = 3.dp)
+                .offset(y = pressDp.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Brush.verticalGradient(capGrad))
+                .border(
+                    1.dp,
+                    if (active) PlayerMintHighlight.copy(alpha = 0.7f) else BannerCoolWhite.copy(alpha = 0.25f),
+                    RoundedCornerShape(14.dp)
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) PlayerMintHighlight else BannerCoolWhite,
-                modifier = Modifier.size(15.dp)
+                tint = PlayerMintHighlight,
+                modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (active) PlayerMintHighlight else BannerCoolWhite,
+                color = BannerCoolWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

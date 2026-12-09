@@ -57,16 +57,13 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -101,6 +98,7 @@ import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
 import com.dhammaaudiopro.ui.screens.HomeScreen
@@ -108,8 +106,17 @@ import com.dhammaaudiopro.ui.screens.LibraryScreen
 import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import com.dhammaaudiopro.ui.theme.DhammaAudioTheme
+import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.OfflineBannerTeal
+import com.dhammaaudiopro.ui.theme.SageMintAccent
+import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
+import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 
 class MainActivity : ComponentActivity() {
@@ -169,7 +176,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareAudio(audio: DhammaAudio) {
-        val body = "${audio.title}\nဆရာတော်: ${audio.teacherName}\n${audio.audioUrl}\n\n— DHAMMA AUDIO"
+        val body = "${audio.title}\nဆရာတော်: ${audio.teacherName}\n\nDHAMMA AUDIO တွင် နာယူနိုင်ပါသည်။"
         shareText(body, getString(R.string.share_audio_chooser))
     }
 
@@ -259,7 +266,6 @@ private fun DhammaAppShell(
     val teacherDirSort by viewModel.teacherDirSort.collectAsStateWithLifecycle()
     val teacherDetail by viewModel.teacherDetail.collectAsStateWithLifecycle()
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
-    val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
 
@@ -319,10 +325,21 @@ private fun DhammaAppShell(
     }
 
     val hasMiniPlayer = playerState.currentTrack != null && !playerState.expanded
-    val bottomListExtraDp = if (hasMiniPlayer) 86 else 12
+    val activeTeacherPhotoUrl = remember(playerState.currentTrack, allSayadaws) {
+        val current = playerState.currentTrack ?: return@remember ""
+        allSayadaws.firstOrNull {
+            (current.teacherId.isNotBlank() && it.id == current.teacherId) ||
+                it.name.equals(current.teacherName, ignoreCase = true)
+        }?.photoUrl.orEmpty()
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
+        val bottomListExtraDp = if (useRail) {
+            if (hasMiniPlayer) 24 else 12
+        } else {
+            16
+        }
 
         Row(
             modifier = Modifier
@@ -339,7 +356,7 @@ private fun DhammaAppShell(
                 ) {
                     Spacer(Modifier.height(12.dp))
                     Image(
-                        painter = painterResource(R.drawable.dhamma_brand_icon),
+                        painter = painterResource(R.drawable.buddha_app_icon),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -360,8 +377,10 @@ private fun DhammaAppShell(
                             },
                             label = { Text(stringResource(item.labelRes), maxLines = 1) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                selectedIconColor = MaterialTheme.colorScheme.tertiary,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = MaterialTheme.colorScheme.primary,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer
                             ),
                             modifier = Modifier.testTag("nav_rail_${item.tab.name.lowercase()}")
@@ -400,7 +419,7 @@ private fun DhammaAppShell(
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Image(
-                                        painter = painterResource(R.drawable.dhamma_brand_icon),
+                                        painter = painterResource(R.drawable.buddha_app_icon),
                                         contentDescription = stringResource(R.string.app_name),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -454,72 +473,37 @@ private fun DhammaAppShell(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .navigationBarsPadding()
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (hasMiniPlayer) {
                                 MiniAudioPlayerDock(
                                     state = playerState,
+                                    teacherPhotoUrl = activeTeacherPhotoUrl,
                                     onExpand = { viewModel.setPlayerExpanded(true) },
                                     onTogglePlayPause = { viewModel.togglePlayPause() },
-                                    onClose = { viewModel.closePlayer() }
+                                    onClose = { viewModel.closePlayer() },
+                                    modifier = Modifier.padding(horizontal = 2.dp)
                                 )
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                tonalElevation = 0.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0)
-                            ) {
-                                NAV_TABS.forEach { item ->
-                                    val selected = activeTab == item.tab
-                                    val iconScale by animateFloatAsState(
-                                        targetValue = if (selected) 1.12f else 1f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        label = "navIconScale"
-                                    )
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { viewModel.selectTab(item.tab) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = stringResource(item.labelRes),
-                                                modifier = Modifier.graphicsLayer {
-                                                    scaleX = iconScale
-                                                    scaleY = iconScale
-                                                }
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(item.labelRes),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_tab_${item.tab.name.lowercase()}")
-                                    )
-                                }
-                            }
+                            FloatingBottomNavBar(
+                                activeTab = activeTab,
+                                onSelectTab = { viewModel.selectTab(it) }
+                            )
                         }
                     } else if (hasMiniPlayer) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding(),
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             MiniAudioPlayerDock(
                                 state = playerState,
+                                teacherPhotoUrl = activeTeacherPhotoUrl,
                                 onExpand = { viewModel.setPlayerExpanded(true) },
                                 onTogglePlayPause = { viewModel.togglePlayPause() },
                                 onClose = { viewModel.closePlayer() },
@@ -660,21 +644,14 @@ private fun DhammaAppShell(
                                 downloadCount = completedDownloads.size,
                                 downloadedBytes = completedBytes,
                                 searchHistoryCount = searchHistory.size,
-                                cloudAccount = cloudAccount,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onUpdateSettings = { viewModel.updateSettings(it) },
                                 onToggleNotifications = handleNotificationToggle,
                                 onClearCache = { viewModel.clearCacheAndHistory() },
-                                onSignInGoogle = { viewModel.signInWithGoogle(context) },
-                                onSyncCloudNow = { viewModel.syncCloudNow() },
-                                onSignOutAccount = { viewModel.signOutAccount(context) },
                                 onShareApp = onShareApp,
                                 onContactDeveloper = onContactDeveloper,
                                 onCopySupportEmail = onCopySupportEmail,
-                                onOpenSupportEmail = onOpenSupportEmail,
-                                onSubmitFeedback = { name, email, category, subject, message ->
-                                    viewModel.submitSupportFeedback(name, email, category, subject, message)
-                                }
+                                onOpenSupportEmail = onOpenSupportEmail
                             )
                         }
                     }
@@ -691,6 +668,7 @@ private fun DhammaAppShell(
             val activeId = playerState.currentTrack?.id.orEmpty()
             FullAudioPlayerOverlay(
                 state = playerState,
+                teacherPhotoUrl = activeTeacherPhotoUrl,
                 isFavorite = favoriteAudioIds.contains(activeId),
                 downloadRecord = downloadsById[activeId],
                 onCollapse = { viewModel.setPlayerExpanded(false) },
@@ -735,26 +713,159 @@ private fun DhammaAppShell(
                     )
                 },
                 confirmButton = {
-                    Button(
+                    DhammaRaisedButton(
+                        text = "App မှ ထွက်မည်",
                         onClick = {
                             viewModel.dismissExitDialog()
                             (context as? android.app.Activity)?.finish()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("confirm_exit_button")
-                    ) {
-                        Text("App မှ ထွက်မည်")
-                    }
+                    )
                 },
                 dismissButton = {
                     TextButton(
                         onClick = { viewModel.dismissExitDialog() },
                         modifier = Modifier.testTag("cancel_exit_button")
                     ) {
-                        Text("ဆက်လက်အသုံးပြုမည်")
+                        Text("ဆက်လက်အသုံးပြုမည်", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun FloatingBottomNavBar(
+    activeTab: AppTab,
+    onSelectTab: (AppTab) -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dockShape = RoundedCornerShape(28.dp)
+    val dockCapShape = RoundedCornerShape(27.dp)
+    val dockLip = if (isDark) Color(0xFF061115) else SecondaryBaseLip
+    val dockGrad = if (isDark) {
+        listOf(Color(0xFF172F38), Color(0xFF102229))
+    } else {
+        listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.65f))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(elevation = 14.dp, shape = dockShape, clip = false)
+            .clip(dockShape)
+            .background(dockLip)
+            .testTag("floating_bottom_nav")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 3.dp)
+                .clip(dockCapShape)
+                .background(Brush.verticalGradient(dockGrad))
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDark) 0.22f else 0.92f),
+                            MaterialTheme.colorScheme.outline
+                        )
+                    ),
+                    dockCapShape
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NAV_TABS.forEach { item ->
+                val selected = activeTab == item.tab
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.12f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "navIconScale"
+                )
+                val pillElevation = if (selected) 4.dp else 0.dp
+                val pillLip = if (selected) (if (isDark) Color(0xFF0A242D) else Color(0xFFA8D8B4)) else Color.Transparent
+                val pillGrad = if (selected) {
+                    if (isDark) listOf(Color(0xFF195E75), Color(0xFF114B5F))
+                    else listOf(Color(0xFFEBF9EE), Color(0xFFC8EBD1))
+                } else {
+                    listOf(Color.Transparent, Color.Transparent)
+                }
+                // Strictly distinct Icon tint vs Label ink (never same color)
+                val iconTint = when {
+                    selected && isDark -> SageMintAccent
+                    selected -> EmeraldAccent
+                    isDark -> SageMintAccent.copy(alpha = 0.72f)
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val labelColor = when {
+                    selected -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(60.dp)
+                        .padding(horizontal = 2.dp)
+                        .shadow(elevation = pillElevation, shape = RoundedCornerShape(19.dp), clip = false)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(pillLip)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = if (selected) 2.5.dp else 0.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.verticalGradient(pillGrad))
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        1.dp,
+                                        Color.White.copy(alpha = if (isDark) 0.25f else 0.85f),
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onSelectTab(item.tab) }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 5.dp)
+                            .testTag("nav_tab_${item.tab.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = stringResource(item.labelRes),
+                            tint = iconTint,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(item.labelRes),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

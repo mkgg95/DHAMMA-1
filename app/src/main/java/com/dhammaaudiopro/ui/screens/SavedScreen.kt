@@ -1,6 +1,7 @@
 package com.dhammaaudiopro.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,17 +32,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,20 +49,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
+import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.formatBytes
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
+import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
+import com.dhammaaudiopro.ui.theme.SageMintAccent
 
 private enum class SavedSubTab(val label: String) {
     FAVORITES("အကြိုက်ဆုံး"),
@@ -150,65 +159,92 @@ fun SavedScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("သိမ်းဆည်းထားသည်", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "အကြိုက်ဆုံး တရားတော်များ၊ ကိုယ်ပိုင် Playlist နှင့် Offline ဖိုင်များ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            PagodaAtmosphereBanner(
+                photoRes = R.drawable.cover_vipassana_hall,
+                photoDescription = "Serene Myanmar meditation hall",
+                title = "သိမ်းဆည်းထားသည်",
+                subtitle = "အကြိုက်ဆုံး တရားတော်များ၊ ကိုယ်ပိုင် Playlist နှင့် Offline ဖိုင်များ"
+            )
         }
 
-        // Segmented Sub-tabs
+        // 3D Tactile Segmented Sub-tabs
         item(key = "subtabs") {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(17.dp))
+                    .padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val tabItems = listOf(
-                        Triple(SavedSubTab.FAVORITES, Icons.Rounded.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
-                        Triple(SavedSubTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, playlists.size),
-                        Triple(SavedSubTab.DOWNLOADS, Icons.Rounded.Download, completedDownloads.size)
-                    )
-                    tabItems.forEach { (tab, icon, count) ->
-                        val active = subTab == tab
-                        Surface(
-                            onClick = { subTab = tab },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                val tabItems = listOf(
+                    Triple(SavedSubTab.FAVORITES, Icons.Rounded.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
+                    Triple(SavedSubTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, playlists.size),
+                    Triple(SavedSubTab.DOWNLOADS, Icons.Rounded.Download, completedDownloads.size)
+                )
+                tabItems.forEach { (tab, icon, count) ->
+                    val active = subTab == tab
+                    val lipColor = if (active) PrimaryBaseShadow else Color.Transparent
+                    val capGrad = if (active) {
+                        listOf(PrimaryCapHighlight, DeepTealPrimary)
+                    } else {
+                        listOf(Color.Transparent, Color.Transparent)
+                    }
+                    // Strictly distinct Icon tint vs Label ink (never same color)
+                    val iconTint = when {
+                        active -> SageMintAccent
+                        isDark -> SageMintAccent.copy(alpha = 0.72f)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val labelColor = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .shadow(elevation = if (active) 4.dp else 0.dp, shape = RoundedCornerShape(13.dp), clip = false)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(lipColor)
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .testTag("saved_tab_${tab.name.lowercase()}")
+                                .fillMaxSize()
+                                .padding(bottom = if (active) 2.5.dp else 0.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.verticalGradient(capGrad))
+                                .then(
+                                    if (active) {
+                                        Modifier.border(
+                                            1.dp,
+                                            Color.White.copy(alpha = 0.28f),
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { subTab = tab }
+                                .padding(horizontal = 6.dp)
+                                .testTag("saved_tab_${tab.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "${tab.label} ($count)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "${tab.label} ($count)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = labelColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -307,19 +343,14 @@ fun SavedScreen(
 
             SavedSubTab.PLAYLISTS -> {
                 item(key = "pl_create_btn") {
-                    Button(
+                    DhammaRaisedButton(
+                        text = "Playlist အသစ် ဖန်တီးရန်",
+                        icon = Icons.Rounded.Add,
                         onClick = { showCreatePlaylist = true },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
                             .testTag("saved_create_playlist_button")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Playlist အသစ် ဖန်တီးရန်")
-                    }
+                    )
                 }
 
                 if (filteredPlaylists.isEmpty()) {
@@ -419,18 +450,22 @@ fun SavedScreen(
                             if (activeDownloads.isNotEmpty() || downloads.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (activeDownloads.isNotEmpty()) {
-                                        OutlinedButton(onClick = onPauseAllDownloads, modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("အားလုံးရပ်")
-                                        }
+                                        DhammaEmbossedSecondaryButton(
+                                            onClick = onPauseAllDownloads,
+                                            icon = Icons.Rounded.Pause,
+                                            text = "အားလုံးရပ်",
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
                                     if (downloads.isNotEmpty()) {
-                                        OutlinedButton(onClick = { confirmDeleteAll = true }, modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("အားလုံးဖျက်", color = MaterialTheme.colorScheme.error)
-                                        }
+                                        DhammaEmbossedSecondaryButton(
+                                            onClick = { confirmDeleteAll = true },
+                                            icon = Icons.Rounded.Delete,
+                                            iconTint = MaterialTheme.colorScheme.error,
+                                            text = "အားလုံးဖျက်",
+                                            textColor = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
                                 }
                             }
@@ -562,20 +597,23 @@ fun SavedScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DhammaRaisedButton(
+                    text = "ဖန်တီးမည်",
+                    icon = Icons.Rounded.Add,
                     onClick = {
                         onCreatePlaylist(newPlaylistName, newPlaylistDesc)
                         newPlaylistName = ""
                         newPlaylistDesc = ""
                         showCreatePlaylist = false
                     },
-                    enabled = newPlaylistName.trim().isNotEmpty()
-                ) {
-                    Text("ဖန်တီးမည်")
-                }
+                    enabled = newPlaylistName.trim().isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showCreatePlaylist = false }) { Text("ပိတ်ရန်") }
+                TextButton(onClick = { showCreatePlaylist = false }) {
+                    Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }
@@ -587,16 +625,21 @@ fun SavedScreen(
             title = { Text("Offline ဖိုင် ဖျက်မလား?") },
             text = { Text("“${rec.title}” ကို စက်အတွင်းမှ အပြီးတိုင် ဖျက်ပါမည်။") },
             confirmButton = {
-                Button(
+                DhammaRaisedButton(
+                    text = "ဖျက်မည်",
+                    icon = Icons.Rounded.Delete,
+                    isDestructive = true,
                     onClick = {
                         onDeleteDownload(rec.audioId)
                         confirmDeleteSingle = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("ဖျက်မည်") }
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteSingle = null }) { Text("မလုပ်တော့ပါ") }
+                TextButton(onClick = { confirmDeleteSingle = null }) {
+                    Text("မလုပ်တော့ပါ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }
@@ -608,16 +651,21 @@ fun SavedScreen(
             title = { Text("Offline ဖိုင်အားလုံး ဖျက်မလား?") },
             text = { Text("သိမ်းဆည်းထားသော Offline တရားတော်အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။") },
             confirmButton = {
-                Button(
+                DhammaRaisedButton(
+                    text = "အားလုံးဖျက်မည်",
+                    icon = Icons.Rounded.Delete,
+                    isDestructive = true,
                     onClick = {
                         onDeleteAllDownloads()
                         confirmDeleteAll = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("အားလုံးဖျက်မည်") }
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                )
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteAll = false }) { Text("မလုပ်တော့ပါ") }
+                TextButton(onClick = { confirmDeleteAll = false }) {
+                    Text("မလုပ်တော့ပါ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         )
     }

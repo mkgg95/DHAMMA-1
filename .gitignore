@@ -2,6 +2,9 @@ node_modules/
 build/
 app/build/
 android/app/build/
+.build-outputs/
+downloads/
+*.apk
 .gradle/
 android/.gradle/
 .cxx/

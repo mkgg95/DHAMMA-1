@@ -102,6 +102,6 @@ class DhammaDownloadManager(context: Context) {
     companion object {
         const val TAG_ALL_DOWNLOADS = "dhamma_offline_downloads"
         private const val MIN_VALID_AUDIO_BYTES = 1024L
-        private val SUPPORTED_EXTS = listOf("mp3", "m4a", "wav", "ogg")
+        private val SUPPORTED_EXTS = listOf("mp3", "m4a", "aac", "wav", "ogg", "flac")
     }
 }

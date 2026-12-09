@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -30,8 +29,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -54,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,10 +64,13 @@ import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AudioTrackRow
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
+import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.GlassCard
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.formatNumber
+import com.dhammaaudiopro.ui.theme.DangerCrimson
 import com.dhammaaudiopro.viewmodel.TeacherDetailUiState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -185,22 +183,13 @@ fun TeachersScreen(
                 subtitle = "စုစုပေါင်း ဆရာတော် ${formatNumber(filtered.size)} ပါး"
             ) {
                 Box {
-                    GlassCard(
-                        shape = RoundedCornerShape(14.dp),
+                    DhammaEmbossedSecondaryButton(
                         onClick = { sortMenuExpanded = true },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("teachers_sort_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
-                            Text(dirSort.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                    }
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        text = dirSort.label,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("teachers_sort_button")
+                    )
                     DropdownMenu(
                         expanded = sortMenuExpanded,
                         onDismissRequest = { sortMenuExpanded = false }
@@ -291,7 +280,7 @@ fun TeachersScreen(
                         TeacherAvatar(
                             name = teacher.name,
                             photoUrl = teacher.photoUrl,
-                            size = 52.dp
+                            size = 60.dp
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -338,9 +327,10 @@ fun TeachersScreen(
             if (slice.size < filtered.size) {
                 item(key = "load_more") {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        OutlinedButton(onClick = { visibleCount += 36 }) {
-                            Text("နောက်ထပ် ဖော်ပြရန် (${slice.size} / ${formatNumber(filtered.size)})")
-                        }
+                        DhammaEmbossedSecondaryButton(
+                            onClick = { visibleCount += 36 },
+                            text = "နောက်ထပ် ဖော်ပြရန် (${slice.size} / ${formatNumber(filtered.size)})"
+                        )
                     }
                 }
             }
@@ -412,15 +402,27 @@ private fun TeacherDetailContent(
             ) {
                 TextButton(
                     onClick = onBack,
-                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.testTag("teacher_detail_back")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(6.dp))
-                    Text("ဆရာတော်စာရင်းသို့ ပြန်သွားရန်")
+                    Text(
+                        text = "ဆရာတော်စာရင်းသို့ ပြန်သွားရန်",
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 IconButton(onClick = onRefresh, enabled = !state.isLoading, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "ပြန်လည်ရယူရန်")
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "ပြန်လည်ရယူရန်",
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
                 }
             }
         }
@@ -441,7 +443,7 @@ private fun TeacherDetailContent(
                         TeacherAvatar(
                             name = teacher.name,
                             photoUrl = teacher.photoUrl,
-                            size = 76.dp
+                            size = 90.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(teacher.name, style = MaterialTheme.typography.titleLarge)
@@ -465,7 +467,6 @@ private fun TeacherDetailContent(
                         }
                     }
 
-                    val uriHandler = LocalUriHandler.current
                     val biographyText = remember(teacher.id, teacher.bio, teacher.name, teacher.englishSlug) {
                         teacher.bio.ifBlank {
                             DhammaCatalogConstants.verifiedBioForSayadaw(teacher.name, teacher.englishSlug)
@@ -478,87 +479,46 @@ private fun TeacherDetailContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "မူရင်းရင်းမြစ်: ${teacher.sourceName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (teacher.pageUrl.startsWith("https://")) {
-                            TextButton(
-                                onClick = {
-                                    runCatching { uriHandler.openUri(teacher.pageUrl) }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text("မူရင်းစာမျက်နှာ", style = MaterialTheme.typography.labelSmall)
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    contentDescription = "မူရင်းစာမျက်နှာ ဖွင့်ရန်",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (filteredAudios.isNotEmpty()) {
-                            Button(
+                            DhammaRaisedButton(
+                                text = "အားလုံးဖွင့်မည်",
+                                icon = Icons.Rounded.PlayArrow,
                                 onClick = { onPlayAudio(filteredAudios.first(), filteredAudios) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("အားလုံးဖွင့်မည်", maxLines = 1)
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onToggleFavoriteTeacher,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isFavoriteTeacher) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = "အကြိုက်ဆုံး",
-                                tint = if (isFavoriteTeacher) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        OutlinedButton(
+                        DhammaEmbossedSecondaryButton(
+                            onClick = onToggleFavoriteTeacher,
+                            icon = if (isFavoriteTeacher) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            iconContentDescription = "အကြိုက်ဆုံး",
+                            iconTint = if (isFavoriteTeacher) DangerCrimson else MaterialTheme.colorScheme.tertiary,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.width(52.dp)
+                        )
+                        DhammaEmbossedSecondaryButton(
                             onClick = onShareTeacher,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = "မျှဝေရန်", modifier = Modifier.size(18.dp))
-                        }
+                            icon = Icons.Rounded.Share,
+                            iconContentDescription = "မျှဝေရန်",
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.width(52.dp)
+                        )
                     }
 
                     if (filteredAudios.isNotEmpty()) {
-                        OutlinedButton(
+                        val countLabel = minOf(filteredAudios.size, 20)
+                        DhammaEmbossedSecondaryButton(
                             onClick = { onBatchDownload(filteredAudios.take(20)) },
-                            shape = RoundedCornerShape(12.dp),
+                            icon = Icons.Rounded.Download,
+                            text = "Offline Download ($countLabel ပုဒ် စီတန်းရန်)",
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            val countLabel = minOf(filteredAudios.size, 20)
-                            Text("Offline Download ($countLabel ပုဒ် စီတန်းရန်)")
-                        }
+                        )
                     }
                 }
             }

@@ -1,4 +1,4 @@
-name: DHAMMA AUDIO PRO - Verify and Build APK
+name: Dhamma Audio - Verify and Build APK
 
 on:
   push:
@@ -12,27 +12,6 @@ permissions:
   contents: write
 
 jobs:
-  web-check:
-    name: Check Web App
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: TypeScript check
-        run: npm run lint
-
-      - name: Production web build
-        run: npm run build
-
   android-apk:
     name: Build Native Android APK
     runs-on: ubuntu-latest
@@ -45,6 +24,16 @@ jobs:
         run: |
           test -s app/src/main/assets/fonts/PaOhMyanmarPyum.ttf || {
             echo "::error::Missing PaOhMyanmarPyum.ttf in app/src/main/assets/fonts/."
+            exit 1
+          }
+
+      - name: Ensure consistent debug signing keystore
+        run: |
+          if [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          test -s debug.keystore || {
+            echo "::error::Missing debug.keystore and debug.keystore.base64 for consistent APK signing."
             exit 1
           }
 
@@ -85,19 +74,26 @@ jobs:
             exit 1
           }
 
-      - name: Verify Debug APK exists
+      - name: Verify single installable Debug APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK" || {
             echo "::error::APK was not generated at $APK."
             exit 1
           }
+          rm -rf downloads
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT2" dump badging "$APK" | grep -E "package:|sdkVersion|targetSdk|application:|launchable-activity|testOnly"
           ls -lh "$APK"
 
       - name: Upload installable Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: DHAMMA-AUDIO-PRO-APK
+          name: DHAMMA-AUDIO-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

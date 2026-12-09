@@ -2,7 +2,6 @@ package com.dhammaaudiopro.viewmodel
 
 import android.app.Application
 import android.content.ComponentName
-import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -16,16 +15,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.dhammaaudiopro.ui.components.GoogleAuthManager
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
 import com.dhammaaudiopro.data.local.DhammaDatabase
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
-import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
-import com.dhammaaudiopro.data.model.FavoriteItem
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Playlist
@@ -35,17 +31,10 @@ import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
-import com.dhammaaudiopro.data.remote.CloudAccountState
-import com.dhammaaudiopro.data.remote.FirebaseSyncRepository
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
 import com.dhammaaudiopro.worker.DhammaDownloadManager
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,13 +95,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val db = DhammaDatabase.getInstance(application)
     private val repo = DhammaRepository(db)
     private val downloadManager = DhammaDownloadManager(application)
-    private val cloudSync = runCatching { FirebaseSyncRepository(application) }.getOrNull()
-
-    private val _cloudAccount = MutableStateFlow(CloudAccountState())
-    val cloudAccount: StateFlow<CloudAccountState> = _cloudAccount.asStateFlow()
-    private val activeCloudRegistrations = mutableListOf<ListenerRegistration>()
-    private var cloudSyncJob: Job? = null
-    private var authStateListener: FirebaseAuth.AuthStateListener? = null
 
     // ----- Navigation State -----
     private val _activeTab = MutableStateFlow(AppTab.HOME)
@@ -225,7 +207,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         registerConnectivityCallback()
-        registerFirebaseAuthObserver()
         connectMediaController()
         startProgressTicker()
         observeSavedAudioLookup()
@@ -239,186 +220,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             }
             syncLibrary(priorityBatchSize = 10)
         }
-    }
-
-    private fun registerFirebaseAuthObserver() {
-        runCatching {
-            val auth = Firebase.auth
-            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-                val user = firebaseAuth.currentUser
-                if (user != null) {
-                    onUserSignedIn(user)
-                } else {
-                    detachCloudListeners()
-                    _cloudAccount.update {
-                        CloudAccountState(isSignedIn = false, isAuthBusy = false)
-                    }
-                }
-            }
-            authStateListener = listener
-            auth.addAuthStateListener(listener)
-        }
-    }
-
-    private fun detachCloudListeners() {
-        cloudSyncJob?.cancel()
-        activeCloudRegistrations.forEach { reg ->
-            runCatching { reg.remove() }
-        }
-        activeCloudRegistrations.clear()
-    }
-
-    private fun onUserSignedIn(user: FirebaseUser) {
-        val currentUid = _cloudAccount.value.uid
-        _cloudAccount.update {
-            it.copy(
-                isSignedIn = true,
-                uid = user.uid,
-                displayName = user.displayName.orEmpty().ifBlank { user.email?.substringBefore("@").orEmpty() },
-                email = user.email.orEmpty(),
-                photoUrl = user.photoUrl?.toString().orEmpty(),
-                isAuthBusy = false
-            )
-        }
-        if (currentUid != user.uid || activeCloudRegistrations.isEmpty()) {
-            startCloudSyncForUser(user)
-        }
-    }
-
-    private fun startCloudSyncForUser(user: FirebaseUser) {
-        val syncRepo = cloudSync ?: return
-        detachCloudListeners()
-        cloudSyncJob = viewModelScope.launch {
-            _cloudAccount.update { it.copy(isSyncing = true, syncStatusMessage = "Cloud Data ချိတ်ဆက်နေသည်...") }
-            syncRepo.ensureUserProfile(user)
-
-            // Attach owner-only real-time snapshot listeners
-            val regs = syncRepo.attachUserSyncListeners(
-                uid = user.uid,
-                onFavorites = { remoteFavs ->
-                    viewModelScope.launch { repo.mergeRemoteFavorites(remoteFavs) }
-                },
-                onPlaylists = { remotePlaylists ->
-                    viewModelScope.launch { repo.mergeRemotePlaylists(remotePlaylists) }
-                },
-                onHistory = { remoteHistory ->
-                    viewModelScope.launch { repo.mergeRemoteHistory(remoteHistory) }
-                },
-                onSettings = { remoteSettings ->
-                    if (remoteSettings != null) {
-                        viewModelScope.launch { repo.mergeRemoteSettings(remoteSettings) }
-                    }
-                },
-                onError = { err ->
-                    _cloudAccount.update {
-                        it.copy(isSyncing = false, syncStatusMessage = "Sync သတိပေးချက်: ${err.localizedMessage ?: "error"}")
-                    }
-                }
-            )
-            activeCloudRegistrations.addAll(regs)
-
-            // Push existing local records up to Firestore without overwriting local effort
-            pushLocalSnapshotToCloud(user.uid, syncRepo)
-        }
-    }
-
-    private suspend fun pushLocalSnapshotToCloud(uid: String, syncRepo: FirebaseSyncRepository) {
-        runCatching {
-            repo.getAllFavoritesOnce().forEach { fav ->
-                syncRepo.pushFavorite(uid, fav)
-            }
-            repo.getAllPlaylistsOnce().forEach { pl ->
-                syncRepo.pushPlaylist(uid, pl)
-            }
-            repo.getAllHistoryOnce().take(25).forEach { prog ->
-                syncRepo.pushHistory(uid, prog)
-            }
-            repo.getAllDownloadsOnce().filter { it.status == "completed" }.forEach { dl ->
-                syncRepo.pushDownloadMetadata(uid, dl)
-            }
-            syncRepo.pushSettings(uid, repo.getSettingsOnce())
-        }.onSuccess {
-            _cloudAccount.update {
-                it.copy(
-                    isSyncing = false,
-                    lastSyncedAtMs = System.currentTimeMillis(),
-                    syncStatusMessage = "Cloud Sync အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ"
-                )
-            }
-        }.onFailure { err ->
-            _cloudAccount.update {
-                it.copy(
-                    isSyncing = false,
-                    syncStatusMessage = err.localizedMessage ?: "Cloud Sync မအောင်မြင်ပါ"
-                )
-            }
-        }
-    }
-
-    fun signInWithGoogle(context: Context) {
-        if (_cloudAccount.value.isAuthBusy) return
-        viewModelScope.launch {
-            _cloudAccount.update { it.copy(isAuthBusy = true, syncStatusMessage = null) }
-            val result = GoogleAuthManager.signInWithGoogle(context)
-            result.onSuccess { user ->
-                onUserSignedIn(user)
-                showSnackbar("Google အကောင့်ဖြင့် ဝင်ရောက်ပြီးပါပြီ")
-            }.onFailure { err ->
-                _cloudAccount.update { it.copy(isAuthBusy = false) }
-                if (err.message != "SIGN_IN_CANCELLED") {
-                    showSnackbar(err.message ?: "အကောင့်ဝင်ရောက်၍ မရပါ")
-                }
-            }
-        }
-    }
-
-    fun syncCloudNow() {
-        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
-        val syncRepo = cloudSync
-        if (user == null || syncRepo == null) {
-            showSnackbar("Cloud Sync အသုံးပြုရန် Google အကောင့်ဖြင့် အရင်ဝင်ရောက်ပါ")
-            return
-        }
-        viewModelScope.launch {
-            _cloudAccount.update { it.copy(isSyncing = true) }
-            pushLocalSnapshotToCloud(user.uid, syncRepo)
-            showSnackbar("Cloud Data များကို စင့်ခ်လုပ်ပြီးပါပြီ")
-        }
-    }
-
-    fun signOutAccount(context: Context) {
-        if (_cloudAccount.value.isAuthBusy) return
-        viewModelScope.launch {
-            _cloudAccount.update { it.copy(isAuthBusy = true) }
-            GoogleAuthManager.signOut(context) {
-                detachCloudListeners()
-            }
-            _cloudAccount.value = CloudAccountState(isSignedIn = false, isAuthBusy = false)
-            showSnackbar("အကောင့်မှ ထွက်ခွာပြီးပါပြီ (Offline ဖိုင်များ စက်ထဲတွင် ဆက်ရှိနေပါသည်)")
-        }
-    }
-
-    suspend fun submitSupportFeedback(
-        senderName: String,
-        senderEmail: String,
-        category: String,
-        subject: String,
-        message: String
-    ): Result<String> {
-        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
-        val syncRepo = cloudSync
-        if (user == null || syncRepo == null) {
-            return Result.failure(IllegalStateException("SIGN_IN_REQUIRED"))
-        }
-        return syncRepo.submitFeedback(
-            uid = user.uid,
-            senderName = senderName,
-            senderEmail = senderEmail.ifBlank { user.email.orEmpty() },
-            category = category,
-            subject = subject,
-            message = message,
-            appVersion = DhammaCatalogConstants.APP_VERSION_NAME
-        )
     }
 
     private fun observeSavedAudioLookup() {
@@ -1162,26 +963,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val done = st.durationSec > 0 && st.positionSec >= st.durationSec - 10
             viewModelScope.launch {
                 repo.savePlaybackProgress(track, st.positionSec, st.durationSec, completed = done)
-                val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-                if (uid != null) {
-                    cloudSync?.pushHistory(
-                        uid,
-                        PlaybackProgress(
-                            audioId = track.id,
-                            title = track.title,
-                            teacherId = track.teacherId,
-                            teacherName = track.teacherName,
-                            categoryId = track.categoryId,
-                            categoryName = track.categoryName,
-                            audioUrl = track.audioUrl,
-                            coverUrl = track.coverUrl,
-                            format = track.format,
-                            positionSec = st.positionSec,
-                            durationSec = st.durationSec,
-                            completed = done
-                        )
-                    )
-                }
             }
         }
     }
@@ -1192,18 +973,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val isFav = favoriteAudioIds.value.contains(audio.id)
         viewModelScope.launch {
             repo.toggleFavoriteAudio(audio, isFav)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                val favId = "audio_${audio.id}"
-                if (isFav) {
-                    cloudSync?.deleteFavorite(uid, favId)
-                } else {
-                    cloudSync?.pushFavorite(
-                        uid,
-                        FavoriteItem(favId, "audio", audio.id, audio.title, audio.teacherName)
-                    )
-                }
-            }
         }
     }
 
@@ -1211,28 +980,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val isFav = favoriteTeacherIds.value.contains(teacher.id)
         viewModelScope.launch {
             repo.toggleFavoriteTeacher(teacher, isFav)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                val favId = "teacher_${teacher.id}"
-                if (isFav) {
-                    cloudSync?.deleteFavorite(uid, favId)
-                } else {
-                    cloudSync?.pushFavorite(
-                        uid,
-                        FavoriteItem(favId, "teacher", teacher.id, teacher.name, "${teacher.audioCount} ပုဒ်")
-                    )
-                }
-            }
         }
     }
 
     fun createPlaylist(name: String, description: String, initialAudioId: String? = null) {
         viewModelScope.launch {
-            val created = repo.createPlaylist(name, description, initialAudioId)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null && created != null) {
-                cloudSync?.pushPlaylist(uid, created)
-            }
+            repo.createPlaylist(name, description, initialAudioId)
             showSnackbar("Playlist အသစ် ဖန်တီးပြီးပါပြီ")
         }
     }
@@ -1240,20 +993,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch {
             repo.deletePlaylist(playlistId)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) cloudSync?.deletePlaylist(uid, playlistId)
         }
     }
 
     fun addAudioToPlaylist(playlistId: String, audioId: String) {
         viewModelScope.launch {
             repo.addAudioToPlaylist(playlistId, audioId)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                repo.getAllPlaylistsOnce().firstOrNull { it.id == playlistId }?.let { pl ->
-                    cloudSync?.pushPlaylist(uid, pl)
-                }
-            }
             showSnackbar("Playlist ထဲသို့ ထည့်သွင်းပြီးပါပြီ")
         }
     }
@@ -1261,12 +1006,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun removeAudioFromPlaylist(playlistId: String, audioId: String) {
         viewModelScope.launch {
             repo.removeAudioFromPlaylist(playlistId, audioId)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                repo.getAllPlaylistsOnce().firstOrNull { it.id == playlistId }?.let { pl ->
-                    cloudSync?.pushPlaylist(uid, pl)
-                }
-            }
         }
     }
 
@@ -1293,10 +1032,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     downloadedAt = System.currentTimeMillis()
                 )
                 repo.upsertDownload(completedRecord)
-                val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-                if (uid != null) {
-                    cloudSync?.pushDownloadMetadata(uid, completedRecord)
-                }
                 showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
                 return@launch
             }
@@ -1367,22 +1102,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         downloadManager.deleteOfflineFile(audioId)
         viewModelScope.launch {
             repo.deleteDownloadRecord(audioId)
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                cloudSync?.deleteDownloadMetadata(uid, audioId)
-            }
         }
     }
 
     fun deleteAllDownloads() {
-        val currentIds = downloads.value.map { it.audioId }
         downloadManager.deleteAllOfflineFiles()
         viewModelScope.launch {
             repo.deleteAllDownloadRecords()
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                currentIds.forEach { id -> cloudSync?.deleteDownloadMetadata(uid, id) }
-            }
         }
     }
 
@@ -1421,10 +1147,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             repo.saveSettings(next)
             mediaController?.setPlaybackSpeed(next.defaultSpeed)
             _playerState.update { it.copy(speed = next.defaultSpeed) }
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-            if (uid != null) {
-                cloudSync?.pushSettings(uid, next)
-            }
         }
     }
 
@@ -1465,10 +1187,6 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         backgroundExpansionJob?.cancel()
-        detachCloudListeners()
-        authStateListener?.let { l ->
-            runCatching { Firebase.auth.removeAuthStateListener(l) }
-        }
         connectivityCallback?.let { cb ->
             try {
                 getApplication<Application>()
