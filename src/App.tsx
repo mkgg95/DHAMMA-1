@@ -1629,10 +1629,13 @@ export default function App() {
                 storageInfo={storageInfo}
                 downloadCount={downloads.filter((d) => d.status === 'completed').length}
                 searchHistoryCount={searchHistory.length}
+                stats={overview?.stats ?? null}
+                categoryCount={mergedCategories.length}
                 onUpdateSettings={handleUpdateSettings}
                 onClearCache={handleClearCache}
                 onShareApp={handleShareApp}
                 onBack={handleBackNavigation}
+                onRequestExit={() => setExitDialogOpen(true)}
               />
             )}
           </motion.div>
@@ -1711,7 +1714,7 @@ export default function App() {
             >
               <div className="space-y-1.5">
                 <h2 id="exit-confirm-title" className="text-base font-bold text-[#241C14]">
-                  DHAMMA AUDIO PRO မှ ထွက်ခွာတော့မှာလား?
+                  DHAMMA AUDIO မှ ထွက်ခွာတော့မှာလား?
                 </h2>
                 <p className="text-xs text-[#5E4E3E] leading-relaxed">
                   နောက်ခံတွင် Audio ဖွင့်နေပါက ဆက်လက်နားထောင်လိုလျှင် ဆက်လက်အသုံးပြုမည်ကို ရွေးချယ်နိုင်ပါသည်။

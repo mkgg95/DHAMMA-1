@@ -9,6 +9,8 @@ import type {
 import { KEYWORD_ALIAS_GROUPS } from './bilingualMap.ts';
 import { canonicalizeAudioUrl } from './DhammaDownloadParser.ts';
 import {
+  DhammaDownloadAbhidhammaEnglishSource,
+  DhammaDownloadAbhidhammaMyanmarSource,
   DhammaDownloadEnglishSource,
   DhammaDownloadMyanmarSource,
   FutureWebsiteSource,
@@ -19,6 +21,8 @@ class SourceRegistry {
   private readonly adapters: DhammaSourceAdapter[] = [
     new DhammaDownloadMyanmarSource(),
     new DhammaDownloadEnglishSource(),
+    new DhammaDownloadAbhidhammaMyanmarSource(),
+    new DhammaDownloadAbhidhammaEnglishSource(),
     new FutureWebsiteSource(),
   ];
 

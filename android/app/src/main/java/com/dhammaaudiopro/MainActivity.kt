@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -17,9 +18,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +41,13 @@ private const val DHAMMA_WEBSITE_URL = "https://dhamma-audio-pro.ai.studio/"
 class MainActivity : ComponentActivity() {
     private var dhammaWebView: WebView? = null
 
+    private inner class DhammaAndroidBridge {
+        @JavascriptInterface
+        fun exitApp() {
+            runOnUiThread { finish() }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,9 +55,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loading = remember { mutableStateOf(true) }
             val canGoBack = remember { mutableStateOf(false) }
+            val showExitDialog = remember { mutableStateOf(false) }
 
-            BackHandler(enabled = canGoBack.value) {
-                dhammaWebView?.goBack()
+            BackHandler(enabled = !showExitDialog.value) {
+                val web = dhammaWebView
+                if (web != null && web.canGoBack()) {
+                    web.goBack()
+                } else {
+                    showExitDialog.value = true
+                }
             }
 
             Surface(
@@ -60,6 +78,7 @@ class MainActivity : ComponentActivity() {
                                 dhammaWebView = this
                                 setBackgroundColor(android.graphics.Color.WHITE)
                                 overScrollMode = View.OVER_SCROLL_NEVER
+                                addJavascriptInterface(DhammaAndroidBridge(), "DhammaAndroidBridge")
 
                                 settings.apply {
                                     javaScriptEnabled = true
@@ -136,6 +155,27 @@ class MainActivity : ComponentActivity() {
                     if (loading.value) {
                         CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+
+                    if (showExitDialog.value) {
+                        AlertDialog(
+                            onDismissRequest = { showExitDialog.value = false },
+                            title = { Text("DHAMMA AUDIO မှ ထွက်ခွာတော့မှာလား?") },
+                            text = { Text("ဆက်လက်အသုံးပြုလိုပါက ဆက်လက်အသုံးပြုမည် ကို နှိပ်ပါ။") },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showExitDialog.value = false
+                                    finish()
+                                }) {
+                                    Text("App မှ ထွက်မည်")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showExitDialog.value = false }) {
+                                    Text("ဆက်လက်အသုံးပြုမည်")
+                                }
+                            }
                         )
                     }
                 }

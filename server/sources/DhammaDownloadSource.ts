@@ -542,6 +542,50 @@ export class DhammaDownloadEnglishSource extends BaseDhammaDownloadAdapter {
   }
 }
 
+export class DhammaDownloadAbhidhammaMyanmarSource extends BaseDhammaDownloadAdapter {
+  constructor() {
+    super(
+      {
+        id: 'dhammadownload-abhidhamma-mm',
+        name: 'Dhamma Download (Abhidhamma Myanmar)',
+        baseUrl: 'https://www.dhammadownload.com/',
+        directoryUrl: 'https://www.dhammadownload.com/AbhidhammaInMyanmar.htm',
+        language: 'my',
+        configured: true,
+        defaultEnabled: true,
+        searchStrategy: 'Live Abhidhamma Directory Crawl (HTML Table Parser)',
+        description:
+          'AbhidhammaInMyanmar.htm မှ ဆရာတော်ကြီးများ၏ အဘိဓမ္မာနှင့် ပဋ္ဌာန်းတရားတော် စာဝါများကို တိုက်ရိုက်ဖတ်ရှုရှာဖွေပါသည်။',
+        adapterClass: 'DhammaDownloadAbhidhammaMyanmarSource',
+      },
+      PRIORITY_MYANMAR_SLUGS,
+      'Myanmar Abhidhamma Directory'
+    );
+  }
+}
+
+export class DhammaDownloadAbhidhammaEnglishSource extends BaseDhammaDownloadAdapter {
+  constructor() {
+    super(
+      {
+        id: 'dhammadownload-abhidhamma-en',
+        name: 'Dhamma Download (Abhidhamma English)',
+        baseUrl: 'https://www.dhammadownload.com/',
+        directoryUrl: 'https://www.dhammadownload.com/AbhidhammaInEnglish.htm',
+        language: 'en',
+        configured: true,
+        defaultEnabled: true,
+        searchStrategy: 'Live Abhidhamma Directory Crawl (HTML Table Parser)',
+        description:
+          'AbhidhammaInEnglish.htm မှ English ဘာသာ အဘိဓမ္မာသင်တန်း တရားတော်များကို တိုက်ရိုက်ဖတ်ရှုရှာဖွေပါသည်။',
+        adapterClass: 'DhammaDownloadAbhidhammaEnglishSource',
+      },
+      PRIORITY_ENGLISH_SLUGS,
+      'English Abhidhamma Directory'
+    );
+  }
+}
+
 /**
  * Extensible placeholder adapter demonstrating how future Dhamma websites
  * can be registered without modifying core search/player logic.

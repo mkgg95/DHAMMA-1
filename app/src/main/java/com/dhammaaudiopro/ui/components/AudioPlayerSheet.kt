@@ -198,7 +198,7 @@ fun MiniAudioPlayerDock(
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(48.dp)
                         .testTag("mini_player_close")
                 ) {
                     Icon(
@@ -259,10 +259,10 @@ fun FullAudioPlayerOverlay(
     val sliderMax = state.durationSec.coerceAtLeast(1).toFloat()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Atmospheric monastic background image
+        // Authentic Bagan Pagodas sunrise backdrop
         Image(
-            painter = painterResource(R.drawable.dhamma_player_bg),
-            contentDescription = null,
+            painter = painterResource(R.drawable.bg_bagan_pagodas),
+            contentDescription = "Bagan pagodas at sunrise",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -272,9 +272,9 @@ fun FullAudioPlayerOverlay(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xD6211810),
-                            Color(0xE0241A11),
-                            Color(0xF51A120B)
+                            Color(0xBA1E150E),
+                            Color(0xDC1B130C),
+                            Color(0xF6140E09)
                         )
                     )
                 )

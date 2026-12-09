@@ -8,31 +8,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,13 +61,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
+import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.formatBytes
+import com.dhammaaudiopro.ui.components.formatNumber
 
 @Composable
 fun SettingsScreen(
     settings: UserAppSettings,
+    stats: LibraryStats,
+    categoryCount: Int,
     downloadCount: Int,
     downloadedBytes: Long,
     searchHistoryCount: Int,
@@ -77,9 +80,9 @@ fun SettingsScreen(
     onUpdateSettings: ((UserAppSettings) -> UserAppSettings) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onClearCache: () -> Unit,
-    onSyncCatalog: () -> Unit,
     onShareApp: () -> Unit,
-    onContactDeveloper: () -> Unit
+    onContactDeveloper: () -> Unit,
+    onRequestExit: () -> Unit
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -98,7 +101,7 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("ဆက်တင်", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    text = "အသံဖွင့်စနစ်၊ Download စီမံခန့်ခွဲမှုနှင့် App အချက်အလက်",
+                    text = "အသံဖွင့်စနစ်၊ Offline နားထောင်မှုနှင့် App အချက်အလက်",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -115,7 +118,6 @@ fun SettingsScreen(
                 )
                 GlassCard {
                     Column {
-                        // Audio Quality
                         SettingRowContainer(
                             icon = Icons.Filled.GraphicEq,
                             title = "အသံအရည်အသွေး",
@@ -147,7 +149,6 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Default Speed
                         SettingRowContainer(
                             icon = Icons.Filled.Speed,
                             title = "မူလအသံဖွင့်နှုန်း",
@@ -181,7 +182,6 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Dark Theme Toggle
                         SettingRowContainer(
                             icon = Icons.Filled.DarkMode,
                             title = "ညဘက်မြင်ကွင်း (Dark Mode)",
@@ -197,7 +197,6 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        // Notifications
                         SettingRowContainer(
                             icon = Icons.Filled.Notifications,
                             title = "အသံဖွင့် အသိပေးချက်",
@@ -215,18 +214,18 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Download & Storage
-        item(key = "storage_section") {
+        // 2. Offline & History Preferences (clean, zero admin tools, zero internal paths)
+        item(key = "offline_section") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Download နှင့် သိုလှောင်မှု စီမံခန့်ခွဲမှု",
+                    text = "Offline နှင့် မှတ်တမ်း စီမံမှု",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
                 GlassCard {
                     Column {
                         SettingRowContainer(
-                            icon = Icons.Filled.Download,
+                            icon = Icons.Filled.Wifi,
                             title = "Wi-Fi ဖြင့်သာ Download လုပ်ရန်",
                             subtitle = "မိုဘိုင်းဒေတာ မကုန်စေရန် Wi-Fi ချိတ်မှသာ သိမ်းဆည်းမည်"
                         ) {
@@ -241,25 +240,17 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.Sync,
-                            title = "တရားတော်စာရင်း ထပ်မံရယူရန်",
-                            subtitle = "dhammadownload.com မှ ဆရာတော်များနှင့် တရားအသစ်များ ရယူမည်"
-                        ) {
-                            OutlinedButton(
-                                onClick = onSyncCatalog,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Sync", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                            icon = Icons.Filled.DownloadDone,
+                            title = "Offline သိမ်းဆည်းထားသော တရားတော်",
+                            subtitle = "အင်တာနက်မလို နာယူနိုင်သည့် တရားတော် ${formatNumber(downloadCount)} ပုဒ် (${formatBytes(downloadedBytes)})"
+                        ) {}
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Filled.DeleteOutline,
-                            title = "Cache ရှင်းလင်းခြင်း",
-                            subtitle = "Offline $downloadCount ဖိုင် (${formatBytes(downloadedBytes)}) · ရှာဖွေမှုမှတ်တမ်း $searchHistoryCount ခု"
+                            icon = Icons.Filled.DeleteSweep,
+                            title = "ယာယီမှတ်တမ်း ရှင်းလင်းရန်",
+                            subtitle = "ရှာဖွေမှုမှတ်တမ်း ${formatNumber(searchHistoryCount)} ခုကို ရှင်းလင်းမည် (Offline ဖိုင်များ မပျက်ပါ)"
                         ) {
                             OutlinedButton(
                                 onClick = onClearCache,
@@ -288,7 +279,7 @@ fun SettingsScreen(
                         ClickableSettingRow(
                             icon = Icons.Filled.Info,
                             title = "App အကြောင်း (အသေးစိတ်)",
-                            subtitle = "ရည်ရွယ်ချက်၊ လုပ်ဆောင်ချက်များ၊ Privacy နှင့် Version 1.0.0",
+                            subtitle = "ရည်ရွယ်ချက်၊ လုပ်ဆောင်ချက်များ၊ ကိုယ်ရေးလုံခြုံမှုနှင့် Version 1.0.0",
                             onClick = { aboutOpen = true },
                             modifier = Modifier.testTag("settings_about_row")
                         )
@@ -302,13 +293,21 @@ fun SettingsScreen(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ClickableSettingRow(
-                            icon = Icons.Filled.Message,
+                            icon = Icons.AutoMirrored.Filled.Message,
                             title = "Developer ကို ဆက်သွယ်ရန်",
-                            subtitle = "အကြံပြုချက်၊ တရားတော်တောင်းဆိုမှုနှင့် အမှားပြင်ဆင်မှုများအတွက်",
+                            subtitle = "အကြံပြုချက်နှင့် တရားတော်တောင်းဆိုမှုများ ပေးပို့ရန်",
                             trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                             highlighted = true,
                             onClick = onContactDeveloper,
                             modifier = Modifier.testTag("settings_contact_row")
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ClickableSettingRow(
+                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                            title = "App မှ ထွက်ရန်",
+                            subtitle = "DHAMMA AUDIO မှ ထွက်ခွာရန် (အတည်ပြုမေးမြန်းမည်)",
+                            onClick = onRequestExit,
+                            modifier = Modifier.testTag("settings_exit_row")
                         )
                     }
                 }
@@ -357,19 +356,37 @@ fun SettingsScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            Text("တရားတော် စုစည်းမှု အခြေအနေ", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "တရားတော်ပေါင်း ${formatNumber(stats.totalAudios)} ပုဒ် · ဆရာတော် ${formatNumber(stats.totalSayadaws)} ပါး · ကဏ္ဍ ${formatNumber(categoryCount)} ခု",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Offline သိမ်းဆည်းပြီး: ${formatNumber(downloadCount)} ပုဒ်",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    GlassCard(shape = RoundedCornerShape(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Text("ကိုယ်ရေးလုံခြုံမှု (Privacy)", style = MaterialTheme.typography.titleSmall)
+                                Text("ကိုယ်ရေးလုံခြုံမှု", style = MaterialTheme.typography.titleSmall)
                             }
                             Text(
-                                text = "Login / Register လုံးဝမလိုအပ်ပါ။ ကိုယ်ရေးအချက်အလက် စုဆောင်းခြင်းမရှိဘဲ အကြိုက်ဆုံးများ၊ Playlist နှင့် Offline ဖိုင်အားလုံးကို သင့်ဖုန်းအတွင်း၌သာ Room Database ဖြင့် သိမ်းဆည်းပါသည်။",
+                                text = "အကောင့်ဝင်ရန် မလိုအပ်ပါ။ ကိုယ်ရေးအချက်အလက် စုဆောင်းခြင်းမရှိဘဲ အကြိုက်ဆုံးများ၊ Playlist နှင့် Offline တရားတော်များကို သင့်ဖုန်းအတွင်း၌သာ လုံခြုံစွာ သိမ်းဆည်းပေးပါသည်။",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     Text(
-                        text = "• Media3 ExoPlayer Background Playback & Lock Screen Controls\n• WorkManager HTTP Range Resumable Offline Downloads\n• Sleep Timer, 0.5x–2x Speed, Shuffle & Repeat\n• Myanmar Unicode & English Bilingual Search",
+                        text = "• နောက်ခံအသံဖွင့်စနစ် (Screen ပိတ်ထားချိန်နှင့် Lock Screen မှ ထိန်းချုပ်နိုင်ခြင်း)\n• အင်တာနက်မလို Offline နားထောင်ရန် Download သိမ်းဆည်းနိုင်ခြင်း\n• အိပ်ချိန်သတ်မှတ်စက် (Sleep Timer)၊ အမြန်နှုန်း (0.5x–2x)၊ Shuffle နှင့် Repeat\n• မြန်မာ (Unicode) နှင့် အင်္ဂလိပ် နှစ်ဘာသာဖြင့် တရားတော်နှင့် ဆရာတော် ရှာဖွေနိုင်ခြင်း",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -407,15 +424,7 @@ private fun SettingRowContainer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(19.dp))
-        }
+        SacredIconBadge(icon = icon, size = 40.dp, iconSize = 20.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -438,7 +447,7 @@ private fun ClickableSettingRow(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.surface
             )
             .clickable(onClick = onClick)
@@ -446,23 +455,12 @@ private fun ClickableSettingRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(
-                    if (highlighted) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.primaryContainer
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(19.dp)
-            )
-        }
+        SacredIconBadge(
+            icon = icon,
+            highlighted = highlighted,
+            size = 40.dp,
+            iconSize = 20.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

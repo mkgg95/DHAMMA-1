@@ -153,6 +153,9 @@ export function LibraryView({
 
     let cancelled = false;
     setLoading(true);
+    if (page === 1) {
+      setItems([]);
+    }
     const virtualSutta = SUTTA_VIRTUAL_CATEGORIES.find((s) => s.id === categoryId);
     const effectiveQ = virtualSutta
       ? debouncedQ
@@ -196,11 +199,45 @@ export function LibraryView({
         setTotalPages(res.totalPages);
       })
       .catch(() => {
-        if (!cancelled) {
-          setItems(customAudios);
-          setTotal(customAudios.length);
-          setTotalPages(1);
+        if (cancelled) return;
+        const qLow = (effectiveQ || '').toLowerCase().normalize('NFC');
+        const offlineFallback: DhammaAudio[] = Array.from(downloadsById.values())
+          .filter((d) => d.status === 'completed')
+          .map((d) => ({
+            id: d.audioId,
+            title: d.title,
+            teacherId: 'offline',
+            teacherName: d.teacherName,
+            categoryId: 'cat-discourse',
+            categoryName: 'Offline',
+            audioUrl: d.audioUrl,
+            coverUrl: d.coverUrl,
+            durationSec: d.durationSec,
+            format: d.format,
+            description: '',
+            playCount: 0,
+            featured: false,
+            published: true,
+            downloadable: true,
+            createdAt: d.downloadedAt,
+            updatedAt: d.downloadedAt,
+            updatedBy: 'local',
+          }));
+        const mergedPool = new Map<string, DhammaAudio>();
+        for (const a of customAudios) mergedPool.set(a.id, a);
+        for (const o of offlineFallback) {
+          if (!mergedPool.has(o.id)) mergedPool.set(o.id, o);
         }
+        const filteredFallback = Array.from(mergedPool.values()).filter((a) => {
+          if (effectiveCategoryId !== 'all' && a.categoryId !== effectiveCategoryId) return false;
+          if (!qLow) return true;
+          const terms = qLow.split(/\s+/).filter(Boolean);
+          const hay = `${a.title} ${a.teacherName} ${a.categoryName}`.toLowerCase().normalize('NFC');
+          return terms.every((t) => hay.includes(t));
+        });
+        setItems(filteredFallback.slice(0, PAGE_SIZE));
+        setTotal(filteredFallback.length);
+        setTotalPages(Math.max(1, Math.ceil(filteredFallback.length / PAGE_SIZE)));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

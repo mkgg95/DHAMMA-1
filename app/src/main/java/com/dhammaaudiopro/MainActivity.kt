@@ -15,6 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -51,6 +54,9 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +72,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -199,6 +207,7 @@ private fun DhammaAppShell(
     val featuredSayadaws by viewModel.featuredSayadaws.collectAsStateWithLifecycle()
     val popularSayadaws by viewModel.popularSayadaws.collectAsStateWithLifecycle()
     val latestAudios by viewModel.latestAudios.collectAsStateWithLifecycle()
+    val suttaCounts by viewModel.suttaCounts.collectAsStateWithLifecycle()
     val continueItem by viewModel.continueListening.collectAsStateWithLifecycle()
     val recentItems by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val favoriteAudioIds by viewModel.favoriteAudioIds.collectAsStateWithLifecycle()
@@ -214,6 +223,7 @@ private fun DhammaAppShell(
     val teacherDetail by viewModel.teacherDetail.collectAsStateWithLifecycle()
     val playerState by viewModel.playerState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -250,9 +260,12 @@ private fun DhammaAppShell(
         completedDownloads.sumOf { if (it.bytesDownloaded > 0) it.bytesDownloaded else it.totalBytes }
     }
 
-    // Back returns to Home tab from secondary tabs
-    BackHandler(enabled = activeTab != AppTab.HOME && !playerState.expanded && teacherDetail.teacher == null) {
+    // Back returns to Home tab from secondary tabs; on Home tab, confirms before exiting
+    BackHandler(enabled = activeTab != AppTab.HOME && !playerState.expanded && teacherDetail.teacher == null && !showExitDialog) {
         viewModel.selectTab(AppTab.HOME)
+    }
+    BackHandler(enabled = activeTab == AppTab.HOME && !playerState.expanded && teacherDetail.teacher == null && !showExitDialog) {
+        viewModel.requestExitDialog()
     }
 
     val hasMiniPlayer = playerState.currentTrack != null && !playerState.expanded
@@ -410,13 +423,22 @@ private fun DhammaAppShell(
                             ) {
                                 NAV_TABS.forEach { item ->
                                     val selected = activeTab == item.tab
+                                    val iconScale by animateFloatAsState(
+                                        targetValue = if (selected) 1.12f else 1f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "navIconScale"
+                                    )
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { viewModel.selectTab(item.tab) },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = stringResource(item.labelRes)
+                                                contentDescription = stringResource(item.labelRes),
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = iconScale
+                                                    scaleY = iconScale
+                                                }
                                             )
                                         },
                                         label = {
@@ -471,6 +493,8 @@ private fun DhammaAppShell(
                         when (activeTab) {
                             AppTab.HOME -> HomeScreen(
                                 stats = stats,
+                                suttaCounts = suttaCounts,
+                                downloadCount = completedDownloads.size,
                                 featuredSayadaws = featuredSayadaws,
                                 popularSayadaws = popularSayadaws,
                                 categories = categories,
@@ -518,7 +542,8 @@ private fun DhammaAppShell(
                                 onDownload = { viewModel.startDownload(it) },
                                 onCancelDownload = { viewModel.cancelDownload(it) },
                                 onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
-                                onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) }
+                                onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
+                                onBackToHome = if (libraryState.categoryId != "all") ({ viewModel.selectTab(AppTab.HOME) }) else null
                             )
 
                             AppTab.TEACHERS -> TeachersScreen(
@@ -580,6 +605,8 @@ private fun DhammaAppShell(
 
                             AppTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
+                                stats = stats,
+                                categoryCount = categories.size,
                                 downloadCount = completedDownloads.size,
                                 downloadedBytes = completedBytes,
                                 searchHistoryCount = searchHistory.size,
@@ -587,9 +614,9 @@ private fun DhammaAppShell(
                                 onUpdateSettings = { viewModel.updateSettings(it) },
                                 onToggleNotifications = handleNotificationToggle,
                                 onClearCache = { viewModel.clearCacheAndHistory() },
-                                onSyncCatalog = { viewModel.indexMoreSayadaws() },
                                 onShareApp = onShareApp,
-                                onContactDeveloper = onContactDeveloper
+                                onContactDeveloper = onContactDeveloper,
+                                onRequestExit = { viewModel.requestExitDialog() }
                             )
                         }
                     }
@@ -625,6 +652,46 @@ private fun DhammaAppShell(
                 onShare = onShareAudio,
                 onSelectQueueIndex = { viewModel.selectQueueIndex(it) },
                 onRemoveFromQueue = { viewModel.removeFromQueue(it) }
+            )
+        }
+
+        if (showExitDialog) {
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissExitDialog() },
+                containerColor = MaterialTheme.colorScheme.surface,
+                title = {
+                    Text(
+                        text = "DHAMMA AUDIO မှ ထွက်ခွာတော့မှာလား?",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                text = {
+                    Text(
+                        text = "နောက်ခံတွင် တရားတော် ဖွင့်နေပါက ဆက်လက်နားထောင်လိုလျှင် ဆက်လက်အသုံးပြုမည်ကို ရွေးချယ်နိုင်ပါသည်။",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.dismissExitDialog()
+                            (context as? android.app.Activity)?.finish()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.testTag("confirm_exit_button")
+                    ) {
+                        Text("App မှ ထွက်မည်")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { viewModel.dismissExitDialog() },
+                        modifier = Modifier.testTag("cancel_exit_button")
+                    ) {
+                        Text("ဆက်လက်အသုံးပြုမည်")
+                    }
+                }
             )
         }
     }

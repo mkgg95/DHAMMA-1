@@ -291,7 +291,8 @@ export function extractSayadawPortraitUrl(
 export function classifyDhammaCategory(
   title: string,
   section: string | null,
-  sayadawName: string
+  sayadawName: string,
+  sourceIdHint = ''
 ): CategoryDef {
   const text = `${title} ${section ?? ''} ${sayadawName}`.toLowerCase().normalize('NFC');
 
@@ -331,6 +332,9 @@ export function classifyDhammaCategory(
     )
   ) {
     return CATEGORY_MAP.get('cat-daily-dhamma')!;
+  }
+  if (sourceIdHint.includes('abhidhamma')) {
+    return CATEGORY_MAP.get('cat-abhidhamma')!;
   }
   return CATEGORY_MAP.get('cat-discourse')!;
 }
@@ -540,7 +544,7 @@ class DhammaLibraryIndex {
    */
   startBackgroundWarmup(): void {
     void this.ensureBootstrapped()
-      .then(() => this.syncBatch({ maxPages: 200, onlyUnindexed: true }))
+      .then(() => this.syncBatch({ maxPages: 500, onlyUnindexed: true }))
       .then(() => this.backfillMissingPortraits())
       .catch(() => {});
   }
@@ -644,7 +648,7 @@ class DhammaLibraryIndex {
         continue;
       }
 
-      const cat = classifyDhammaCategory(link.title, link.section, sayadaw.name);
+      const cat = classifyDhammaCategory(link.title, link.section, sayadaw.name, sayadaw.sourceId);
       const audio: IndexedAudio = {
         id: link.id,
         canonicalKey,
@@ -896,7 +900,11 @@ class DhammaLibraryIndex {
             ? 'Myanmar Dhamma Archive (Primary)'
             : d.id === 'dhammadownload-en'
               ? 'English Dhamma Archive'
-              : d.name,
+              : d.id === 'dhammadownload-abhidhamma-mm'
+                ? 'Myanmar Abhidhamma Archive'
+                : d.id === 'dhammadownload-abhidhamma-en'
+                  ? 'English Abhidhamma Archive'
+                  : d.name,
         permissionStatus: d.configured ? 'authorized' : 'unconfigured',
         streamingAllowed: d.configured,
         downloadAllowed: d.configured,

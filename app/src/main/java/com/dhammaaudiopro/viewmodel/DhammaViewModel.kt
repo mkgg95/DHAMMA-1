@@ -108,6 +108,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _showExitDialog = MutableStateFlow(false)
+    val showExitDialog: StateFlow<Boolean> = _showExitDialog.asStateFlow()
+
     // ----- Reactive Catalog & Personal Streams -----
     val categories: StateFlow<List<DhammaCategory>> = repo.categoriesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -123,6 +126,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     val latestAudios: StateFlow<List<DhammaAudio>> = repo.latestAudiosFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val suttaCounts: StateFlow<Map<String, Int>> = repo.suttaCountsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val stats: StateFlow<LibraryStats> = combine(
         repo.sayadawCountFlow,
@@ -192,6 +198,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var pendingSeekSec: Int? = null
+    private var pendingPlaybackRequest: Pair<DhammaAudio, Int>? = null
+    private var backgroundExpansionJob: Job? = null
     private var lastProgressSavedAt: Long = 0L
     private var sleepTimerJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
@@ -206,6 +214,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val savedSettings = repo.settingsFlow.first()
             _playerState.update { it.copy(speed = savedSettings.defaultSpeed) }
             repo.ensureCanonicalCategories()
+            repo.reconcileDownloadsWithDisk { audioId ->
+                downloadManager.getVerifiedLocalFile(audioId) != null
+            }
             syncLibrary(priorityBatchSize = 10)
         }
     }
@@ -242,6 +253,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             if (_libraryState.value.categoryId == "cat-paritta") {
                 loadParittaMatches()
             }
+            if (result.isSuccess && backgroundExpansionJob?.isActive != true) {
+                backgroundExpansionJob = viewModelScope.launch {
+                    val extra = repo.syncRemainingCatalogBatches()
+                    if (extra > 0) {
+                        refreshLibraryQuery(resetPage = true)
+                    }
+                }
+            }
         }
     }
 
@@ -266,6 +285,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun openCategoryFromHome(categoryId: String) {
         _activeTab.value = AppTab.DHAMMA
         setLibraryCategory(categoryId)
+    }
+
+    fun requestExitDialog() {
+        _showExitDialog.value = true
+    }
+
+    fun dismissExitDialog() {
+        _showExitDialog.value = false
     }
 
     fun openTeacher(teacher: Teacher) {
@@ -404,7 +431,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
-            _libraryState.update { it.copy(isLoading = true) }
+            _libraryState.update { curr ->
+                if (resetPage) curr.copy(items = emptyList(), isLoading = true)
+                else curr.copy(isLoading = true)
+            }
             val sortKey = when (st.sortBy) {
                 AudioSortOption.TITLE -> "title"
                 AudioSortOption.SAYADAW -> "sayadaw"
@@ -457,6 +487,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     mediaController = ctrl
                     ctrl.addListener(playerListener)
                     ctrl.setPlaybackSpeed(_playerState.value.speed)
+                    val pending = pendingPlaybackRequest
+                    if (pending != null) {
+                        pendingPlaybackRequest = null
+                        startTrackAt(pending.first, pending.second)
+                    }
                 } catch (_: Exception) {
                 }
             },
@@ -527,11 +562,23 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val msg = when {
+                _playerState.value.isOfflineSource ->
+                    "Offline အသံဖိုင် ဖွင့်၍ မရပါ — ဖိုင်ပျက်စီးနေပါက ဖျက်ပြီး ထပ်မံ Download လုပ်ပါ။"
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                    "အင်တာနက်ချိတ်ဆက်မှု မအောင်မြင်ပါ — ကွန်ရက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။"
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                    "ဤတရားတော် အသံဖိုင်လင့်ခ်ကို ဆာဗာတွင် မတွေ့ရှိပါ။"
+                else ->
+                    "အသံဖိုင် ဖွင့်၍ မရပါ။ ကွန်ရက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။"
+            }
             _playerState.update {
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    errorMessage = "အသံဖိုင် ဖွင့်၍ မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။"
+                    errorMessage = msg
                 )
             }
         }
@@ -609,8 +656,22 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startTrackAt(audio: DhammaAudio, resumeSec: Int) {
         val localFile = downloadManager.getVerifiedLocalFile(audio.id)
-        val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(audio.audioUrl)
         val isOffline = localFile != null
+        if (!isOffline && !_isOnline.value) {
+            pendingPlaybackRequest = null
+            _playerState.update {
+                it.copy(
+                    isOfflineSource = false,
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = "အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော တရားတော်များကို နာယူနိုင်ပါသည်"
+                )
+            }
+            return
+        }
+
+        val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(audio.audioUrl)
+        val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
 
         _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
         pendingSeekSec = if (resumeSec > 0) resumeSec else null
@@ -634,18 +695,38 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         val ctrl = mediaController
         if (ctrl != null) {
+            pendingPlaybackRequest = null
             ctrl.setMediaItem(item)
             ctrl.setPlaybackSpeed(_playerState.value.speed)
             ctrl.prepare()
             ctrl.play()
         } else {
+            pendingPlaybackRequest = audio to resumeSec
             viewModelScope.launch {
-                delay(400L)
-                mediaController?.let { c ->
-                    c.setMediaItem(item)
-                    c.setPlaybackSpeed(_playerState.value.speed)
-                    c.prepare()
-                    c.play()
+                repeat(12) {
+                    delay(250L)
+                    val readyCtrl = mediaController
+                    if (readyCtrl != null) {
+                        val req = pendingPlaybackRequest
+                        if (req != null && req.first.id == audio.id) {
+                            pendingPlaybackRequest = null
+                            readyCtrl.setMediaItem(item)
+                            readyCtrl.setPlaybackSpeed(_playerState.value.speed)
+                            readyCtrl.prepare()
+                            readyCtrl.play()
+                        }
+                        return@launch
+                    }
+                }
+                if (_playerState.value.currentTrack?.id == audio.id && mediaController == null) {
+                    pendingPlaybackRequest = null
+                    _playerState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            errorMessage = "အသံဖွင့်စနစ် ချိတ်ဆက်၍ မရသေးပါ — ထပ်မံနှိပ်ကြည့်ပါ"
+                        )
+                    }
                 }
             }
         }
@@ -851,6 +932,34 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun startDownload(audio: DhammaAudio) {
         val wifiOnly = settings.value.wifiOnlyDownload
         viewModelScope.launch {
+            val verifiedFile = downloadManager.getVerifiedLocalFile(audio.id)
+            if (verifiedFile != null) {
+                val size = verifiedFile.length()
+                repo.upsertDownload(
+                    DownloadRecord(
+                        audioId = audio.id,
+                        sayadawId = audio.teacherId,
+                        title = audio.title,
+                        teacherName = audio.teacherName,
+                        coverUrl = audio.coverUrl,
+                        audioUrl = audio.audioUrl,
+                        localFilePath = verifiedFile.absolutePath,
+                        format = audio.format,
+                        durationSec = audio.durationSec,
+                        status = "completed",
+                        progress = 100,
+                        bytesDownloaded = size,
+                        totalBytes = size,
+                        downloadedAt = System.currentTimeMillis()
+                    )
+                )
+                showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                return@launch
+            }
+            val currentRec = downloads.value.firstOrNull { it.audioId == audio.id }
+            if (currentRec?.status == "downloading") {
+                return@launch
+            }
             repo.upsertDownload(
                 DownloadRecord(
                     audioId = audio.id,
@@ -862,7 +971,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     format = audio.format,
                     durationSec = audio.durationSec,
                     status = "downloading",
-                    progress = 0,
+                    progress = currentRec?.progress ?: 0,
+                    bytesDownloaded = currentRec?.bytesDownloaded ?: 0L,
+                    totalBytes = currentRec?.totalBytes ?: 0L,
                     downloadedAt = System.currentTimeMillis()
                 )
             )
@@ -943,7 +1054,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repo.clearSearchHistory()
             getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            showSnackbar("Cache နှင့် ရှာဖွေမှုမှတ်တမ်းကို ရှင်းလင်းပြီးပါပြီ")
+            showSnackbar("ရှာဖွေမှုမှတ်တမ်းနှင့် ယာယီဖိုင်များကို ရှင်းလင်းပြီးပါပြီ")
         }
     }
 
@@ -992,6 +1103,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        backgroundExpansionJob?.cancel()
         connectivityCallback?.let { cb ->
             try {
                 getApplication<Application>()

@@ -46,6 +46,8 @@ data class ParsedSayadawPage(
 object DhammaDownloadScraper {
     const val MYANMAR_DIR_URL = "https://www.dhammadownload.com/AudioInMyanmar.htm"
     const val ENGLISH_DIR_URL = "https://www.dhammadownload.com/AudioInEnglish.htm"
+    const val ABHIDHAMMA_MM_DIR_URL = "https://www.dhammadownload.com/AbhidhammaInMyanmar.htm"
+    const val ABHIDHAMMA_EN_DIR_URL = "https://www.dhammadownload.com/AbhidhammaInEnglish.htm"
 
     private const val USER_AGENT = "DhammaAudioPro/1.0 (Android; Native Library Reader)"
     private const val CONNECT_TIMEOUT_MS = 12_000
@@ -62,7 +64,7 @@ object DhammaDownloadScraper {
         "live.htm", "mp3-library.htm"
     )
 
-    private val AUDIO_EXT_RE = Regex("\\.(mp3|m4a|wav|ogg)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val AUDIO_EXT_RE = Regex("\\.(mp3|m4a|wav|ogg|aac|flac)(?:$|[?#])", RegexOption.IGNORE_CASE)
     private val HTML_EXT_RE = Regex("\\.htm[l]?$", RegexOption.IGNORE_CASE)
     private val VIDEO_EBOOK_RE = Regex("(?:video|ebook|vcd|dvd|pdf)", RegexOption.IGNORE_CASE)
     private val AUDIO_HINT_RE = Regex("(?:mp3|audio|wma)", RegexOption.IGNORE_CASE)
@@ -297,7 +299,8 @@ object DhammaDownloadScraper {
         html: String,
         pageUrl: String,
         fallbackSayadaw: String,
-        englishSlug: String
+        englishSlug: String,
+        sourceIdHint: String = ""
     ): ParsedSayadawPage {
         val doc = Jsoup.parse(html, pageUrl)
         val rawTitle = sanitizeText(doc.title())
@@ -351,7 +354,7 @@ object DhammaDownloadScraper {
                 val rawFile = resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
                 val fileHuman = humanizeSlug(rawFile)
                 val finalTitle = if (anchorText.length >= 2) anchorText else fileHuman.ifEmpty { rawFile }
-                val cat = classifyCategory(finalTitle, currentSection, sayadawName)
+                val cat = classifyCategory(finalTitle, currentSection, sayadawName, sourceIdHint)
 
                 links.add(
                     ParsedAudioLink(
@@ -391,7 +394,7 @@ object DhammaDownloadScraper {
                     section = null,
                     format = format,
                     audioUrl = resolved,
-                    category = classifyCategory(finalTitle, null, sayadawName)
+                    category = classifyCategory(finalTitle, null, sayadawName, sourceIdHint)
                 )
             )
         }
@@ -449,7 +452,12 @@ object DhammaDownloadScraper {
         return candidates.maxByOrNull { it.second }?.first ?: ""
     }
 
-    fun classifyCategory(title: String, section: String?, sayadawName: String): DhammaCategory {
+    fun classifyCategory(
+        title: String,
+        section: String?,
+        sayadawName: String,
+        sourceIdHint: String = ""
+    ): DhammaCategory {
         val text = BilingualSearchMap.normalizeNfc("$title ${section.orEmpty()} $sayadawName")
         return when {
             Regex("အဘိဓမ္မာ|ပဋ္ဌာန်း|စာဝါ|စေတသိက်|ဓမ္မာစရိယ|ဝိသုဒ္ဓိမဂ်|abhidhamma|patthana|dhammacariya|cetasika|visuddhimagga|pali")
@@ -466,6 +474,7 @@ object DhammaDownloadScraper {
                 .containsMatchIn(text) -> CATEGORY_MAP.getValue("cat-vipassana")
             Regex("ပရိတ်|ဝတ်ရွတ်|မေတ္တာ|သီလ|ဒါန|မင်္ဂလာ|ဓမ္မစကြာ|ဘုရားရှိခိုး|ဂါထာ|နေ့စဉ်|chanting|paritta|metta|sila|dana|mangala|dhammacakka|daily")
                 .containsMatchIn(text) -> CATEGORY_MAP.getValue("cat-daily-dhamma")
+            sourceIdHint.contains("abhidhamma", ignoreCase = true) -> CATEGORY_MAP.getValue("cat-abhidhamma")
             else -> CATEGORY_MAP.getValue("cat-discourse")
         }
     }

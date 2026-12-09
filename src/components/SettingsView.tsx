@@ -9,6 +9,7 @@ import {
   Headphones,
   Heart,
   Info,
+  LogOut,
   MessageCircle,
   Moon,
   Share2,
@@ -16,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { APP_IMAGES } from '../lib/mediaAssets';
-import type { UserAppSettings } from '../types/app';
+import type { LibraryStats, UserAppSettings } from '../types/app';
 import { formatBytes } from '../utils/format';
 import {
   SacredCloseIcon,
@@ -33,10 +34,13 @@ interface SettingsViewProps {
   storageInfo: { usageBytes: number | null; quotaBytes: number | null; lowStorage: boolean };
   downloadCount: number;
   searchHistoryCount: number;
+  stats?: LibraryStats | null;
+  categoryCount?: number;
   onUpdateSettings: (patch: Partial<UserAppSettings>) => void;
   onClearCache: () => Promise<void>;
   onShareApp: () => void;
   onBack?: () => void;
+  onRequestExit?: () => void;
 }
 
 export function SettingsView({
@@ -44,10 +48,13 @@ export function SettingsView({
   storageInfo,
   downloadCount,
   searchHistoryCount,
+  stats,
+  categoryCount = 8,
   onUpdateSettings,
   onClearCache,
   onShareApp,
   onBack,
+  onRequestExit,
 }: SettingsViewProps) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -334,6 +341,29 @@ export function SettingsView({
               <ExternalLink className="w-3 h-3" strokeWidth={2.2} />
             </span>
           </a>
+
+          {onRequestExit && (
+            <button
+              type="button"
+              onClick={onRequestExit}
+              className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-[#F5EEE0] active:bg-[#EFE7D8] transition-colors"
+            >
+              <span className="flex items-center gap-3.5 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[#EFE7D8] text-[#8B6220] flex items-center justify-center shrink-0">
+                  <LogOut className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-[#2D2218]">
+                    App မှ ထွက်ရန်
+                  </span>
+                  <span className="block text-xs text-[#6B5A4A] mt-0.5 truncate">
+                    DHAMMA AUDIO ကို ပိတ်၍ ထွက်ခွာမည်
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#8C7A68] shrink-0" strokeWidth={2} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -397,12 +427,15 @@ export function SettingsView({
                 {[
                   {
                     icon: Headphones,
-                    title: 'တရားတော် ၅၀,၀၀၀+ နှင့် ကဏ္ဍ ၈ ခု',
-                    desc: 'ဆရာတော်ကြီးများအလိုက်၊ ခေါင်းစဉ်အလိုက်နှင့် စာမျက်နှာနံပါတ်အလိုက် လွယ်ကူမြန်ဆန်စွာ ရှာဖွေနာယူနိုင်ပါသည်။',
+                    title:
+                      stats && stats.totalAudios > 0
+                        ? `ဆရာတော် ${stats.totalSayadaws.toLocaleString('en-US')} ပါး · တရားတော် ${stats.totalAudios.toLocaleString('en-US')} ပုဒ် · ကဏ္ဍ ${categoryCount} ခု`
+                        : `ကဏ္ဍ ${categoryCount} ခု နှင့် Offline တရားတော် ${downloadCount.toLocaleString('en-US')} ဖိုင်`,
+                    desc: 'ဆရာတော်ကြီးများအလိုက်၊ ခေါင်းစဉ်အလိုက်နှင့် မြန်မာ / English နှစ်ဘာသာဖြင့် လွယ်ကူမြန်ဆန်စွာ ရှာဖွေနာယူနိုင်ပါသည်။',
                   },
                   {
                     icon: Download,
-                    title: 'Offline Download (အင်တာနက်မလိုဘဲ နာယူရန်)',
+                    title: `Offline Download (သိမ်းဆည်းပြီး ${downloadCount.toLocaleString('en-US')} ဖိုင်)`,
                     desc: 'တရားတော်များကို တစ်ပုဒ်ချင်းဖြစ်စေ၊ အားလုံးဖြစ်စေ ဒေါင်းလုဒ်လုပ်၍ အင်တာနက်ပိတ်ထားချိန်တွင်ပင် ပြန်လည်နာယူနိုင်ပါသည်။',
                   },
                   {

@@ -28,7 +28,7 @@ class AudioDownloadWorker(
 
         val downloadDao = DhammaDatabase.getInstance(applicationContext).downloadDao()
 
-        val remoteUrl = if (
+        val upgraded = if (
             rawUrl.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
             rawUrl.startsWith("http://www.dhammadownload.com/", ignoreCase = true)
         ) {
@@ -36,6 +36,7 @@ class AudioDownloadWorker(
         } else {
             rawUrl
         }
+        val remoteUrl = upgraded.replace(" ", "%20")
         if (!remoteUrl.startsWith("https://", ignoreCase = true)) {
             downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "HTTPS URL မဟုတ်ပါ")
             return Result.failure(workDataOf(KEY_ERROR to "INVALID_URL_SCHEME"))
@@ -66,13 +67,14 @@ class AudioDownloadWorker(
 
         val existingBytes = if (partFile.exists()) partFile.length() else 0L
 
-        val conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Offline Download)")
-            if (existingBytes > 0L) {
-                setRequestProperty("Range", "bytes=$existingBytes-")
+        val conn = try {
+            openAudioConnection(remoteUrl, existingBytes)
+        } catch (_: Exception) {
+            return if (runAttemptCount >= 2) {
+                downloadDao.updateState(rawAudioId, "failed", 0, partFile.length(), 0L, "", "ကွန်ရက်ချိတ်ဆက်မှု မအောင်မြင်ပါ")
+                Result.failure(workDataOf(KEY_ERROR to "NETWORK_ERROR"))
+            } else {
+                Result.retry()
             }
         }
 
@@ -80,7 +82,7 @@ class AudioDownloadWorker(
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_FORBIDDEN) {
                 partFile.delete()
-                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင်မတွေ့ရှိပါ (HTTP $code)")
+                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင်မတွေ့ရှိပါ")
                 return Result.failure(workDataOf(KEY_ERROR to "HTTP_$code"))
             }
             val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
@@ -181,6 +183,50 @@ class AudioDownloadWorker(
             }
         } finally {
             conn.disconnect()
+        }
+    }
+
+    private fun openAudioConnection(initialUrl: String, existingBytes: Long): HttpURLConnection {
+        var currentUrl = initialUrl
+        repeat(5) {
+            val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Offline Download)")
+                if (existingBytes > 0L) {
+                    setRequestProperty("Range", "bytes=$existingBytes-")
+                }
+            }
+            val code = c.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = c.getHeaderField("Location")?.trim()
+                c.disconnect()
+                if (!loc.isNullOrEmpty()) {
+                    val resolved = URL(URL(currentUrl), loc).toString()
+                    val upgraded = if (
+                        resolved.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
+                        resolved.startsWith("http://www.dhammadownload.com/", ignoreCase = true)
+                    ) {
+                        "https://" + resolved.substringAfter("://")
+                    } else resolved
+                    if (upgraded.startsWith("https://", ignoreCase = true)) {
+                        currentUrl = upgraded.replace(" ", "%20")
+                        return@repeat
+                    }
+                }
+                return c
+            }
+            return c
+        }
+        return (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Offline Download)")
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
         }
     }
 

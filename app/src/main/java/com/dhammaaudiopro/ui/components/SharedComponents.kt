@@ -2,17 +2,23 @@ package com.dhammaaudiopro.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,8 +68,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -116,10 +124,13 @@ fun formatNumber(value: Int): String = NumberFormat.getNumberInstance(Locale.US)
 fun coverDrawableForCategory(categoryIdOrSlug: String): Int {
     val key = categoryIdOrSlug.lowercase()
     return when {
-        key.contains("abhidhamma") || key.contains("paritta") -> R.drawable.cover_abhidhamma_palm
-        key.contains("vipassana") || key.contains("meditation") || key.contains("satipatthana") ->
-            R.drawable.cover_vipassana_hall
-        else -> R.drawable.dhamma_lotus_emblem
+        key.contains("paritta") || key.contains("mangala") || key.contains("ratana") ||
+            key.contains("metta") || key.contains("dhammacakka") || key.contains("daily") ->
+            R.drawable.bg_shwedagon_pagoda
+        key.contains("vipassana") || key.contains("meditation") || key.contains("satipatthana") ||
+            key.contains("retreat") ->
+            R.drawable.bg_bagan_pagodas
+        else -> R.drawable.bg_mahamuni_pagoda
     }
 }
 
@@ -143,6 +154,170 @@ fun getInitials(name: String): String {
     if (clean.isEmpty()) return "ဓ"
     val it = clean.codePoints().limit(2).toArray()
     return String(it, 0, it.size)
+}
+
+/**
+ * Dimensional, warm monastic icon badge featuring gradient fill, subtle stroke highlight,
+ * soft depth shadow, and consistent optical icon alignment.
+ */
+@Composable
+fun SacredIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    highlighted: Boolean = false,
+    contentDescription: String? = null
+) {
+    val startColor = if (highlighted) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val endColor = if (highlighted) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val borderColor = if (highlighted) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    }
+    val iconTint = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    val shape = RoundedCornerShape((size.value * 0.28f).dp)
+    Box(
+        modifier = modifier
+            .size(size)
+            .shadow(elevation = if (highlighted) 4.dp else 2.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(startColor, endColor)))
+            .border(1.dp, borderColor, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Spring-animated interactive icon surface enforcing a 48dp minimum touch target.
+ */
+@Composable
+fun AnimatedActionIconTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    highlighted: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "iconTileScale"
+    )
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            1.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outline
+        ),
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+/**
+ * Atmospheric real Myanmar Pagoda banner with protective gradient scrim for effortless text legibility.
+ */
+@Composable
+fun PagodaAtmosphereBanner(
+    @DrawableRes photoRes: Int,
+    photoDescription: String,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 128.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .border(1.dp, Color(0x45ECC278), RoundedCornerShape(22.dp))
+    ) {
+        Image(
+            painter = painterResource(photoRes),
+            contentDescription = photoDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0x5A1C130C),
+                            Color(0xAD1A120B),
+                            Color(0xE818100A)
+                        )
+                    )
+                )
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color(0xFFFCF9F3)
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFEAD3A3),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(10.dp))
+                trailing()
+            }
+        }
+    }
 }
 
 @Composable
@@ -391,7 +566,7 @@ fun AudioTrackRow(
             IconButton(
                 onClick = onAddToPlaylist,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("add_playlist_${audio.id}")
             ) {
                 Icon(
@@ -414,15 +589,16 @@ fun AudioTrackRow(
                     }
                 },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("download_${audio.id}")
             ) {
                 when (status) {
                     "completed" -> Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
-                            .background(EmeraldDoneBg),
+                            .background(EmeraldDoneBg)
+                            .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -441,7 +617,7 @@ fun AudioTrackRow(
                         imageVector = Icons.Filled.Download,
                         contentDescription = "Offline Download",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -450,14 +626,14 @@ fun AudioTrackRow(
         IconButton(
             onClick = onToggleFavorite,
             modifier = Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .testTag("fav_${audio.id}")
         ) {
             Icon(
                 imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = "အကြိုက်ဆုံး",
                 tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }

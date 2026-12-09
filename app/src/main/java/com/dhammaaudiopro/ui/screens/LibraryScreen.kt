@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
@@ -61,9 +63,11 @@ import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
+import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
 import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.LibraryUiState
 
@@ -91,7 +95,8 @@ fun LibraryScreen(
     onDownload: (DhammaAudio) -> Unit,
     onCancelDownload: (String) -> Unit,
     onAddToPlaylist: (playlistId: String, audioId: String) -> Unit,
-    onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit
+    onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit,
+    onBackToHome: (() -> Unit)? = null
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -115,73 +120,79 @@ fun LibraryScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header + Sort + List/Grid toggle
+        // Header with authentic Bagan Pagodas Banner + Sort + List/Grid toggle
         item(key = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("တရားတော်များ", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        text = when {
-                            state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ်"
-                            state.sortBy == AudioSortOption.OFFLINE ->
-                                "Offline သိမ်းဆည်းထားသော တရားတော် ${formatNumber(state.total)} ပုဒ်"
-                            else -> "စုစုပေါင်း တရားတော် ${formatNumber(state.total)} ပုဒ်"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.categoryId != "all" && onBackToHome != null) {
+                    TextButton(
+                        onClick = onBackToHome,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag("library_back_to_home")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "ပင်မသို့ ပြန်သွားရန်",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("ပင်မသို့ ပြန်သွားရန်", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
-                if (state.categoryId != "cat-paritta") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            GlassCard(
-                                shape = RoundedCornerShape(12.dp),
-                                onClick = { sortMenuExpanded = true },
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .testTag("library_sort_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val subtitleText = when {
+                    state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ် · ပါဠိနှင့် မြန်မာပြန်"
+                    state.sortBy == AudioSortOption.OFFLINE ->
+                        "Offline သိမ်းဆည်းထားသော တရားတော် ${formatNumber(state.total)} ပုဒ်"
+                    else -> "တရားတော်ပေါင်း ${formatNumber(state.total)} ပုဒ်"
+                }
+                PagodaAtmosphereBanner(
+                    photoRes = R.drawable.bg_bagan_pagodas,
+                    photoDescription = "Bagan pagodas in Myanmar",
+                    title = "တရားတော်များ",
+                    subtitle = subtitleText
+                ) {
+                    if (state.categoryId != "cat-paritta") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                GlassCard(
+                                    shape = RoundedCornerShape(14.dp),
+                                    onClick = { sortMenuExpanded = true },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("library_sort_button")
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(17.dp))
-                                    Text(state.sortBy.label.take(10), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
+                                        Text(state.sortBy.label.take(8), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = sortMenuExpanded,
+                                    onDismissRequest = { sortMenuExpanded = false }
+                                ) {
+                                    AudioSortOption.entries.forEach { opt ->
+                                        DropdownMenuItem(
+                                            text = { Text(opt.label) },
+                                            onClick = {
+                                                sortMenuExpanded = false
+                                                onSortChange(opt)
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                            DropdownMenu(
-                                expanded = sortMenuExpanded,
-                                onDismissRequest = { sortMenuExpanded = false }
-                            ) {
-                                AudioSortOption.entries.forEach { opt ->
-                                    DropdownMenuItem(
-                                        text = { Text(opt.label) },
-                                        onClick = {
-                                            sortMenuExpanded = false
-                                            onSortChange(opt)
-                                        }
-                                    )
-                                }
-                            }
-                        }
 
-                        GlassCard(
-                            shape = RoundedCornerShape(12.dp),
-                            onClick = onToggleViewMode,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("library_view_toggle")
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            AnimatedActionIconTile(
+                                onClick = onToggleViewMode,
+                                modifier = Modifier.testTag("library_view_toggle")
+                            ) {
                                 Icon(
                                     imageVector = if (state.isGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
                                     contentDescription = "မြင်ကွင်းပြောင်းရန်",
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -343,9 +354,9 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (state.sortBy != AudioSortOption.OFFLINE) {
+                        if (state.sortBy != AudioSortOption.OFFLINE && state.query.isBlank()) {
                             OutlinedButton(onClick = onIndexMore) {
-                                Text("နောက်ထပ် ဆရာတော်များ ထပ်မံစာရင်းသွင်းရန်")
+                                Text("ပြန်လည်ရယူရန်")
                             }
                         }
                     }
@@ -435,30 +446,23 @@ fun LibraryScreen(
             }
         }
 
-        // Load More / Index More button
-        if (state.categoryId != "cat-paritta" && state.items.isNotEmpty()) {
+        // Load More pagination button
+        if (state.categoryId != "cat-paritta" && state.items.isNotEmpty() && state.items.size < state.total) {
             item(key = "footer") {
-                Column(
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (state.items.size < state.total) {
-                        OutlinedButton(
-                            onClick = onLoadMore,
-                            enabled = !state.isLoading,
-                            modifier = Modifier.testTag("library_load_more_button")
-                        ) {
-                            if (state.isLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text("နောက်ထပ် ဖော်ပြရန် (${state.items.size} / ${formatNumber(state.total)})")
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !state.isLoading,
+                        modifier = Modifier.testTag("library_load_more_button")
+                    ) {
+                        if (state.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
                         }
-                    } else if (state.sortBy != AudioSortOption.OFFLINE) {
-                        TextButton(onClick = onIndexMore) {
-                            Text("နောက်ထပ် ဆရာတော်များ ထပ်မံရယူရန်")
-                        }
+                        Text("နောက်ထပ် ဖော်ပြရန် (${formatNumber(state.items.size)} / ${formatNumber(state.total)})")
                     }
                 }
             }

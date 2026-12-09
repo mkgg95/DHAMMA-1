@@ -236,6 +236,16 @@ interface CatalogDao {
         syncedAt: Long
     )
 
+    @Query("UPDATE sayadaws SET pageUrl = :pageUrl WHERE id = :id AND pageUrl = ''")
+    suspend fun updateSayadawPageUrlIfBlank(id: String, pageUrl: String)
+
+    @Query(
+        "UPDATE sayadaws SET " +
+            "totalAudioCount = MAX(totalAudioCount, (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id)), " +
+            "indexed = CASE WHEN (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id) > 0 THEN 1 ELSE indexed END"
+    )
+    suspend fun refreshSayadawCountsFromAudios()
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAudiosIgnoreDuplicates(audios: List<DhammaAudioEntity>): List<Long>
 
@@ -286,6 +296,12 @@ interface CatalogDao {
     suspend fun countQueryAudios(categoryId: String, q: String): Int
 
     @Query(
+        "SELECT COUNT(*) FROM dhamma_audios " +
+            "WHERE searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%'"
+    )
+    suspend fun countKeywordMatches(keyword: String): Int
+
+    @Query(
         "SELECT * FROM dhamma_audios " +
             "WHERE searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%' " +
             "ORDER BY publishedDate DESC LIMIT :limit"
@@ -324,6 +340,9 @@ interface PlaylistDao {
 interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY downloadedAt DESC")
     fun observeAll(): Flow<List<DownloadEntity>>
+
+    @Query("SELECT * FROM downloads")
+    suspend fun getAllOnce(): List<DownloadEntity>
 
     @Query("SELECT * FROM downloads WHERE audioId = :audioId LIMIT 1")
     suspend fun getById(audioId: String): DownloadEntity?

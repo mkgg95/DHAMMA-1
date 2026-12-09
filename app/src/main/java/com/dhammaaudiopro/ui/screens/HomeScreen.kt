@@ -3,6 +3,7 @@ package com.dhammaaudiopro.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
@@ -64,18 +68,24 @@ import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Teacher
+import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
 import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.components.formatTimeSec
+import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
 import java.util.Calendar
 
 @Composable
 fun HomeScreen(
     stats: LibraryStats,
+    suttaCounts: Map<String, Int>,
+    downloadCount: Int,
     featuredSayadaws: List<Teacher>,
     popularSayadaws: List<Teacher>,
     categories: List<DhammaCategory>,
@@ -118,92 +128,150 @@ fun HomeScreen(
             top = 12.dp,
             bottom = (bottomPaddingDp + 24).dp
         ),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Greeting Header
+        // 1. Greeting Header & Quick Action Icons
         item(key = "greeting") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "တရားတော်များ ငြိမ်းချမ်းစွာ နာယူပါ",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    if (stats.totalSayadaws > 0 || stats.totalAudios > 0) {
-                        Spacer(Modifier.height(4.dp))
-                        val statusText = buildString {
-                            append("ဆရာတော် ${formatNumber(stats.totalSayadaws)} ပါး")
-                            append(" · တရားတော် ${formatNumber(stats.totalAudios)} ပုဒ်")
-                            if (stats.indexedSayadaws < stats.totalSayadaws && stats.totalSayadaws > 0) {
-                                append(" · ${stats.indexedSayadaws}/${stats.totalSayadaws} ပါး စာရင်းသွင်းပြီး")
-                            }
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = greeting,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "တရားတော်များ ငြိမ်းချမ်းစွာ နာယူပါ",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                }
-                Spacer(Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassCard(
-                        shape = RoundedCornerShape(14.dp),
-                        onClick = onOpenSearch,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("home_search_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnimatedActionIconTile(
+                            onClick = onOpenSearch,
+                            modifier = Modifier.testTag("home_search_button")
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = "တရားတော် ရှာဖွေရန်",
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                    }
-                    GlassCard(
-                        shape = RoundedCornerShape(14.dp),
-                        onClick = onToggleNotifications,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("home_notification_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        AnimatedActionIconTile(
+                            onClick = onToggleNotifications,
+                            highlighted = notificationsEnabled,
+                            modifier = Modifier.testTag("home_notification_button")
+                        ) {
                             Icon(
                                 imageVector = if (notificationsEnabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
                                 contentDescription = if (notificationsEnabled) "အသိပေးချက် ပိတ်ရန်" else "အသိပေးချက် ဖွင့်ရန်",
                                 tint = if (notificationsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(21.dp)
                             )
+                        }
+                    }
+                }
+
+                // Prominent, strictly dynamic total Dhamma talk count separated from Offline downloads
+                if (stats.totalAudios > 0 || stats.totalSayadaws > 0) {
+                    GlassCard(
+                        shape = RoundedCornerShape(16.dp),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                SacredIconBadge(
+                                    icon = Icons.Filled.GraphicEq,
+                                    highlighted = true,
+                                    size = 38.dp,
+                                    iconSize = 19.dp
+                                )
+                                Column {
+                                    Text(
+                                        text = "တရားတော်ပေါင်း ${formatNumber(stats.totalAudios)} ပုဒ်",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("home_total_audios_count")
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Groups,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "ဆရာတော် ${formatNumber(stats.totalSayadaws)} ပါး ဟောကြားထားသည်",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (downloadCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = EmeraldDoneBg,
+                                    border = BorderStroke(1.dp, EmeraldDone.copy(alpha = 0.3f)),
+                                    modifier = Modifier.testTag("home_offline_count_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DownloadDone,
+                                            contentDescription = null,
+                                            tint = EmeraldDone,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Offline ${formatNumber(downloadCount)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = EmeraldDone
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Hero Featured Banner
+        // 2. Hero Featured Banner with Authentic Shwedagon Pagoda Photograph
         item(key = "hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(252.dp)
+                    .height(258.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, Color(0x45ECC278), RoundedCornerShape(24.dp))
             ) {
                 Image(
-                    painter = painterResource(R.drawable.featured_dhamma_banner),
-                    contentDescription = "Myanmar monastery meditation hall at dawn",
+                    painter = painterResource(R.drawable.bg_shwedagon_pagoda),
+                    contentDescription = "Shwedagon Pagoda in Yangon, Myanmar at sunset",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -213,9 +281,9 @@ fun HomeScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0x20241A11),
-                                    Color(0x88241A11),
-                                    Color(0xEA241A11)
+                                    Color(0x281B120B),
+                                    Color(0x981B120B),
+                                    Color(0xEC160F09)
                                 )
                             )
                         )
@@ -231,7 +299,7 @@ fun HomeScreen(
                         text = if (heroAudio != null) {
                             "အထူးရွေးချယ်ထားသော တရားတော် · ${heroAudio.categoryName}"
                         } else {
-                            "DHAMMA AUDIO"
+                            "ရွှေတိဂုံစေတီတော်မြတ်ကြီး · DHAMMA AUDIO"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = Color(0xFFECC278),
@@ -330,7 +398,7 @@ fun HomeScreen(
             }
         }
 
-        // Sync status / retry banner if empty or syncing
+        // Sync status / retry banner only if library is completely empty
         if (stats.syncInProgress && stats.totalAudios == 0) {
             item(key = "syncing") {
                 GlassCard {
@@ -445,7 +513,7 @@ fun HomeScreen(
                             Spacer(Modifier.width(10.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary),
                                 contentAlignment = Alignment.Center
@@ -484,7 +552,7 @@ fun HomeScreen(
                             GlassCard(
                                 onClick = { onSelectTeacher(teacher) },
                                 modifier = Modifier
-                                    .width(134.dp)
+                                    .width(136.dp)
                                     .testTag("featured_teacher_${teacher.id}")
                             ) {
                                 Column(
@@ -508,9 +576,9 @@ fun HomeScreen(
                                         modifier = Modifier.height(38.dp)
                                     )
                                     Text(
-                                        text = "${formatNumber(teacher.audioCount)} ပုဒ်",
+                                        text = if (teacher.audioCount > 0) "${formatNumber(teacher.audioCount)} ပုဒ်" else "ဖွင့်ကြည့်ရန်",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -520,14 +588,20 @@ fun HomeScreen(
             }
         }
 
-        // 5. Categories Grid (Sutta quick cards + 8 canonical categories)
+        // 5. Categories Grid (Sutta quick cards + 8 canonical categories with live DB counts)
         item(key = "categories") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("တရားတော်အမျိုးအစားများ", style = MaterialTheme.typography.titleLarge)
 
                 val allCards = buildList {
                     DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
-                        add(Triple(s.id, s.name, s.subtitle))
+                        val matchedCount = suttaCounts[s.id] ?: 0
+                        val sub = when {
+                            s.id == "cat-paritta" && matchedCount > 0 -> "၁၁ သုတ် · ${formatNumber(matchedCount)} ပုဒ်"
+                            s.id == "cat-paritta" -> "၁၁ သုတ်"
+                            else -> "${formatNumber(matchedCount)} ပုဒ်"
+                        }
+                        add(Triple(s.id, s.name, sub))
                     }
                     categories.forEach { c ->
                         add(Triple(c.id, c.name, "${formatNumber(c.audioCount)} ပုဒ်"))
@@ -545,7 +619,7 @@ fun HomeScreen(
                                     onClick = { onSelectCategory(id) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(106.dp)
+                                        .height(108.dp)
                                         .testTag("home_cat_$id")
                                 ) {
                                     Column(
@@ -559,24 +633,15 @@ fun HomeScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = categoryIconForKey("$id $title"),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(19.dp)
-                                                )
-                                            }
+                                            SacredIconBadge(
+                                                icon = categoryIconForKey("$id $title"),
+                                                size = 38.dp,
+                                                iconSize = 19.dp
+                                            )
                                             Icon(
                                                 imageVector = Icons.Filled.ChevronRight,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -590,7 +655,7 @@ fun HomeScreen(
                                             Text(
                                                 text = subtitle,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -700,7 +765,7 @@ fun HomeScreen(
                                         )
                                         Text(
                                             text = if (teacher.audioCount > 0) {
-                                                "${formatNumber(teacher.audioCount)} ပုဒ် · ${teacher.sourceName}"
+                                                "တရားတော် ${formatNumber(teacher.audioCount)} ပုဒ်"
                                             } else {
                                                 "နှိပ်၍ တရားတော်များ ဖွင့်ကြည့်ပါ"
                                             },
@@ -731,13 +796,8 @@ fun HomeScreen(
         if (recentItems.isNotEmpty()) {
             item(key = "recent") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = Icons.Filled.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SacredIconBadge(icon = Icons.Filled.History, size = 28.dp, iconSize = 15.dp)
                         Text("မကြာသေးမီက နားထောင်ထားသော တရားတော်များ", style = MaterialTheme.typography.titleMedium)
                     }
                     GlassCard {

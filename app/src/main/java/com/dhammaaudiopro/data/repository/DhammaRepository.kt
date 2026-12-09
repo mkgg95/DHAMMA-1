@@ -21,6 +21,8 @@ import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
+import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
+import com.dhammaaudiopro.data.remote.WebsiteAudioDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,7 +35,10 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-class DhammaRepository(private val db: DhammaDatabase) {
+class DhammaRepository(
+    private val db: DhammaDatabase,
+    private val enableRemoteQueryHydration: Boolean = true
+) {
     private val catalogDao = db.catalogDao()
     private val favoriteDao = db.favoriteDao()
     private val playlistDao = db.playlistDao()
@@ -71,6 +76,17 @@ class DhammaRepository(private val db: DhammaDatabase) {
     val indexedSayadawCountFlow: Flow<Int> = catalogDao.observeIndexedSayadawCount()
     val sayadawsWithPhotosCountFlow: Flow<Int> = catalogDao.observeSayadawsWithPhotosCount()
     val audioCountFlow: Flow<Int> = catalogDao.observeAudioCount()
+
+    val suttaCountsFlow: Flow<Map<String, Int>> = audioCountFlow.map {
+        withContext(Dispatchers.IO) {
+            val map = linkedMapOf<String, Int>()
+            for (card in DhammaCatalogConstants.HOME_SUTTA_CARDS) {
+                val normKw = BilingualSearchMap.normalizeNfc(card.keyword)
+                map[card.id] = if (normKw.isNotEmpty()) catalogDao.countKeywordMatches(normKw) else 0
+            }
+            map
+        }
+    }
 
     val favoritesFlow: Flow<List<FavoriteItem>> =
         favoriteDao.observeAll().map { list -> list.map { it.toModel() } }
@@ -110,58 +126,148 @@ class DhammaRepository(private val db: DhammaDatabase) {
     }
 
     /**
-     * Fetches the live Myanmar & English directories from dhammadownload.com, stores Sayadaws
-     * in Room, and indexes the top priority Sayadaw pages so Home fills with real MP3 talks
-     * and verified portraits immediately.
+     * Synchronizes Sayadaw & Talk catalog from both the published Website API
+     * (https://dhamma-audio-pro.ai.studio/api/library/...) and dhammadownload.com
+     * Myanmar/English/Abhidhamma directories into Room with zero duplicates.
      */
     suspend fun syncDirectoryAndPrioritySayadaws(priorityBatchSize: Int = 10): Result<Int> =
         withContext(Dispatchers.IO) {
             try {
                 ensureCanonicalCategories()
 
-                val mmEntries = DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.MYANMAR_DIR_URL)
-                    ?.let { (html, finalUrl) ->
-                        DhammaDownloadScraper.parseDirectory(
-                            html = html,
-                            directoryUrl = finalUrl,
-                            sourceId = "dhammadownload-mm",
-                            sourceName = "Dhamma Download (Myanmar)",
-                            language = "my"
-                        )
-                    }.orEmpty()
+                var websiteSyncedCount = 0
+                var apiTotalPages = 1
+                coroutineScope {
+                    val webSayadawsDeferred = async(Dispatchers.IO) { DhammaWebsiteApi.fetchAllSayadaws() }
+                    val webOverviewDeferred = async(Dispatchers.IO) { DhammaWebsiteApi.fetchOverviewAudios() }
+                    val webFirstPagesDeferred = (1..6).map { p ->
+                        async(Dispatchers.IO) { DhammaWebsiteApi.fetchAudiosPage(page = p, pageSize = 100) }
+                    }
+                    val mmDirDeferred = async(Dispatchers.IO) {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.MYANMAR_DIR_URL)
+                            ?.let { (html, finalUrl) ->
+                                DhammaDownloadScraper.parseDirectory(
+                                    html = html,
+                                    directoryUrl = finalUrl,
+                                    sourceId = "dhammadownload-mm",
+                                    sourceName = "Dhamma Download (Myanmar)",
+                                    language = "my"
+                                )
+                            }.orEmpty()
+                    }
+                    val enDirDeferred = async(Dispatchers.IO) {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.ENGLISH_DIR_URL)
+                            ?.let { (html, finalUrl) ->
+                                DhammaDownloadScraper.parseDirectory(
+                                    html = html,
+                                    directoryUrl = finalUrl,
+                                    sourceId = "dhammadownload-en",
+                                    sourceName = "Dhamma Download (English)",
+                                    language = "en"
+                                )
+                            }.orEmpty()
+                    }
+                    val abhidhammaMmDeferred = async(Dispatchers.IO) {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.ABHIDHAMMA_MM_DIR_URL)
+                            ?.let { (html, finalUrl) ->
+                                DhammaDownloadScraper.parseDirectory(
+                                    html = html,
+                                    directoryUrl = finalUrl,
+                                    sourceId = "dhammadownload-abhidhamma-mm",
+                                    sourceName = "Myanmar Abhidhamma Archive",
+                                    language = "my"
+                                )
+                            }.orEmpty()
+                    }
+                    val abhidhammaEnDeferred = async(Dispatchers.IO) {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.ABHIDHAMMA_EN_DIR_URL)
+                            ?.let { (html, finalUrl) ->
+                                DhammaDownloadScraper.parseDirectory(
+                                    html = html,
+                                    directoryUrl = finalUrl,
+                                    sourceId = "dhammadownload-abhidhamma-en",
+                                    sourceName = "English Abhidhamma Archive",
+                                    language = "en"
+                                )
+                            }.orEmpty()
+                    }
 
-                val enEntries = DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.ENGLISH_DIR_URL)
-                    ?.let { (html, finalUrl) ->
-                        DhammaDownloadScraper.parseDirectory(
-                            html = html,
-                            directoryUrl = finalUrl,
-                            sourceId = "dhammadownload-en",
-                            sourceName = "Dhamma Download (English)",
-                            language = "en"
-                        )
-                    }.orEmpty()
+                    // Insert HTML directory entries FIRST so pageUrl is preserved
+                    val allDirEntries = mmDirDeferred.await() +
+                        enDirDeferred.await() +
+                        abhidhammaMmDeferred.await() +
+                        abhidhammaEnDeferred.await()
 
-                val allEntries = mmEntries + enEntries
-                if (allEntries.isNotEmpty()) {
-                    catalogDao.insertSayadawsIgnore(
-                        allEntries.map { e ->
-                            SayadawEntity(
-                                id = e.id,
-                                name = e.name,
-                                englishSlug = e.englishSlug,
-                                pageUrl = e.pageUrl,
-                                featured = e.priorityScore >= 850,
-                                priorityScore = e.priorityScore,
-                                sourceId = e.sourceId,
-                                sourceName = e.sourceName,
-                                language = e.language
-                            )
+                    if (allDirEntries.isNotEmpty()) {
+                        catalogDao.insertSayadawsIgnore(
+                            allDirEntries.map { e ->
+                                SayadawEntity(
+                                    id = e.id,
+                                    name = e.name,
+                                    englishSlug = e.englishSlug,
+                                    pageUrl = e.pageUrl,
+                                    featured = e.priorityScore >= 850,
+                                    priorityScore = e.priorityScore,
+                                    sourceId = e.sourceId,
+                                    sourceName = e.sourceName,
+                                    language = e.language
+                                )
+                            }
+                        )
+                        for (e in allDirEntries) {
+                            if (e.pageUrl.isNotBlank()) {
+                                catalogDao.updateSayadawPageUrlIfBlank(e.id, e.pageUrl)
+                            }
                         }
-                    )
+                    }
+
+                    val webSayadaws = webSayadawsDeferred.await()
+                    if (webSayadaws.isNotEmpty()) {
+                        catalogDao.insertSayadawsIgnore(
+                            webSayadaws.map { s ->
+                                SayadawEntity(
+                                    id = s.id,
+                                    name = s.name,
+                                    englishSlug = s.englishSlug,
+                                    pageUrl = "",
+                                    photoUrl = s.photoUrl,
+                                    featured = s.featured,
+                                    priorityScore = if (s.featured) 900 else minOf(s.totalAudioCount, 400),
+                                    totalAudioCount = s.totalAudioCount,
+                                    sourceId = s.sourceId,
+                                    sourceName = s.sourceName,
+                                    language = s.language,
+                                    lastSyncedAt = s.lastSyncedAt
+                                )
+                            }
+                        )
+                        for (s in webSayadaws) {
+                            if (s.photoUrl.isNotBlank()) {
+                                val current = catalogDao.getSayadawById(s.id)
+                                if (current != null && current.photoUrl.isBlank()) {
+                                    catalogDao.upsertSayadaw(current.copy(photoUrl = s.photoUrl))
+                                }
+                            }
+                        }
+                        websiteSyncedCount += webSayadaws.size
+                    }
+
+                    val webOverviewAudios = webOverviewDeferred.await()
+                    if (webOverviewAudios.isNotEmpty()) {
+                        websiteSyncedCount += persistWebsiteAudios(webOverviewAudios)
+                    }
+
+                    val fetchedPages = webFirstPagesDeferred.awaitAll().filterNotNull()
+                    fetchedPages.forEach { pg ->
+                        apiTotalPages = maxOf(apiTotalPages, pg.totalPages)
+                        if (pg.items.isNotEmpty()) {
+                            websiteSyncedCount += persistWebsiteAudios(pg.items)
+                        }
+                    }
                 }
 
                 val unindexed = catalogDao.getTopUnindexedSayadaws(priorityBatchSize)
-                var totalInserted = 0
+                var totalInserted = websiteSyncedCount
                 if (unindexed.isNotEmpty()) {
                     coroutineScope {
                         val counts = unindexed.map { s ->
@@ -171,18 +277,84 @@ class DhammaRepository(private val db: DhammaDatabase) {
                                 }
                             }
                         }.awaitAll()
-                        totalInserted = counts.sum()
+                        totalInserted += counts.sum()
                     }
                 }
 
-                if (allEntries.isEmpty() && unindexed.isEmpty()) {
+                catalogDao.refreshSayadawCountsFromAudios()
+
+                val existingAudios = catalogDao.countQueryAudios("all", "")
+                val pendingUnindexed = catalogDao.getTopUnindexedSayadaws(1).size
+                if (totalInserted == 0 && pendingUnindexed == 0 && existingAudios == 0) {
                     Result.failure(IllegalStateException("Directory ချိတ်ဆက်၍ မရပါ"))
                 } else {
-                    Result.success(totalInserted)
+                    Result.success(maxOf(totalInserted, apiTotalPages))
                 }
             } catch (e: Exception) {
                 Result.failure(e)
             }
+        }
+
+    /**
+     * Quietly pulls all remaining real audio pages from the live catalog API and
+     * remaining unindexed Sayadaw pages from dhammadownload.com so the user's
+     * Room catalog grows automatically to full archive capacity without any admin button.
+     */
+    suspend fun syncRemainingCatalogBatches(startPage: Int = 7, maxBatchGroups: Int = 65): Int =
+        withContext(Dispatchers.IO) {
+            var newlyInserted = 0
+            try {
+                var page = startPage.coerceAtLeast(1)
+                var totalPages = startPage + 1
+                var groups = 0
+                while (page <= totalPages && groups < maxBatchGroups) {
+                    val endPage = minOf(page + 3, maxOf(totalPages, page + 3))
+                    val batchResults = coroutineScope {
+                        (page..endPage).map { p ->
+                            async(Dispatchers.IO) {
+                                DhammaWebsiteApi.fetchAudiosPage(page = p, pageSize = 100)
+                            }
+                        }.awaitAll()
+                    }
+                    var anyData = false
+                    for (res in batchResults) {
+                        if (res != null) {
+                            totalPages = maxOf(totalPages, res.totalPages)
+                            if (res.items.isNotEmpty()) {
+                                anyData = true
+                                newlyInserted += persistWebsiteAudios(res.items)
+                            }
+                        }
+                    }
+                    page = endPage + 1
+                    groups += 1
+                    if (!anyData) break
+                    kotlinx.coroutines.delay(80L)
+                }
+
+                // Index any remaining directory Sayadaws not covered by Website API
+                var safetyRounds = 0
+                while (safetyRounds < 25) {
+                    val remaining = catalogDao.getTopUnindexedSayadaws(6)
+                    if (remaining.isEmpty()) break
+                    coroutineScope {
+                        val counts = remaining.map { s ->
+                            async(Dispatchers.IO) {
+                                networkSemaphore.withPermit {
+                                    indexSayadawPageInternal(s)
+                                }
+                            }
+                        }.awaitAll()
+                        newlyInserted += counts.sum()
+                    }
+                    safetyRounds += 1
+                    kotlinx.coroutines.delay(100L)
+                }
+
+                catalogDao.refreshSayadawCountsFromAudios()
+            } catch (_: Exception) {
+            }
+            newlyInserted
         }
 
     suspend fun indexSayadawIfNeeded(teacherId: String, forceRefresh: Boolean = false): Teacher? =
@@ -197,6 +369,23 @@ class DhammaRepository(private val db: DhammaDatabase) {
         }
 
     private suspend fun indexSayadawPageInternal(entity: SayadawEntity): Int {
+        // 1. Try fast Website JSON API cache first so synced talks & newly added Sayadaws match Website
+        val (webSayadaw, webAudios) = DhammaWebsiteApi.fetchSayadawAudios(entity.id)
+        if (webAudios.isNotEmpty()) {
+            val inserted = persistWebsiteAudios(webAudios)
+            val count = catalogDao.countAudiosForSayadaw(entity.id)
+            val photo = webSayadaw?.photoUrl?.takeIf { it.isNotBlank() } ?: entity.photoUrl
+            catalogDao.markSayadawIndexed(
+                id = entity.id,
+                photoUrl = photo,
+                audioCount = count,
+                featured = entity.featured || (webSayadaw?.featured == true) || (photo.isNotBlank() && count >= 15),
+                syncedAt = System.currentTimeMillis()
+            )
+            return inserted
+        }
+
+        // 2. Direct dhammadownload.com HTML crawl fallback (works even if Website API has not warmed this Sayadaw)
         if (entity.pageUrl.isBlank()) return 0
         val fetched = DhammaDownloadScraper.fetchHtml(entity.pageUrl) ?: return 0
         val (html, finalUrl) = fetched
@@ -204,7 +393,8 @@ class DhammaRepository(private val db: DhammaDatabase) {
             html = html,
             pageUrl = finalUrl,
             fallbackSayadaw = entity.name,
-            englishSlug = entity.englishSlug
+            englishSlug = entity.englishSlug,
+            sourceIdHint = entity.sourceId
         )
         val now = System.currentTimeMillis()
         val audioEntities = parsed.links.mapIndexed { idx, link ->
@@ -245,6 +435,50 @@ class DhammaRepository(private val db: DhammaDatabase) {
         return audioEntities.size
     }
 
+    private suspend fun persistWebsiteAudios(dtos: List<WebsiteAudioDto>): Int {
+        val playableDtos = dtos.filter { DhammaWebsiteApi.isPlayableAudioUrl(it.audioUrl) }
+        if (playableDtos.isEmpty()) return 0
+        // Guarantee foreign key parent SayadawEntity exists for every DTO
+        val missingParents = playableDtos.distinctBy { it.teacherId }.map { dto ->
+            SayadawEntity(
+                id = dto.teacherId,
+                name = dto.teacherName,
+                photoUrl = dto.coverUrl,
+                sourceId = dto.sourceId,
+                sourceName = dto.sourceName
+            )
+        }
+        catalogDao.insertSayadawsIgnore(missingParents)
+
+        val entities = playableDtos.mapIndexed { idx, dto ->
+            val canonical = DhammaDownloadScraper.canonicalizeUrl(dto.audioUrl)
+            val blob = BilingualSearchMap.normalizeNfc(
+                "${dto.title} ${dto.teacherName} ${dto.section.orEmpty()} ${dto.categoryName}"
+            )
+            DhammaAudioEntity(
+                id = dto.id,
+                canonicalUrl = canonical,
+                title = dto.title,
+                sayadawId = dto.teacherId,
+                sayadawName = dto.teacherName,
+                section = dto.section,
+                audioUrl = dto.audioUrl,
+                durationSec = dto.durationSec,
+                categoryId = dto.categoryId,
+                categoryName = dto.categoryName,
+                thumbnailUrl = dto.coverUrl,
+                sourceId = dto.sourceId,
+                sourceName = dto.sourceName,
+                format = dto.format,
+                publishedDate = if (dto.createdAt > 0L) dto.createdAt else System.currentTimeMillis() - idx * 1000L,
+                downloadable = true,
+                searchBlob = blob
+            )
+        }
+        val inserted = catalogDao.insertAudiosIgnoreDuplicates(entities)
+        return inserted.count { it != -1L }
+    }
+
     // ----- Queries -----
 
     suspend fun getAudiosForSayadaw(sayadawId: String): List<DhammaAudio> =
@@ -270,8 +504,23 @@ class DhammaRepository(private val db: DhammaDatabase) {
         val expanded = BilingualSearchMap.expandSearchQuery(rawQ)
         val normQ = expanded.normalized
 
-        val primaryList = catalogDao.queryAudios(effectiveCat, normQ, sort, limit, offset)
-        val primaryTotal = catalogDao.countQueryAudios(effectiveCat, normQ)
+        var primaryList = catalogDao.queryAudios(effectiveCat, normQ, sort, limit, offset)
+        var primaryTotal = catalogDao.countQueryAudios(effectiveCat, normQ)
+
+        // Hydrate from Website API when local Room has sparse results for first page of a category/query
+        if (enableRemoteQueryHydration && offset == 0 && primaryList.size < 10) {
+            val (remoteDtos, _) = DhammaWebsiteApi.queryAudios(
+                categoryId = effectiveCat,
+                query = rawQ,
+                page = 1,
+                pageSize = limit
+            )
+            if (remoteDtos.isNotEmpty()) {
+                persistWebsiteAudios(remoteDtos)
+                primaryList = catalogDao.queryAudios(effectiveCat, normQ, sort, limit, offset)
+                primaryTotal = catalogDao.countQueryAudios(effectiveCat, normQ)
+            }
+        }
 
         if (primaryList.isNotEmpty() || expanded.expandedTokens.size <= 1 || normQ.isEmpty()) {
             return@withContext primaryList.map { it.toModel() } to primaryTotal
@@ -292,7 +541,14 @@ class DhammaRepository(private val db: DhammaDatabase) {
 
     suspend fun loadParittaMatches(): Pair<List<DhammaAudio>, Map<String, List<DhammaAudio>>> =
         withContext(Dispatchers.IO) {
-            val fullSet = catalogDao.searchByKeyword("ပရိတ်", 24).map { it.toModel() }
+            var fullSet = catalogDao.searchByKeyword("ပရိတ်", 24).map { it.toModel() }
+            if (enableRemoteQueryHydration && fullSet.isEmpty()) {
+                val (remoteParitta, _) = DhammaWebsiteApi.queryAudios("all", "ပရိတ်", 1, 30)
+                if (remoteParitta.isNotEmpty()) {
+                    persistWebsiteAudios(remoteParitta)
+                    fullSet = catalogDao.searchByKeyword("ပရိတ်", 24).map { it.toModel() }
+                }
+            }
             val bySutta = linkedMapOf<String, List<DhammaAudio>>()
             for (sutta in DhammaCatalogConstants.PARITTA_11_SUTTAS) {
                 val collected = linkedMapOf<String, DhammaAudio>()
@@ -305,6 +561,42 @@ class DhammaRepository(private val db: DhammaDatabase) {
                 bySutta[sutta.id] = collected.values.toList()
             }
             fullSet to bySutta
+        }
+
+    suspend fun reconcileDownloadsWithDisk(hasVerifiedFile: (String) -> Boolean): Int =
+        withContext(Dispatchers.IO) {
+            var updatedCount = 0
+            for (rec in downloadDao.getAllOnce()) {
+                when (rec.status) {
+                    "downloading" -> {
+                        downloadDao.updateState(
+                            audioId = rec.audioId,
+                            status = "paused",
+                            progress = rec.progress,
+                            bytes = rec.bytesDownloaded,
+                            total = rec.totalBytes,
+                            localPath = rec.localFilePath,
+                            error = "Download ခေတ္တရပ်နေပါသည် — Resume နှိပ်၍ ဆက်လုပ်ပါ"
+                        )
+                        updatedCount += 1
+                    }
+                    "completed" -> {
+                        if (!hasVerifiedFile(rec.audioId)) {
+                            downloadDao.updateState(
+                                audioId = rec.audioId,
+                                status = "failed",
+                                progress = 0,
+                                bytes = 0L,
+                                total = rec.totalBytes,
+                                localPath = "",
+                                error = "Offline ဖိုင် မတွေ့ရှိပါ — ထပ်မံ Download လုပ်ပါ"
+                            )
+                            updatedCount += 1
+                        }
+                    }
+                }
+            }
+            updatedCount
         }
 
     suspend fun getAudiosByIds(ids: List<String>): List<DhammaAudio> =

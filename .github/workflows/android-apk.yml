@@ -34,11 +34,8 @@ jobs:
         run: npm run build
 
   android-apk:
-    name: Build installable Android APK
+    name: Build Native Android APK
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
 
     steps:
       - name: Checkout repository
@@ -47,17 +44,17 @@ jobs:
       - name: Verify Myanmar font asset
         run: |
           test -s app/src/main/assets/fonts/PaOhMyanmarPyum.ttf || {
-            echo "::error::Missing PaOhMyanmarPyum.ttf in Android assets."
+            echo "::error::Missing PaOhMyanmarPyum.ttf in app/src/main/assets/fonts/."
             exit 1
           }
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Install Android SDK components
+      - name: Install Android SDK 36 components
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -67,12 +64,12 @@ jobs:
             exit 1
           }
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '9.3.1'
 
       - name: Compile Kotlin and run unit tests
         run: |
@@ -88,11 +85,11 @@ jobs:
             exit 1
           }
 
-      - name: Verify APK exists
+      - name: Verify Debug APK exists
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK" || {
-            echo "::error::APK was not generated."
+            echo "::error::APK was not generated at $APK."
             exit 1
           }
           ls -lh "$APK"
@@ -101,7 +98,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DHAMMA-AUDIO-PRO-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -136,7 +133,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DHAMMA-AUDIO-PRO-RELEASE-APK
-          path: android/app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -144,7 +141,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/release/*.apk
           generate_release_notes: true
 
       - name: Cleanup release keystore
@@ -156,6 +153,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DHAMMA-AUDIO-PRO-BUILD-LOGS
-          path: android/*.log
+          path: '*.log'
           if-no-files-found: ignore
           retention-days: 14

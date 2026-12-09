@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
@@ -66,6 +67,7 @@ import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.TeacherDetailUiState
@@ -173,33 +175,26 @@ fun TeachersScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+            PagodaAtmosphereBanner(
+                photoRes = R.drawable.bg_mahamuni_pagoda,
+                photoDescription = "Mandalay Mahamuni Buddha Temple, Myanmar",
+                title = "ဆရာတော်ကြီးများ",
+                subtitle = "စုစုပေါင်း ဆရာတော် ${formatNumber(filtered.size)} ပါး"
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("ဆရာတော်ကြီးများ", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        text = "စုစုပေါင်း ဆရာတော် ${formatNumber(filtered.size)} ပါး",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Box {
                     GlassCard(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         onClick = { sortMenuExpanded = true },
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("teachers_sort_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(17.dp))
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "စီစဉ်ပုံ", modifier = Modifier.size(18.dp))
                             Text(dirSort.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
@@ -305,26 +300,26 @@ fun TeachersScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (teacher.indexed) {
-                                    "တရားတော် ${formatNumber(teacher.audioCount)} ပုဒ် · ${teacher.sourceName}"
+                                text = if (teacher.audioCount > 0) {
+                                    "တရားတော် ${formatNumber(teacher.audioCount)} ပုဒ်"
                                 } else {
-                                    "နှိပ်၍ တရားတော်များ တိုက်ရိုက်ရယူပါ"
+                                    "နှိပ်၍ တရားတော်များ ဖွင့်ကြည့်ပါ"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (teacher.audioCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(
                             onClick = { onToggleFavoriteTeacher(teacher) },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 contentDescription = "အကြိုက်ဆုံး ဆရာတော်",
                                 tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Icon(

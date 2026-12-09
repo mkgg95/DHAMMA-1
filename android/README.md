@@ -1,5 +1,7 @@
 # DHAMMA AUDIO — Standalone Build & Ownership Guide (GitHub မလိုအပ်ပါ)
 
+> **အရေးကြီးသော မှတ်ချက်:** Primary Native Kotlin/Jetpack Compose Android Project သည် **Root Directory (`app/`)** တွင် ရှိပြီး GitHub Actions APK Build သည်လည်း Root (`app/`) ကို Build ထုတ်ပေးပါသည်။ ဤ `android/` ဖိုဒါသည် Optional WebView Wrapper module ဖြစ်ပါသည်။
+
 ဤ Project ကို GitHub Actions သို့မဟုတ် Google AI Studio အပေါ် မှီခိုရန် မလိုအပ်ဘဲ သင့်ကိုယ်ပိုင်ကွန်ပျူတာနှင့် ကိုယ်ပိုင် Hosting တွင် အပြည့်အဝ Build နှင့် Deploy ပြုလုပ်နိုင်ပါသည်။
 
 ---
