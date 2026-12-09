@@ -25,11 +25,22 @@ import kotlinx.coroutines.withContext
  */
 object GoogleAuthManager {
 
+    private fun webClientIdOrNull(context: Context): String? {
+        // google-services.json is optional for local/offline app builds.
+        // The Google Services Gradle plugin normally generates this resource.
+        val resourceId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        if (resourceId == 0) return null
+        return context.getString(resourceId).takeIf { it.isNotBlank() }
+    }
+
     suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-        if (Firebase.auth.currentUser != null) return Firebase.auth.currentUser
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
-            if (webClientId.isBlank()) return null
+            Firebase.auth.currentUser?.let { return it }
+            val webClientId = webClientIdOrNull(context) ?: return null
 
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setServerClientId(webClientId)
@@ -50,7 +61,10 @@ object GoogleAuthManager {
 
     suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
         return try {
-            val webClientId = context.getString(R.string.default_web_client_id)
+            val webClientId = webClientIdOrNull(context)
+                ?: return Result.failure(
+                    IllegalStateException("Google အကောင့်ချိတ်ဆက်မှု မပြင်ဆင်ရသေးပါ။ Offline အသုံးပြုမှုကို ဆက်လက်အသုံးပြုနိုင်ပါသည်။")
+                )
             val googleOption = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
 
@@ -99,7 +113,7 @@ object GoogleAuthManager {
                 CredentialManager.create(context)
                     .clearCredentialState(ClearCredentialStateRequest())
             }
-            Firebase.auth.signOut()
+            runCatching { Firebase.auth.signOut() }
         }
     }
 }
