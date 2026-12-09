@@ -27,16 +27,6 @@ jobs:
             exit 1
           }
 
-      - name: Ensure consistent debug signing keystore
-        run: |
-          if [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          fi
-          test -s debug.keystore || {
-            echo "::error::Missing debug.keystore and debug.keystore.base64 for consistent APK signing."
-            exit 1
-          }
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
