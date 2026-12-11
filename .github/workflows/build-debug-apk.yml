@@ -1,0 +1,58 @@
+name: Build DHAMMA-1 Debug APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-debug-apk.yml'
+      - 'app/**'
+      - 'android/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradle.properties'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Verify APK
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep "name='com.aistudio.dhammaaudio.kmpzqx'"
+          mkdir -p dist
+          cp "$APK" dist/DHAMMA-AUDIO-debug.apk
+
+      - name: Upload only one APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DHAMMA-AUDIO-debug-APK
+          path: dist/DHAMMA-AUDIO-debug.apk
+          if-no-files-found: error
+          retention-days: 30
