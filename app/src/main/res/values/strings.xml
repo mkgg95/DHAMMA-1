@@ -27,4 +27,11 @@
     <string name="share_app_chooser">DHAMMA AUDIO ကို မျှဝေရန်</string>
     <string name="share_app_text">DHAMMA AUDIO — မြန်မာဗုဒ္ဓဘာသာ ဆရာတော်ကြီးများ၏ တရားတော်အသံဖိုင်များကို အေးချမ်းတည်ငြိမ်စွာ နာယူနိုင်သော Application။</string>
     <string name="share_audio_chooser">တရားတော် မျှဝေရန်</string>
+    <string name="share_event_chooser">တရားပွဲ အစီအစဉ် မျှဝေရန်</string>
+
+    <!-- Dhamma Live & Events -->
+    <string name="events_reminder_channel_name">တရားပွဲ အသိပေးချက်</string>
+    <string name="events_reminder_channel_description">အတည်ပြုပြီးသား တရားပွဲနှင့် တိုက်ရိုက်Live အစီအစဉ် ကြိုတင်အသိပေးချက်များ</string>
+    <string name="events_screen_title">တရားပွဲနှင့် တရားတော်အစီအစဉ်</string>
+    <string name="events_screen_subtitle">အတည်ပြုပြီးသော တိုက်ရိုက် Live နှင့် ဓမ္မသဘင် အစီအစဉ်များ</string>
 </resources>

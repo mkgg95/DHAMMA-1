@@ -93,30 +93,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
+import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.EventLifecycleStatus
 import com.dhammaaudiopro.data.model.Teacher
+import androidx.compose.foundation.layout.PaddingValues
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
+import com.dhammaaudiopro.ui.screens.AdminDashboardScreen
+import com.dhammaaudiopro.ui.screens.EventsScreen
 import com.dhammaaudiopro.ui.screens.HomeScreen
 import com.dhammaaudiopro.ui.screens.LibraryScreen
 import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
+import com.dhammaaudiopro.worker.DhammaEventReminderWorker
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
+import com.dhammaaudiopro.ui.theme.ClayMidnightLip
+import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
+import com.dhammaaudiopro.ui.theme.ClayMidnightTop
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.DhammaAudioTheme
-import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.OfflineBannerTeal
+import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
+import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
-import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
-import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 
 class MainActivity : ComponentActivity() {
@@ -143,6 +155,8 @@ class MainActivity : ComponentActivity() {
                     onShareApp = { shareText(getString(R.string.share_app_text), getString(R.string.share_app_chooser)) },
                     onShareAudio = { audio -> shareAudio(audio) },
                     onShareTeacher = { teacher -> shareTeacher(teacher) },
+                    onShareEvent = { event -> shareEvent(event) },
+                    onOpenExternalUrl = { url -> openExternalUrl(url) },
                     onContactDeveloper = { openExternalUrl(DhammaCatalogConstants.DEVELOPER_FACEBOOK_URL) },
                     onCopySupportEmail = { email -> copySupportEmail(email) },
                     onOpenSupportEmail = { subject, body -> openSupportEmail(subject, body) }
@@ -161,6 +175,9 @@ class MainActivity : ComponentActivity() {
             if (viewModel.playerState.value.currentTrack != null) {
                 viewModel.setPlayerExpanded(true)
             }
+        }
+        if (intent?.getBooleanExtra(DhammaEventReminderWorker.EXTRA_OPEN_EVENTS, false) == true) {
+            viewModel.openEventsOverlay()
         }
     }
 
@@ -183,6 +200,18 @@ class MainActivity : ComponentActivity() {
     private fun shareTeacher(teacher: Teacher) {
         val body = "${teacher.name} — တရားတော် ${teacher.audioCount} ပုဒ်\nDHAMMA AUDIO တွင် နာယူနိုင်ပါသည်။"
         shareText(body, getString(R.string.share_audio_chooser))
+    }
+
+    private fun shareEvent(event: DhammaEvent) {
+        val link = event.liveUrl.ifBlank { event.sourceUrl }
+        val body = buildString {
+            append(event.title).append('\n')
+            append("ဟောကြားမည့်ဆရာတော်: ").append(event.sayadawName).append('\n')
+            if (event.eventDateText.isNotBlank()) append("အချိန်: ").append(event.eventDateText).append('\n')
+            if (event.location.isNotBlank()) append("နေရာ: ").append(event.location).append('\n')
+            if (link.isNotBlank()) append('\n').append(link)
+        }
+        shareText(body, getString(R.string.share_event_chooser))
     }
 
     private fun openExternalUrl(url: String) {
@@ -238,6 +267,8 @@ private fun DhammaAppShell(
     onShareApp: () -> Unit,
     onShareAudio: (DhammaAudio) -> Unit,
     onShareTeacher: (Teacher) -> Unit,
+    onShareEvent: (DhammaEvent) -> Unit,
+    onOpenExternalUrl: (String) -> Unit,
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
     onOpenSupportEmail: (subject: String, body: String) -> Unit
@@ -247,7 +278,6 @@ private fun DhammaAppShell(
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
-    val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
     val featuredSayadaws by viewModel.featuredSayadaws.collectAsStateWithLifecycle()
     val popularSayadaws by viewModel.popularSayadaws.collectAsStateWithLifecycle()
     val latestAudios by viewModel.latestAudios.collectAsStateWithLifecycle()
@@ -265,7 +295,17 @@ private fun DhammaAppShell(
     val teacherDirQuery by viewModel.teacherDirQuery.collectAsStateWithLifecycle()
     val teacherDirSort by viewModel.teacherDirSort.collectAsStateWithLifecycle()
     val teacherDetail by viewModel.teacherDetail.collectAsStateWithLifecycle()
-    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val currentAudioId by viewModel.currentAudioId.collectAsStateWithLifecycle()
+    val isAudioPlaying by viewModel.isAudioPlaying.collectAsStateWithLifecycle()
+    val hasMiniPlayer by viewModel.hasMiniPlayer.collectAsStateWithLifecycle()
+    val isPlayerExpanded by viewModel.isPlayerExpanded.collectAsStateWithLifecycle()
+    val verifiedEvents by viewModel.verifiedEvents.collectAsStateWithLifecycle()
+    val filteredEvents by viewModel.filteredEvents.collectAsStateWithLifecycle()
+    val eventsQuery by viewModel.eventsQuery.collectAsStateWithLifecycle()
+    val eventsFilterTab by viewModel.eventsFilterTab.collectAsStateWithLifecycle()
+    val eventsSyncInProgress by viewModel.eventsSyncInProgress.collectAsStateWithLifecycle()
+    val isEventsOverlayOpen by viewModel.isEventsOverlayOpen.collectAsStateWithLifecycle()
+    val adminState by viewModel.adminState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
 
@@ -316,21 +356,30 @@ private fun DhammaAppShell(
         completedDownloads.sumOf { if (it.bytesDownloaded > 0) it.bytesDownloaded else it.totalBytes }
     }
 
-    // Back returns to Home tab from secondary tabs; on Home tab, confirms before exiting
-    BackHandler(enabled = activeTab != AppTab.HOME && !playerState.expanded && teacherDetail.teacher == null && !showExitDialog) {
-        viewModel.selectTab(AppTab.HOME)
-    }
-    BackHandler(enabled = activeTab == AppTab.HOME && !playerState.expanded && teacherDetail.teacher == null && !showExitDialog) {
-        viewModel.requestExitDialog()
+    val liveEventsCount = remember(verifiedEvents) {
+        verifiedEvents.count { it.lifecycleStatus == EventLifecycleStatus.LIVE_NOW }
     }
 
-    val hasMiniPlayer = playerState.currentTrack != null && !playerState.expanded
-    val activeTeacherPhotoUrl = remember(playerState.currentTrack, allSayadaws) {
-        val current = playerState.currentTrack ?: return@remember ""
-        allSayadaws.firstOrNull {
-            (current.teacherId.isNotBlank() && it.id == current.teacherId) ||
-                it.name.equals(current.teacherName, ignoreCase = true)
-        }?.photoUrl.orEmpty()
+    // Back returns to Home tab from secondary tabs; on Home tab, confirms before exiting
+    BackHandler(
+        enabled = activeTab != AppTab.HOME &&
+            !isPlayerExpanded &&
+            !isEventsOverlayOpen &&
+            !adminState.isOpen &&
+            teacherDetail.teacher == null &&
+            !showExitDialog
+    ) {
+        viewModel.selectTab(AppTab.HOME)
+    }
+    BackHandler(
+        enabled = activeTab == AppTab.HOME &&
+            !isPlayerExpanded &&
+            !isEventsOverlayOpen &&
+            !adminState.isOpen &&
+            teacherDetail.teacher == null &&
+            !showExitDialog
+    ) {
+        viewModel.requestExitDialog()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -377,11 +426,11 @@ private fun DhammaAppShell(
                             },
                             label = { Text(stringResource(item.labelRes), maxLines = 1) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.tertiary,
+                                selectedIconColor = Color.White,
                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                indicatorColor = DeepTealPrimary
                             ),
                             modifier = Modifier.testTag("nav_rail_${item.tab.name.lowercase()}")
                         )
@@ -479,12 +528,8 @@ private fun DhammaAppShell(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (hasMiniPlayer) {
-                                MiniAudioPlayerDock(
-                                    state = playerState,
-                                    teacherPhotoUrl = activeTeacherPhotoUrl,
-                                    onExpand = { viewModel.setPlayerExpanded(true) },
-                                    onTogglePlayPause = { viewModel.togglePlayPause() },
-                                    onClose = { viewModel.closePlayer() },
+                                MiniPlayerDockSlot(
+                                    viewModel = viewModel,
                                     modifier = Modifier.padding(horizontal = 2.dp)
                                 )
                             }
@@ -501,12 +546,8 @@ private fun DhammaAppShell(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            MiniAudioPlayerDock(
-                                state = playerState,
-                                teacherPhotoUrl = activeTeacherPhotoUrl,
-                                onExpand = { viewModel.setPlayerExpanded(true) },
-                                onTogglePlayPause = { viewModel.togglePlayPause() },
-                                onClose = { viewModel.closePlayer() },
+                            MiniPlayerDockSlot(
+                                viewModel = viewModel,
                                 modifier = Modifier.widthIn(max = 720.dp)
                             )
                         }
@@ -535,12 +576,15 @@ private fun DhammaAppShell(
                                 latestAudios = latestAudios,
                                 continueItem = continueItem,
                                 recentItems = recentItems,
-                                currentAudioId = playerState.currentTrack?.id,
-                                isPlaying = playerState.isPlaying,
+                                currentAudioId = currentAudioId,
+                                isPlaying = isAudioPlaying,
                                 favoriteAudioIds = favoriteAudioIds,
                                 notificationsEnabled = settings.notificationsEnabled,
+                                verifiedEventsCount = verifiedEvents.size,
+                                liveEventsCount = liveEventsCount,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onToggleNotifications = { handleNotificationToggle(!settings.notificationsEnabled) },
+                                onOpenEvents = { viewModel.openEventsOverlay() },
                                 onOpenSearch = { viewModel.openSearchFromHome() },
                                 onSelectCategory = { viewModel.openCategoryFromHome(it) },
                                 onSelectTeacher = { viewModel.openTeacher(it) },
@@ -560,8 +604,8 @@ private fun DhammaAppShell(
                                 favoriteAudioIds = favoriteAudioIds,
                                 downloadsById = downloadsById,
                                 playlists = playlists,
-                                currentAudioId = playerState.currentTrack?.id,
-                                isPlaying = playerState.isPlaying,
+                                currentAudioId = currentAudioId,
+                                isPlaying = isAudioPlaying,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onQueryChange = { viewModel.setLibraryQuery(it) },
                                 onSubmitSearch = { viewModel.submitLibrarySearch(it) },
@@ -580,62 +624,72 @@ private fun DhammaAppShell(
                                 onBackToHome = if (libraryState.categoryId != "all") ({ viewModel.selectTab(AppTab.HOME) }) else null
                             )
 
-                            AppTab.TEACHERS -> TeachersScreen(
-                                allSayadaws = allSayadaws,
-                                categories = categories,
-                                dirQuery = teacherDirQuery,
-                                dirSort = teacherDirSort,
-                                detailState = teacherDetail,
-                                favoriteTeacherIds = favoriteTeacherIds,
-                                favoriteAudioIds = favoriteAudioIds,
-                                downloadsById = downloadsById,
-                                playlists = playlists,
-                                currentAudioId = playerState.currentTrack?.id,
-                                isPlaying = playerState.isPlaying,
-                                isSyncing = stats.syncInProgress,
-                                bottomPaddingDp = bottomListExtraDp,
-                                onDirQueryChange = { viewModel.setTeacherDirQuery(it) },
-                                onDirSortChange = { viewModel.setTeacherDirSort(it) },
-                                onSelectTeacher = { viewModel.openTeacher(it) },
-                                onCloseDetail = { viewModel.closeTeacherDetail() },
-                                onRefreshDetail = { viewModel.refreshSelectedTeacher() },
-                                onDetailQueryChange = { viewModel.setTeacherDetailQuery(it) },
-                                onDetailCategoryChange = { viewModel.setTeacherDetailCategory(it) },
-                                onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
-                                onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
-                                onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
-                                onDownload = { viewModel.startDownload(it) },
-                                onCancelDownload = { viewModel.cancelDownload(it) },
-                                onBatchDownload = { viewModel.batchDownload(it) },
-                                onShareTeacher = onShareTeacher,
-                                onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
-                                onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) }
-                            )
+                            AppTab.TEACHERS -> {
+                                val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
+                                TeachersScreen(
+                                    allSayadaws = allSayadaws,
+                                    categories = categories,
+                                    dirQuery = teacherDirQuery,
+                                    dirSort = teacherDirSort,
+                                    detailState = teacherDetail,
+                                    favoriteTeacherIds = favoriteTeacherIds,
+                                    favoriteAudioIds = favoriteAudioIds,
+                                    downloadsById = downloadsById,
+                                    playlists = playlists,
+                                    currentAudioId = currentAudioId,
+                                    isPlaying = isAudioPlaying,
+                                    isSyncing = stats.syncInProgress,
+                                    bottomPaddingDp = bottomListExtraDp,
+                                    onDirQueryChange = { viewModel.setTeacherDirQuery(it) },
+                                    onDirSortChange = { viewModel.setTeacherDirSort(it) },
+                                    onSelectTeacher = { viewModel.openTeacher(it) },
+                                    onCloseDetail = { viewModel.closeTeacherDetail() },
+                                    onRefreshDetail = { viewModel.refreshSelectedTeacher() },
+                                    onDetailQueryChange = { viewModel.setTeacherDetailQuery(it) },
+                                    onDetailCategoryChange = { viewModel.setTeacherDetailCategory(it) },
+                                    onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
+                                    onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
+                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onDownload = { viewModel.startDownload(it) },
+                                    onCancelDownload = { viewModel.cancelDownload(it) },
+                                    onBatchDownload = { viewModel.batchDownload(it) },
+                                    onShareTeacher = onShareTeacher,
+                                    onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
+                                    onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) }
+                                )
+                            }
 
-                            AppTab.SAVED -> SavedScreen(
-                                allSayadaws = allSayadaws,
-                                savedAudioCache = savedAudioCache,
-                                favoriteAudioIds = favoriteAudioIds,
-                                favoriteTeacherIds = favoriteTeacherIds,
-                                playlists = playlists,
-                                downloads = downloads,
-                                availableStorageBytes = viewModel.getAvailableStorageBytes(),
-                                currentAudioId = playerState.currentTrack?.id,
-                                isPlaying = playerState.isPlaying,
-                                bottomPaddingDp = bottomListExtraDp,
-                                onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
-                                onSelectTeacher = { viewModel.openTeacher(it) },
-                                onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
-                                onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
-                                onCreatePlaylist = { name, desc -> viewModel.createPlaylist(name, desc) },
-                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                onRemoveFromPlaylist = { plId, aId -> viewModel.removeAudioFromPlaylist(plId, aId) },
-                                onRetryDownload = { viewModel.retryDownload(it) },
-                                onPauseDownload = { viewModel.pauseDownload(it) },
-                                onPauseAllDownloads = { viewModel.pauseAllDownloads() },
-                                onDeleteDownload = { viewModel.deleteDownload(it) },
-                                onDeleteAllDownloads = { viewModel.deleteAllDownloads() }
-                            )
+                            AppTab.SAVED -> {
+                                val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
+                                val availableStorageBytes by viewModel.availableStorageBytes.collectAsStateWithLifecycle()
+                                LaunchedEffect(Unit) {
+                                    viewModel.refreshAvailableStorage()
+                                }
+                                SavedScreen(
+                                    allSayadaws = allSayadaws,
+                                    savedAudioCache = savedAudioCache,
+                                    favoriteAudioIds = favoriteAudioIds,
+                                    favoriteTeacherIds = favoriteTeacherIds,
+                                    playlists = playlists,
+                                    downloads = downloads,
+                                    availableStorageBytes = availableStorageBytes,
+                                    currentAudioId = currentAudioId,
+                                    isPlaying = isAudioPlaying,
+                                    bottomPaddingDp = bottomListExtraDp,
+                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onSelectTeacher = { viewModel.openTeacher(it) },
+                                    onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
+                                    onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
+                                    onCreatePlaylist = { name, desc -> viewModel.createPlaylist(name, desc) },
+                                    onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                    onRemoveFromPlaylist = { plId, aId -> viewModel.removeAudioFromPlaylist(plId, aId) },
+                                    onRetryDownload = { viewModel.retryDownload(it) },
+                                    onPauseDownload = { viewModel.pauseDownload(it) },
+                                    onPauseAllDownloads = { viewModel.pauseAllDownloads() },
+                                    onDeleteDownload = { viewModel.deleteDownload(it) },
+                                    onDeleteAllDownloads = { viewModel.deleteAllDownloads() }
+                                )
+                            }
 
                             AppTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
@@ -651,7 +705,8 @@ private fun DhammaAppShell(
                                 onShareApp = onShareApp,
                                 onContactDeveloper = onContactDeveloper,
                                 onCopySupportEmail = onCopySupportEmail,
-                                onOpenSupportEmail = onOpenSupportEmail
+                                onOpenSupportEmail = onOpenSupportEmail,
+                                onOpenAdminPortal = { viewModel.openAdminDashboard() }
                             )
                         }
                     }
@@ -659,35 +714,77 @@ private fun DhammaAppShell(
             }
         }
 
-        // Expanded Full-Screen Audio Player Overlay
+        // Dhamma Live & Events Overlay
         AnimatedVisibility(
-            visible = playerState.expanded && playerState.currentTrack != null,
+            visible = isEventsOverlayOpen,
             enter = slideInVertically { it },
             exit = slideOutVertically { it }
         ) {
-            val activeId = playerState.currentTrack?.id.orEmpty()
-            FullAudioPlayerOverlay(
-                state = playerState,
-                teacherPhotoUrl = activeTeacherPhotoUrl,
-                isFavorite = favoriteAudioIds.contains(activeId),
-                downloadRecord = downloadsById[activeId],
-                onCollapse = { viewModel.setPlayerExpanded(false) },
-                onTogglePlayPause = { viewModel.togglePlayPause() },
-                onRetry = { viewModel.retryCurrentTrack() },
-                onSeekTo = { viewModel.seekToSec(it) },
-                onSeekDelta = { viewModel.seekByDeltaSec(it) },
-                onPrev = { viewModel.skipPrevious() },
-                onNext = { viewModel.skipNext() },
-                onToggleShuffle = { viewModel.toggleShuffle() },
-                onCycleRepeat = { viewModel.cycleRepeatMode() },
-                onSetSpeed = { viewModel.setPlaybackSpeed(it) },
-                onSetSleep = { mode, min -> viewModel.setSleepMode(mode, min) },
-                onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
-                onDownload = { viewModel.startDownload(it) },
-                onCancelDownload = { viewModel.cancelDownload(it) },
-                onShare = onShareAudio,
-                onSelectQueueIndex = { viewModel.selectQueueIndex(it) },
-                onRemoveFromQueue = { viewModel.removeFromQueue(it) }
+            EventsScreen(
+                events = filteredEvents,
+                totalVerifiedCount = verifiedEvents.size,
+                query = eventsQuery,
+                activeFilter = eventsFilterTab,
+                isSyncing = eventsSyncInProgress,
+                onClose = { viewModel.closeEventsOverlay() },
+                onQueryChange = { viewModel.setEventsQuery(it) },
+                onFilterChange = { viewModel.setEventsFilterTab(it) },
+                onRefresh = { viewModel.refreshEvents() },
+                onOpenUrl = onOpenExternalUrl,
+                onToggleReminder = { event ->
+                    if (!event.reminderEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val hasPerm = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasPerm) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    viewModel.toggleEventReminder(event)
+                },
+                onShareEvent = onShareEvent
+            )
+        }
+
+        // Protected Admin Dashboard Overlay (Invisible unless unlocked + Server Authenticated)
+        AnimatedVisibility(
+            visible = adminState.isOpen,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            AdminDashboardScreen(
+                state = adminState,
+                onClose = { viewModel.closeAdminDashboard() },
+                onLogin = { email, pass, url -> viewModel.loginAdmin(email, pass, url) },
+                onLogout = { viewModel.logoutAdmin() },
+                onSelectTab = { viewModel.selectAdminTab(it) },
+                onSearchQueryChange = { viewModel.setAdminSearchQuery(it) },
+                onRefresh = { viewModel.refreshAdminDashboard() },
+                onDiscover = { viewModel.triggerAdminDiscovery() },
+                onVerifyEvent = { id, status, note -> viewModel.verifyAdminEvent(id, status, note) },
+                onSaveEvent = { draft -> viewModel.saveAdminEvent(draft) },
+                onDeleteEvent = { id -> viewModel.deleteAdminEvent(id) },
+                onAddSource = { name, platform, cid, url, kws ->
+                    viewModel.addAdminSource(name, platform, cid, url, kws)
+                },
+                onToggleSourceActive = { id, active -> viewModel.toggleAdminSourceActive(id, active) },
+                onDeleteSource = { id -> viewModel.deleteAdminSource(id) },
+                onOpenUrl = onOpenExternalUrl
+            )
+        }
+
+        // Expanded Full-Screen Audio Player Overlay
+        AnimatedVisibility(
+            visible = isPlayerExpanded,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            FullPlayerOverlaySlot(
+                viewModel = viewModel,
+                favoriteAudioIds = favoriteAudioIds,
+                downloadsById = downloadsById,
+                onShareAudio = onShareAudio
             )
         }
 
@@ -698,41 +795,106 @@ private fun DhammaAppShell(
                 title = {
                     Text(
                         text = "DHAMMA AUDIO မှ ထွက်ခွာတော့မှာလား?",
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
                 text = {
                     Text(
-                        text = if (playerState.isPlaying) {
+                        text = if (isAudioPlaying) {
                             "နောက်ခံတွင် တရားတော် ဆက်လက်ဖွင့်နေပါမည်။ App မျက်နှာပြင်မှ ထွက်ခွာလိုပါသလား?"
                         } else {
-                            "DHAMMA AUDIO မှ ထွက်ခွာလိုပါသလား?"
+                            "App ကို ပိတ်၍ ထွက်ခွာရန် သေချာပါသလား?"
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
                 confirmButton = {
-                    DhammaRaisedButton(
-                        text = "App မှ ထွက်မည်",
-                        onClick = {
-                            viewModel.dismissExitDialog()
-                            (context as? android.app.Activity)?.finish()
-                        },
-                        modifier = Modifier.testTag("confirm_exit_button")
-                    )
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { viewModel.dismissExitDialog() },
-                        modifier = Modifier.testTag("cancel_exit_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("ဆက်လက်အသုံးပြုမည်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DhammaEmbossedSecondaryButton(
+                            text = "ဆက်လက်အသုံးပြုမည်",
+                            onClick = { viewModel.dismissExitDialog() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("cancel_exit_button")
+                        )
+                        DhammaRaisedButton(
+                            text = "App မှ ထွက်မည်",
+                            onClick = {
+                                viewModel.dismissExitDialog()
+                                (context as? android.app.Activity)?.finish()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("confirm_exit_button")
+                        )
                     }
-                }
+                },
+                dismissButton = null
             )
         }
     }
+}
+
+@Composable
+private fun MiniPlayerDockSlot(
+    viewModel: DhammaViewModel,
+    modifier: Modifier = Modifier
+) {
+    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val activeTeacherPhotoUrl by viewModel.activeTeacherPhotoUrl.collectAsStateWithLifecycle()
+    MiniAudioPlayerDock(
+        state = playerState,
+        teacherPhotoUrl = activeTeacherPhotoUrl,
+        onExpand = { viewModel.setPlayerExpanded(true) },
+        onTogglePlayPause = { viewModel.togglePlayPause() },
+        onClose = { viewModel.closePlayer() },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun FullPlayerOverlaySlot(
+    viewModel: DhammaViewModel,
+    favoriteAudioIds: Set<String>,
+    downloadsById: Map<String, DownloadRecord>,
+    onShareAudio: (DhammaAudio) -> Unit
+) {
+    val playerState by viewModel.playerState.collectAsStateWithLifecycle()
+    val activeTeacherPhotoUrl by viewModel.activeTeacherPhotoUrl.collectAsStateWithLifecycle()
+    val activeId = playerState.currentTrack?.id.orEmpty()
+    FullAudioPlayerOverlay(
+        state = playerState,
+        teacherPhotoUrl = activeTeacherPhotoUrl,
+        isFavorite = favoriteAudioIds.contains(activeId),
+        downloadRecord = downloadsById[activeId],
+        onCollapse = { viewModel.setPlayerExpanded(false) },
+        onTogglePlayPause = { viewModel.togglePlayPause() },
+        onRetry = { viewModel.retryCurrentTrack() },
+        onSeekTo = { viewModel.seekToSec(it) },
+        onSeekDelta = { viewModel.seekByDeltaSec(it) },
+        onPrev = { viewModel.skipPrevious() },
+        onNext = { viewModel.skipNext() },
+        onToggleShuffle = { viewModel.toggleShuffle() },
+        onCycleRepeat = { viewModel.cycleRepeatMode() },
+        onSetSpeed = { viewModel.setPlaybackSpeed(it) },
+        onSetSleep = { mode, min -> viewModel.setSleepMode(mode, min) },
+        onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
+        onDownload = { viewModel.startDownload(it) },
+        onCancelDownload = { viewModel.cancelDownload(it) },
+        onShare = onShareAudio,
+        onSelectQueueIndex = { viewModel.selectQueueIndex(it) },
+        onRemoveFromQueue = { viewModel.removeFromQueue(it) }
+    )
 }
 
 @Composable
@@ -740,20 +902,15 @@ private fun FloatingBottomNavBar(
     activeTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val dockShape = RoundedCornerShape(28.dp)
     val dockCapShape = RoundedCornerShape(27.dp)
-    val dockLip = if (isDark) Color(0xFF061115) else SecondaryBaseLip
-    val dockGrad = if (isDark) {
-        listOf(Color(0xFF172F38), Color(0xFF102229))
-    } else {
-        listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.65f))
-    }
+    val dockLip = ClayMidnightLip
+    val dockGrad = listOf(ClayMidnightTop, ClayMidnightSurface)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(elevation = 14.dp, shape = dockShape, clip = false)
+            .shadow(elevation = 18.dp, shape = dockShape, clip = false)
             .clip(dockShape)
             .background(dockLip)
             .testTag("floating_bottom_nav")
@@ -761,15 +918,15 @@ private fun FloatingBottomNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 3.dp)
+                .padding(bottom = 3.5.dp)
                 .clip(dockCapShape)
                 .background(Brush.verticalGradient(dockGrad))
                 .border(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (isDark) 0.22f else 0.92f),
-                            MaterialTheme.colorScheme.outline
+                            Color.White.copy(alpha = 0.18f),
+                            Color(0xFF0A0E1A)
                         )
                     ),
                     dockCapShape
@@ -785,24 +942,20 @@ private fun FloatingBottomNavBar(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navIconScale"
                 )
-                val pillElevation = if (selected) 4.dp else 0.dp
-                val pillLip = if (selected) (if (isDark) Color(0xFF0A242D) else Color(0xFFA8D8B4)) else Color.Transparent
+                val pillElevation = if (selected) 8.dp else 0.dp
+                val pillLip = if (selected) PrimaryBaseShadow else Color.Transparent
                 val pillGrad = if (selected) {
-                    if (isDark) listOf(Color(0xFF195E75), Color(0xFF114B5F))
-                    else listOf(Color(0xFFEBF9EE), Color(0xFFC8EBD1))
+                    listOf(PrimaryCapHighlight, DeepTealPrimary)
                 } else {
                     listOf(Color.Transparent, Color.Transparent)
                 }
-                // Strictly distinct Icon tint vs Label ink (never same color)
                 val iconTint = when {
-                    selected && isDark -> SageMintAccent
-                    selected -> EmeraldAccent
-                    isDark -> SageMintAccent.copy(alpha = 0.72f)
-                    else -> MaterialTheme.colorScheme.primary
+                    selected -> Color.White
+                    else -> Color(0xFF9BA7C7)
                 }
                 val labelColor = when {
-                    selected -> MaterialTheme.colorScheme.onSurface
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    selected -> Color.White
+                    else -> Color(0xFFB8C2DF)
                 }
 
                 val interactionSource = remember { MutableInteractionSource() }
@@ -818,14 +971,14 @@ private fun FloatingBottomNavBar(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = if (selected) 2.5.dp else 0.dp)
+                            .padding(bottom = if (selected) 3.dp else 0.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Brush.verticalGradient(pillGrad))
                             .then(
                                 if (selected) {
                                     Modifier.border(
                                         1.dp,
-                                        Color.White.copy(alpha = if (isDark) 0.25f else 0.85f),
+                                        Color.White.copy(alpha = 0.35f),
                                         RoundedCornerShape(18.dp)
                                     )
                                 } else {

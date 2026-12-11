@@ -2,6 +2,7 @@ package com.dhammaaudiopro.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -22,18 +23,15 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,14 +39,24 @@ import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.ui.components.AudioTrackRow
+import com.dhammaaudiopro.ui.components.BadgeTone
+import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
+import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
-import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.SacredIconBadge
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
+import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
+import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
+import com.dhammaaudiopro.ui.theme.SageMintAccent
 
-@Composable
-fun ParittaSection(
+fun LazyListScope.parittaSectionItems(
     fullSetAudios: List<DhammaAudio>,
     bySutta: Map<String, List<DhammaAudio>>,
     loading: Boolean,
+    openTextId: String?,
+    expandedAudioId: String?,
+    onToggleOpenText: (String) -> Unit,
+    onToggleExpandedAudio: (String) -> Unit,
     currentAudioId: String?,
     isPlaying: Boolean,
     favoriteAudioIds: Set<String>,
@@ -59,47 +67,58 @@ fun ParittaSection(
     onCancelDownload: (String) -> Unit,
     onAddToPlaylist: (DhammaAudio) -> Unit
 ) {
-    var openTextId by remember { mutableStateOf<String?>(null) }
-    var expandedAudioId by remember { mutableStateOf<String?>(null) }
+    val primaryAudios = DhammaCatalogConstants.PARITTA_11_SUTTAS.mapNotNull { bySutta[it.id]?.firstOrNull() }
 
-    val primaryAudios = remember(bySutta) {
-        DhammaCatalogConstants.PARITTA_11_SUTTAS.mapNotNull { bySutta[it.id]?.firstOrNull() }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Banner summary card
-        GlassCard(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+    item(key = "paritta_banner", contentType = "paritta_banner") {
+        DhammaEmbossedCard(
+            shapeRadius = 20.dp,
+            modifier = Modifier.padding(bottom = 14.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "ပရိတ်ကြီး ၁၁ သုတ်",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "မဟာပရိတ်တော် (၁၁) သုတ်၏ ပါဠိတော်အကျဉ်း၊ မြန်မာပြန်အဓိပ္ပာယ်နှင့် ရရှိနိုင်သော အသံဖိုင်များ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SacredIconBadge(
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        tone = BadgeTone.TEAL,
+                        size = 44.dp,
+                        iconSize = 22.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ပရိတ်ကြီး ၁၁ သုတ်",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "မဟာပရိတ်တော် (၁၁) သုတ်၏ ပါဠိတော်အကျဉ်း၊ မြန်မာပြန်အဓိပ္ပာယ်နှင့် အသံဖိုင်များ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 val queueToPlay = if (primaryAudios.isNotEmpty()) primaryAudios else fullSetAudios
                 if (queueToPlay.isNotEmpty()) {
                     DhammaRaisedButton(
                         text = "အားလုံး ဆက်တိုက်ဖွင့်ရန် (${queueToPlay.size} ပုဒ်)",
                         icon = Icons.Rounded.PlayArrow,
                         onClick = { onPlayAudio(queueToPlay.first(), queueToPlay) },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
+    }
 
-        if (loading) {
+    if (loading) {
+        item(key = "paritta_loading", contentType = "loading") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -109,160 +128,182 @@ fun ParittaSection(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
 
-        // All 11 Suttas
-        DhammaCatalogConstants.PARITTA_11_SUTTAS.forEach { sutta ->
-            val matched = bySutta[sutta.id].orEmpty()
-            val showText = openTextId == sutta.id
-            val showAudios = expandedAudioId == sutta.id
+    items(
+        items = DhammaCatalogConstants.PARITTA_11_SUTTAS,
+        key = { "sutta_${it.id}" },
+        contentType = { "paritta_sutta_card" }
+    ) { sutta ->
+        val matched = bySutta[sutta.id].orEmpty()
+        val showText = openTextId == sutta.id
+        val showAudios = expandedAudioId == sutta.id
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-            GlassCard {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+        DhammaEmbossedCard(
+            shapeRadius = 18.dp,
+            modifier = Modifier.padding(bottom = 12.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 3D Tactile Sutta Number Medallion
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .size(38.dp)
+                            .shadow(elevation = 4.dp, shape = RoundedCornerShape(12.dp), clip = false)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PrimaryBaseShadow)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                .matchParentSize()
+                                .padding(bottom = 2.5.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary)))
+                                .border(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            SageMintAccent.copy(alpha = 0.55f),
+                                            PrimaryBaseShadow
+                                        )
+                                    ),
+                                    RoundedCornerShape(11.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = sutta.number.toString(),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = SageMintAccent
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(sutta.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = sutta.paliName,
-                                style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
-                                color = MaterialTheme.colorScheme.primary
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(sutta.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = sutta.paliName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = sutta.benefit,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            DhammaEmbossedSecondaryButton(
+                                onClick = { onToggleOpenText(sutta.id) },
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                text = if (showText) "စာသားပိတ်ရန်" else "ပါဠိ / အဓိပ္ပာယ်",
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = sutta.benefit,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(
-                                    onClick = { openTextId = if (showText) null else sutta.id },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.MenuBook,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (showText) "စာသားပိတ်ရန်" else "ပါဠိ / အဓိပ္ပာယ်",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                if (matched.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = { expandedAudioId = if (showAudios) null else sutta.id },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "အသံဖိုင် ${matched.size} ပုဒ်",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Icon(
-                                            imageVector = if (showAudios) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                            if (matched.isNotEmpty()) {
+                                DhammaEmbossedSecondaryButton(
+                                    onClick = { onToggleExpandedAudio(sutta.id) },
+                                    icon = if (showAudios) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    text = "အသံဖိုင် ${matched.size} ပုဒ်",
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
+                }
 
-                    AnimatedVisibility(visible = showText) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = sutta.paliExcerpt,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                AnimatedVisibility(visible = showText) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (isDark) MaterialTheme.colorScheme.surfaceContainerLowest
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Text(
-                                text = sutta.myanmarText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = sutta.paliExcerpt,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = sutta.myanmarText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
+                }
 
-                    AnimatedVisibility(visible = showAudios && matched.isNotEmpty()) {
-                        Column {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            matched.forEachIndexed { idx, audio ->
-                                AudioTrackRow(
-                                    audio = audio,
-                                    isActive = currentAudioId == audio.id,
-                                    isPlaying = isPlaying,
-                                    isFavorite = favoriteAudioIds.contains(audio.id),
-                                    downloadRecord = downloadsById[audio.id],
-                                    onPlay = { onPlayAudio(audio, matched) },
-                                    onToggleFavorite = { onToggleFavorite(audio) },
-                                    onDownload = { onDownload(audio) },
-                                    onCancelDownload = { onCancelDownload(audio.id) },
-                                    onAddToPlaylist = { onAddToPlaylist(audio) }
-                                )
-                                if (idx < matched.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                }
+                AnimatedVisibility(visible = showAudios && matched.isNotEmpty()) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        matched.forEachIndexed { idx, audio ->
+                            AudioTrackRow(
+                                audio = audio,
+                                isActive = currentAudioId == audio.id,
+                                isPlaying = isPlaying,
+                                isFavorite = favoriteAudioIds.contains(audio.id),
+                                downloadRecord = downloadsById[audio.id],
+                                onPlay = { onPlayAudio(audio, matched) },
+                                onToggleFavorite = { onToggleFavorite(audio) },
+                                onDownload = { onDownload(audio) },
+                                onCancelDownload = { onCancelDownload(audio.id) },
+                                onAddToPlaylist = { onAddToPlaylist(audio) }
+                            )
+                            if (idx < matched.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
                 }
             }
         }
+    }
 
-        if (fullSetAudios.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text("ပရိတ်တရားတော် အသံဖိုင်များ (${fullSetAudios.size})", style = MaterialTheme.typography.titleMedium)
-            GlassCard {
-                Column {
-                    fullSetAudios.forEachIndexed { idx, audio ->
-                        AudioTrackRow(
-                            audio = audio,
-                            isActive = currentAudioId == audio.id,
-                            isPlaying = isPlaying,
-                            isFavorite = favoriteAudioIds.contains(audio.id),
-                            downloadRecord = downloadsById[audio.id],
-                            onPlay = { onPlayAudio(audio, fullSetAudios) },
-                            onToggleFavorite = { onToggleFavorite(audio) },
-                            onDownload = { onDownload(audio) },
-                            onCancelDownload = { onCancelDownload(audio.id) },
-                            onAddToPlaylist = { onAddToPlaylist(audio) }
-                        )
-                        if (idx < fullSetAudios.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                }
+    if (fullSetAudios.isNotEmpty()) {
+        item(key = "paritta_fullset_title", contentType = "section_title") {
+            Text(
+                text = "ပရိတ်တရားတော် အသံဖိုင်များ (${fullSetAudios.size})",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
+            )
+        }
+        items(
+            items = fullSetAudios,
+            key = { "paritta_full_${it.id}" },
+            contentType = { "audio_row" }
+        ) { audio ->
+            DhammaEmbossedCard(
+                shapeRadius = 16.dp,
+                modifier = Modifier.padding(bottom = 10.dp)
+            ) {
+                AudioTrackRow(
+                    audio = audio,
+                    isActive = currentAudioId == audio.id,
+                    isPlaying = isPlaying,
+                    isFavorite = favoriteAudioIds.contains(audio.id),
+                    downloadRecord = downloadsById[audio.id],
+                    onPlay = { onPlayAudio(audio, fullSetAudios) },
+                    onToggleFavorite = { onToggleFavorite(audio) },
+                    onDownload = { onDownload(audio) },
+                    onCancelDownload = { onCancelDownload(audio.id) },
+                    onAddToPlaylist = { onAddToPlaylist(audio) }
+                )
             }
         }
     }

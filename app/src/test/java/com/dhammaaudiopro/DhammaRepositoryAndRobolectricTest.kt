@@ -6,28 +6,45 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Looper
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.local.DhammaAudioEntity
 import com.dhammaaudiopro.data.local.DhammaDatabase
 import com.dhammaaudiopro.data.local.DownloadEntity
 import com.dhammaaudiopro.data.local.SayadawEntity
+import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
+import com.dhammaaudiopro.data.model.Teacher
+import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.ui.theme.loadPaOhMyanmarFontFamily
+import com.dhammaaudiopro.viewmodel.DhammaViewModel
+import com.dhammaaudiopro.worker.DhammaDownloadManager
+import java.io.File
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class DhammaRepositoryAndRobolectricTest {
 
     private lateinit var db: DhammaDatabase
@@ -368,5 +385,486 @@ class DhammaRepositoryAndRobolectricTest {
             false
         }
         assertTrue("FirebaseApp must not be packaged in APK", !firebasePresent)
+    }
+
+    @Test
+    fun dhammaDatabase_enablesWalJournalModeAndPreservesVersion5() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prodDb = DhammaDatabase.getInstance(context)
+        val sqlite = prodDb.openHelper.writableDatabase
+        assertEquals(5, sqlite.version)
+        sqlite.query("PRAGMA journal_mode;").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("wal", cursor.getString(0).lowercase())
+        }
+    }
+
+    @Test
+    fun migration4To5_preservesAllUserFavoritesPlaylistsDownloadsProgressAndSettings() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v4_to_v5_test.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.delete()
+        File("${dbFile.absolutePath}-wal").delete()
+        File("${dbFile.absolutePath}-shm").delete()
+
+        // Create authentic Room v4 schema + user data before running MIGRATION_4_5
+        val rawDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        try {
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `categories` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `slug` TEXT NOT NULL, `description` TEXT NOT NULL, `audioCount` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_sortOrder` ON `categories` (`sortOrder`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sayadaws` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `englishSlug` TEXT NOT NULL, `pageUrl` TEXT NOT NULL, `photoUrl` TEXT NOT NULL, `biography` TEXT NOT NULL, `verified` INTEGER NOT NULL, `indexed` INTEGER NOT NULL, `featured` INTEGER NOT NULL, `totalAudioCount` INTEGER NOT NULL, `priorityScore` INTEGER NOT NULL, `sourceId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `language` TEXT NOT NULL, `lastSyncedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_sayadaws_name` ON `sayadaws` (`name`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_sayadaws_totalAudioCount` ON `sayadaws` (`totalAudioCount`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_sayadaws_featured_totalAudioCount` ON `sayadaws` (`featured`, `totalAudioCount`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_sayadaws_sourceId` ON `sayadaws` (`sourceId`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `dhamma_audios` (`id` TEXT NOT NULL, `canonicalUrl` TEXT NOT NULL, `title` TEXT NOT NULL, `sayadawId` TEXT NOT NULL, `sayadawName` TEXT NOT NULL, `section` TEXT, `audioUrl` TEXT NOT NULL, `durationSec` INTEGER NOT NULL, `categoryId` TEXT NOT NULL, `categoryName` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `format` TEXT NOT NULL, `publishedDate` INTEGER NOT NULL, `downloadable` INTEGER NOT NULL, `searchBlob` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`sayadawId`) REFERENCES `sayadaws`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            rawDb.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_dhamma_audios_canonicalUrl` ON `dhamma_audios` (`canonicalUrl`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_sayadawId_publishedDate` ON `dhamma_audios` (`sayadawId`, `publishedDate`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_categoryId_publishedDate` ON `dhamma_audios` (`categoryId`, `publishedDate`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_sourceId` ON `dhamma_audios` (`sourceId`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_title` ON `dhamma_audios` (`title`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `favorites` (`id` TEXT NOT NULL, `itemType` TEXT NOT NULL, `itemId` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            rawDb.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_favorites_itemType_itemId` ON `favorites` (`itemType`, `itemId`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `playlists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `audioIdsCsv` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `downloads` (`audioId` TEXT NOT NULL, `sayadawId` TEXT NOT NULL, `title` TEXT NOT NULL, `teacherName` TEXT NOT NULL, `coverUrl` TEXT NOT NULL, `remoteAudioUrl` TEXT NOT NULL, `localFilePath` TEXT NOT NULL, `format` TEXT NOT NULL, `durationSec` INTEGER NOT NULL, `status` TEXT NOT NULL, `progress` INTEGER NOT NULL, `bytesDownloaded` INTEGER NOT NULL, `totalBytes` INTEGER NOT NULL, `errorMessage` TEXT, `downloadedAt` INTEGER NOT NULL, PRIMARY KEY(`audioId`))"
+            )
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_downloads_status` ON `downloads` (`status`)")
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_downloads_sayadawId` ON `downloads` (`sayadawId`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `playback_progress` (`audioId` TEXT NOT NULL, `title` TEXT NOT NULL, `teacherId` TEXT NOT NULL, `teacherName` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `categoryName` TEXT NOT NULL, `audioUrl` TEXT NOT NULL, `coverUrl` TEXT NOT NULL, `format` TEXT NOT NULL, `positionSec` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`audioId`))"
+            )
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_playback_progress_updatedAt` ON `playback_progress` (`updatedAt`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `search_history` (`query` TEXT NOT NULL, `searchedAt` INTEGER NOT NULL, PRIMARY KEY(`query`))"
+            )
+            rawDb.execSQL("CREATE INDEX IF NOT EXISTS `index_search_history_searchedAt` ON `search_history` (`searchedAt`)")
+            rawDb.execSQL(
+                "CREATE TABLE IF NOT EXISTS `app_settings` (`id` INTEGER NOT NULL, `darkTheme` INTEGER NOT NULL, `audioQuality` TEXT NOT NULL, `defaultSpeed` REAL NOT NULL, `wifiOnlyDownload` INTEGER NOT NULL, `notificationsEnabled` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+
+            rawDb.execSQL("INSERT INTO favorites VALUES ('audio_a1', 'audio', 'a1', 'မေတ္တာသုတ်', 'သီတဂူဆရာတော်', 1000)")
+            rawDb.execSQL("INSERT INTO playlists VALUES ('pl_1', 'နံနက်ခင်း', 'Morning list', 'a1,a2', 1000, 2000)")
+            rawDb.execSQL("INSERT INTO downloads VALUES ('a1', 's1', 'မေတ္တာသုတ်', 'သီတဂူဆရာတော်', '', 'https://www.dhammadownload.com/mp3/a1.mp3', '/data/a1.mp3', 'MP3', 900, 'completed', 100, 102400, 102400, NULL, 1000)")
+            rawDb.execSQL("INSERT INTO playback_progress VALUES ('a1', 'မေတ္တာသုတ်', 's1', 'သီတဂူဆရာတော်', 'cat-daily-dhamma', 'နေ့စဉ်တရားတော်များ', 'https://www.dhammadownload.com/mp3/a1.mp3', '', 'MP3', 240, 900, 0, 5000)")
+            rawDb.execSQL("INSERT INTO search_history VALUES ('ဝိပဿနာ', 3000)")
+            rawDb.execSQL("INSERT INTO app_settings VALUES (1, 1, 'high', 1.25, 1, 1, 4000)")
+            rawDb.version = 4
+        } finally {
+            rawDb.close()
+        }
+
+        val migratedDb = Room.databaseBuilder(context, DhammaDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .addMigrations(DhammaDatabase.MIGRATION_4_5)
+            .build()
+        try {
+            assertEquals(5, migratedDb.openHelper.writableDatabase.version)
+            val favs = migratedDb.favoriteDao().getAllOnce()
+            val pls = migratedDb.playlistDao().getAllOnce()
+            val dls = migratedDb.downloadDao().getAllOnce()
+            val prog = migratedDb.playbackProgressDao().getById("a1")
+            val hist = migratedDb.searchHistoryDao().observeRecent().first()
+            val cfg = migratedDb.appSettingsDao().getOnce()
+
+            assertEquals(1, favs.size)
+            assertEquals("a1", favs.first().itemId)
+            assertEquals(1, pls.size)
+            assertEquals("နံနက်ခင်း", pls.first().name)
+            assertEquals(1, dls.size)
+            assertEquals("completed", dls.first().status)
+            assertEquals(240, prog?.positionSec)
+            assertEquals(listOf("ဝိပဿနာ"), hist.map { it.query })
+            assertEquals(true, cfg?.darkTheme)
+            assertEquals(1.25f, cfg?.defaultSpeed)
+            assertTrue(migratedDb.dhammaEventDao().getAllOnce().isEmpty())
+        } finally {
+            migratedDb.close()
+            dbFile.delete()
+            File("${dbFile.absolutePath}-wal").delete()
+            File("${dbFile.absolutePath}-shm").delete()
+        }
+    }
+
+    @Test
+    fun largeCatalog1100Talks_persistsInTransactionAndPaginatesWithoutDroppingAnyTalk() = runBlocking {
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-bulk-1",
+                    name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    sourceId = "dhammadownload-mm",
+                    sourceName = "Dhamma Download (Myanmar)"
+                )
+            )
+        )
+        val batch = (1..1100).map { i ->
+            DhammaAudioEntity(
+                id = "bulk-$i",
+                canonicalUrl = "dhammadownload.com/mp3/bulk-$i.mp3",
+                title = "တရားတော် အမှတ် ($i)",
+                sayadawId = "s-bulk-1",
+                sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                audioUrl = "https://www.dhammadownload.com/mp3/bulk-$i.mp3",
+                categoryId = "cat-discourse",
+                categoryName = "တရားတော်များ",
+                publishedDate = (10_000L + i),
+                searchBlob = "တရားတော် အမှတ် ($i)"
+            )
+        }
+        db.withTransaction {
+            catalogDao.insertAudiosIgnoreDuplicates(batch)
+        }
+        assertEquals(1100, repo.audioCountFlow.first())
+
+        val collectedIds = linkedSetOf<String>()
+        var offset = 0
+        val pageSize = 100
+        while (true) {
+            val (pageItems, total) = repo.queryAudios(
+                categoryId = "all",
+                query = "",
+                sort = "latest",
+                limit = pageSize,
+                offset = offset
+            )
+            assertEquals(1100, total)
+            if (pageItems.isEmpty()) break
+            pageItems.forEach { collectedIds.add(it.id) }
+            offset += pageItems.size
+        }
+        assertEquals(1100, collectedIds.size)
+    }
+
+    @Test
+    fun dhammaApplication_configuresBoundedCoilImageLoaderAndSingletonFontCache() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context.applicationContext as DhammaApplication
+        val loader = app.newImageLoader()
+        assertNotNull(loader.memoryCache)
+        assertTrue((loader.memoryCache?.maxSize ?: 0) > 0)
+        assertNotNull(loader.diskCache)
+
+        val font1 = loadPaOhMyanmarFontFamily(context)
+        val font2 = loadPaOhMyanmarFontFamily(context)
+        assertSame(font1, font2)
+    }
+
+    @Test
+    fun downloadManager_scansVerifiedOfflineFilesOnceAndFiltersCorruptOrPartFiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val offlineDir = File(context.filesDir, "dhamma_offline").apply { mkdirs() }
+        val valid1 = File(offlineDir, "aud_valid_1.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val valid2 = File(offlineDir, "aud_valid_2.m4a").apply { writeBytes(ByteArray(4096) { 0x01 }) }
+        val partial = File(offlineDir, "aud_part_3.mp3.part").apply { writeBytes(ByteArray(4096) { 0x02 }) }
+        val corrupt = File(offlineDir, "aud_corrupt_4.mp3").apply { writeBytes(ByteArray(128) { 0x03 }) }
+        try {
+            val manager = DhammaDownloadManager(context)
+            val map = manager.getVerifiedLocalFilesMap()
+            assertEquals(valid1.absolutePath, manager.findVerifiedFile(map, "aud_valid_1")?.absolutePath)
+            assertEquals(valid2.absolutePath, manager.findVerifiedFile(map, "aud_valid_2")?.absolutePath)
+            assertNull(manager.findVerifiedFile(map, "aud_part_3"))
+            assertNull(manager.findVerifiedFile(map, "aud_corrupt_4"))
+        } finally {
+            valid1.delete()
+            valid2.delete()
+            partial.delete()
+            corrupt.delete()
+        }
+    }
+
+    @Test
+    fun playbackService_initializesMediaSessionWithAudioLoadControlAndReleasesCleanly() {
+        val controller = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = controller.get()
+        assertNotNull(service)
+        controller.destroy()
+    }
+
+    @Test
+    fun repositorySearch_matchesStartMiddleEndPartialMultiWordAllFieldsUnicodeAndRanksExactFirst() = runBlocking {
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-mahasi",
+                    name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    englishSlug = "Mahasi Sayadaw",
+                    sourceId = "dhammadownload-mm",
+                    sourceName = "Dhamma Download (Myanmar)"
+                ),
+                SayadawEntity(
+                    id = "s-other",
+                    name = "သီတဂူဆရာတော်",
+                    englishSlug = "Sitagu Sayadaw",
+                    sourceId = "dhammadownload-mm",
+                    sourceName = "Dhamma Download (Myanmar)"
+                )
+            )
+        )
+        catalogDao.insertAudiosIgnoreDuplicates(
+            listOf(
+                DhammaAudioEntity(
+                    id = "mahasi-exact",
+                    canonicalUrl = "dhammadownload.com/mp3/mahasi-talks.mp3",
+                    title = "မဟာစည်ဆရာတော်ကြီး၏\u200B တရားတော်များ",
+                    sayadawId = "s-mahasi",
+                    sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    section = "အထူးဓမ္မသဘင်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/mahasi-talks.mp3",
+                    categoryId = "cat-vipassana",
+                    categoryName = "ဝိပဿနာတရား",
+                    publishedDate = 5000L,
+                    searchBlob = "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ"
+                ),
+                DhammaAudioEntity(
+                    id = "mahasi-sati",
+                    canonicalUrl = "dhammadownload.com/mp3/mahasi-sati.mp3",
+                    title = "သတိပဋ္ဌာန် အလုပ်ပေး (၁)",
+                    sayadawId = "s-mahasi",
+                    sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    section = "တရားစခန်း",
+                    audioUrl = "https://www.dhammadownload.com/mp3/mahasi-sati.mp3",
+                    categoryId = "cat-satipatthana",
+                    categoryName = "သတိပဋ္ဌာန်တရား",
+                    publishedDate = 6000L,
+                    searchBlob = ""
+                ),
+                DhammaAudioEntity(
+                    id = "sitagu-metta",
+                    canonicalUrl = "dhammadownload.com/mp3/sitagu-metta.mp3",
+                    title = "Loving Kindness & Metta Discourse",
+                    sayadawId = "s-other",
+                    sayadawName = "သီတဂူဆရာတော်",
+                    section = "International Dhamma",
+                    audioUrl = "https://www.dhammadownload.com/mp3/sitagu-metta.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    publishedDate = 7000L,
+                    searchBlob = "loving kindness metta"
+                )
+            )
+        )
+
+        val mustMatchExactTitle = listOf(
+            "မဟာစည်",                      // start word
+            "မဟာစည်ဆရာတော်ကြီး၏",          // full first token
+            "ဆရာတော်ကြီး၏",                // middle word
+            "တရားတော်များ",                 // last word
+            "မဟာ",                          // partial start
+            "တော်များ",                      // partial end
+            "ကြီး၏",                         // partial middle
+            "မဟာစည် တရားတော်များ",           // multi-word (first + last)
+            "တရားတော်များ မဟာစည်",           // multi-word reversed
+            "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ", // full title
+            "အထူးဓမ္မသဘင်",                  // section field
+            "ဝိပဿနာတရား"                    // categoryName field
+        )
+        for (q in mustMatchExactTitle) {
+            val (hits, total) = repo.queryAudios("all", q, "latest", 20, 0)
+            assertTrue("Query '$q' should match mahasi-exact (got ${hits.map { it.id }})", total >= 1 && hits.any { it.id == "mahasi-exact" })
+        }
+
+        // Exact title search ranks the exact title talk first even if another has newer date
+        val (fullHits, _) = repo.queryAudios("all", "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ", "latest", 20, 0)
+        assertEquals("mahasi-exact", fullHits.first().id)
+
+        // Multi-word bilingual query across teacher slug + title/category ("mahasi vipassana")
+        val (bilingualHits, _) = repo.queryAudios("all", "mahasi vipassana", "latest", 20, 0)
+        assertTrue(bilingualHits.any { it.id == "mahasi-exact" })
+        assertFalse(bilingualHits.any { it.id == "sitagu-metta" })
+
+        // Cross-field Myanmar digit/ASCII digit + teacher + title ("မဟာစည် 1")
+        val (digitHits, _) = repo.queryAudios("all", "မဟာစည် 1", "latest", 20, 0)
+        assertTrue(digitHits.any { it.id == "mahasi-sati" })
+
+        // English case-insensitive search
+        val (enHits, _) = repo.queryAudios("all", "METTA discourse", "latest", 20, 0)
+        assertTrue(enHits.any { it.id == "sitagu-metta" })
+
+        // Unmatched query returns empty 0 total
+        val (noneHits, noneTotal) = repo.queryAudios("all", "မရှိသောစကားလုံးxyz", "latest", 20, 0)
+        assertEquals(0, noneTotal)
+        assertTrue(noneHits.isEmpty())
+    }
+
+    @Test
+    fun offlineAndTeacherDirectorySearch_supportPartialLastWordAndMultiWordQueries() {
+        val teacher = Teacher(
+            id = "t-mahasi",
+            name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+            englishSlug = "Mahasi Sayadaw",
+            bio = "ဝိပဿနာ သတိပဋ္ဌာန် ကျင့်စဉ်"
+        )
+        val teacherHay = BilingualSearchMap.normalizeForSearch("${teacher.name} ${teacher.englishSlug} ${teacher.bio}")
+        val teacherCompact = BilingualSearchMap.compactForSearch(teacherHay)
+
+        for (q in listOf("မဟာစည်", "ဆရာတော်", "ဘုရားကြီး", "မဟာ", "mahasi", "မဟာစည် ဝိပဿနာ")) {
+            val exp = BilingualSearchMap.expandSearchQuery(q)
+            assertTrue("Teacher should match '$q'", BilingualSearchMap.matchesNormalized(exp, teacherHay, teacherCompact))
+        }
+        val miss = BilingualSearchMap.expandSearchQuery("မရှိသောဆရာတော်xyz")
+        assertFalse(BilingualSearchMap.matchesNormalized(miss, teacherHay, teacherCompact))
+    }
+
+    @Test
+    fun viewModelLiveSearch_filtersCatalogAndOfflineDownloadsWithPartialAndLastWordQueries() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val prodDb = DhammaDatabase.getInstance(app)
+        val offlineDir = File(app.filesDir, "dhamma_offline").apply { mkdirs() }
+        val offlineFile = File(offlineDir, "vm-dl-1.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+
+        fun awaitState(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(15L)
+            }
+            mainLooper.idle()
+            assertTrue("Timed out waiting for expected ViewModel state", predicate())
+        }
+
+        var svcController: org.robolectric.android.controller.ServiceController<DhammaPlaybackService>? = null
+        try {
+            prodDb.catalogDao().insertSayadawsIgnore(
+                listOf(
+                    SayadawEntity(
+                        id = "s-vm-mahasi",
+                        name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                        englishSlug = "Mahasi Sayadaw"
+                    )
+                )
+            )
+            prodDb.catalogDao().insertAudiosIgnoreDuplicates(
+                listOf(
+                    DhammaAudioEntity(
+                        id = "vm-cat-1",
+                        canonicalUrl = "dhammadownload.com/mp3/vm-cat-1.mp3",
+                        title = "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ",
+                        sayadawId = "s-vm-mahasi",
+                        sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                        audioUrl = "https://www.dhammadownload.com/mp3/vm-cat-1.mp3",
+                        categoryId = "cat-vipassana",
+                        categoryName = "ဝိပဿနာတရား",
+                        publishedDate = 9000L,
+                        searchBlob = "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ"
+                    ),
+                    DhammaAudioEntity(
+                        id = "vm-cat-2",
+                        canonicalUrl = "dhammadownload.com/mp3/vm-cat-2.mp3",
+                        title = "မေတ္တာသုတ် ဓမ္မသဘင်",
+                        sayadawId = "s-vm-mahasi",
+                        sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                        audioUrl = "https://www.dhammadownload.com/mp3/vm-cat-2.mp3",
+                        categoryId = "cat-sutta",
+                        categoryName = "သုတ္တန်တရား",
+                        publishedDate = 8000L,
+                        searchBlob = "မေတ္တာသုတ် ဓမ္မသဘင်"
+                    )
+                )
+            )
+            prodDb.downloadDao().upsert(
+                DownloadEntity(
+                    audioId = "vm-dl-1",
+                    sayadawId = "s-vm-mahasi",
+                    title = "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ",
+                    teacherName = "မဟာစည်ဆရာတော်",
+                    remoteAudioUrl = "https://www.dhammadownload.com/mp3/test.mp3",
+                    localFilePath = offlineFile.absolutePath,
+                    status = "completed",
+                    progress = 100
+                )
+            )
+
+            svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+            val svc = svcController.get()
+            val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+            val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+            val binder = svc.onBind(svcIntent)
+            Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+            // Verify repository never hits remote APIs when a search query is passed
+            val liveHydrationRepo = DhammaRepository(prodDb, enableRemoteQueryHydration = true)
+            assertEquals(0, liveHydrationRepo.hydrateQueryFromRemote("all", "တရားတော်များ", 30))
+
+            DhammaViewModel.skipAutoSyncForTesting = true
+            val vm = DhammaViewModel(app)
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.items.isNotEmpty() }
+            val baselineTotal = vm.libraryState.value.total
+            assertTrue(baselineTotal >= 2)
+
+            // 1. Live typing search while online (strictly from local Room cache)
+            vm.setLibraryQuery("တရားတော်များ")
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.query == "တရားတော်များ" }
+            assertEquals(1, vm.libraryState.value.total)
+            assertTrue(vm.libraryState.value.items.any { it.id == "vm-cat-1" })
+
+            // Partial last-word fragment search
+            vm.setLibraryQuery("တော်များ")
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.query == "တော်များ" }
+            assertEquals(1, vm.libraryState.value.total)
+            assertEquals("vm-cat-1", vm.libraryState.value.items.first().id)
+
+            // 2. Simulate offline mode (no active network) & verify local search + exact count
+            val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+            @Suppress("DEPRECATION")
+            Shadows.shadowOf(cm).setDefaultNetworkActive(false)
+            vm.setLibraryQuery("မဟာစည် တရားတော်များ")
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.query == "မဟာစည် တရားတော်များ" }
+            assertEquals(1, vm.libraryState.value.total)
+            val found = vm.libraryState.value.items.first { it.id == "vm-cat-1" }
+            assertEquals("မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ", found.title)
+            assertEquals("https://www.dhammadownload.com/mp3/vm-cat-1.mp3", found.audioUrl)
+
+            // Zero-match state
+            vm.submitLibrarySearch("မရှိသောစကားလုံးxyz")
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.query == "မရှိသောစကားလုံးxyz" }
+            assertEquals(0, vm.libraryState.value.total)
+            assertTrue(vm.libraryState.value.items.isEmpty())
+
+            // 3. Clearing the Search Box restores the exact original full local catalog list
+            vm.setLibraryQuery("")
+            awaitState { !vm.libraryState.value.isLoading && vm.libraryState.value.query.isEmpty() }
+            assertEquals(baselineTotal, vm.libraryState.value.total)
+            assertTrue(vm.libraryState.value.items.any { it.id == "vm-cat-1" })
+            assertTrue(vm.libraryState.value.items.any { it.id == "vm-cat-2" })
+
+            // 4. Offline downloaded files filter search
+            val dlJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                vm.downloads.collect {}
+            }
+            try {
+                awaitState { vm.downloads.value.any { it.audioId == "vm-dl-1" && it.status == "completed" } }
+                vm.setLibrarySort(AudioSortOption.OFFLINE)
+                vm.submitLibrarySearch("တရားတော်များ")
+                awaitState {
+                    !vm.libraryState.value.isLoading &&
+                        vm.libraryState.value.sortBy == AudioSortOption.OFFLINE &&
+                        vm.libraryState.value.query == "တရားတော်များ"
+                }
+                assertEquals(1, vm.libraryState.value.total)
+                assertTrue(vm.libraryState.value.items.any { it.id == "vm-dl-1" })
+            } finally {
+                dlJob.cancel()
+            }
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            offlineFile.delete()
+            prodDb.downloadDao().deleteById("vm-dl-1")
+            svcController?.destroy()
+        }
     }
 }

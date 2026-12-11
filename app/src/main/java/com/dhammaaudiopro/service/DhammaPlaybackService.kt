@@ -12,12 +12,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.dhammaaudiopro.LowRamProfile
 import com.dhammaaudiopro.MainActivity
-import com.dhammaaudiopro.R
+import com.dhammaaudio.kmpzqx.R
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -45,7 +47,20 @@ class DhammaPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
 
+        val lowRam = LowRamProfile.isLowRamDevice(this)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (lowRam) 8_000 else 12_000,
+                if (lowRam) 18_000 else 30_000,
+                1_500,
+                if (lowRam) 3_000 else 3_500
+            )
+            .setTargetBufferBytes(if (lowRam) 8 * 1024 * 1024 else 16 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

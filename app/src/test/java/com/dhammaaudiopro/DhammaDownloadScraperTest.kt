@@ -139,4 +139,42 @@ class DhammaDownloadScraperTest {
         assertFalse(DhammaWebsiteApi.isPlayableAudioUrl("https://www.dhammadownload.com/PDF/Book01.pdf"))
         assertFalse(DhammaWebsiteApi.isPlayableAudioUrl(""))
     }
+
+    @Test
+    fun myanmarSearchEngine_handlesStartMiddleEndPartialMultiWordAndUnicodeVariants() {
+        val sampleTitle = "မဟာစည်ဆရာတော်ကြီး၏ တရားတော်များ"
+        val zwspTitle = "မဟာစည်\u200Bဆရာတော်ကြီး၏ တရား\u200Bတော်များ"
+
+        // Beginning, middle, end, partial, multi-word, full title
+        val queries = listOf(
+            "မဟာစည်",
+            "မဟာစည်ဆရာတော်ကြီး၏",
+            "ဆရာတော်ကြီး၏",
+            "ဆရာတော်",
+            "တရားတော်များ",
+            "မဟာ",
+            "တော်များ",
+            "ကြီး၏",
+            "မဟာစည် တရားတော်များ",
+            "တရားတော်များ မဟာစည်",
+            "မဟာစည် ဆရာတော်",
+            "မဟာစည်ဆရာတော်ကြီး၏တရားတော်များ",
+            sampleTitle
+        )
+        for (q in queries) {
+            val exp = BilingualSearchMap.expandSearchQuery(q)
+            assertTrue("Expected query '$q' to match '$sampleTitle'", BilingualSearchMap.matchesText(exp, sampleTitle))
+            assertTrue("Expected query '$q' to match ZWSP title", BilingualSearchMap.matchesText(exp, zwspTitle))
+        }
+
+        // Myanmar Unicode variant sequences: ဦ vs ဦ, vowel/dot-below order, digits ၁ vs 1
+        assertEquals(
+            BilingualSearchMap.normalizeForSearch("ဦးဝိမလ တို့ (၁)"),
+            BilingualSearchMap.normalizeForSearch("ဦးဝိမလ တုိ့ (1)")
+        )
+        assertEquals(
+            BilingualSearchMap.normalizeForSearch("သို့"),
+            BilingualSearchMap.normalizeForSearch("\u101E\u102F\u102D\u1037")
+        )
+    }
 }

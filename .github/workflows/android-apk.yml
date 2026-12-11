@@ -1,4 +1,4 @@
-name: Dhamma Audio - Verify and Build APK
+name: Dhamma Audio - Verify and Build Signed APK
 
 on:
   push:
@@ -7,25 +7,64 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Optional monotonic versionCode override (must be >= previous installed versionCode)'
+        required: false
+        default: ''
+      version_name:
+        description: 'Optional versionName override (e.g. 1.0.1)'
+        required: false
+        default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android-apk:
-    name: Build Native Android APK
+    name: Build Native Android APK (Stable Signing)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify Myanmar font asset
+      - name: Verify signing secrets are configured
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64 repository secret."; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD repository secret."; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "::error::Missing ANDROID_KEY_ALIAS repository secret."; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "::error::Missing ANDROID_KEY_PASSWORD repository secret."; exit 1; }
+
+      - name: Restore and verify stable Android signing keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/dhamma-audio-release.jks"
+          test -s "$RUNNER_TEMP/dhamma-audio-release.jks"
+          keytool -list -v \
+            -keystore "$RUNNER_TEMP/dhamma-audio-release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" | grep -E "Alias name:|SHA1:|SHA256:"
+
+      - name: Verify Myanmar font asset and Gradle wrapper
         run: |
           test -s app/src/main/assets/fonts/PaOhMyanmarPyum.ttf || {
             echo "::error::Missing PaOhMyanmarPyum.ttf in app/src/main/assets/fonts/."
             exit 1
           }
+          test -s gradlew || { echo "::error::Missing gradlew"; exit 1; }
+          test -s gradle/wrapper/gradle-wrapper.jar || { echo "::error::Missing gradle-wrapper.jar"; exit 1; }
+          chmod +x gradlew
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -45,100 +84,92 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Set up Gradle 9.3.1
+      - name: Cache Gradle packages
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+
+      - name: Resolve monotonic versionCode
+        id: version
+        run: |
+          BASE_CODE=3
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          INPUT_CODE="${{ github.event.inputs.version_code }}"
+          INPUT_NAME="${{ github.event.inputs.version_name }}"
+          if [ -n "$INPUT_CODE" ]; then
+            VCODE="$INPUT_CODE"
+          else
+            VCODE=$((BASE_CODE + RUN_NUM))
+          fi
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+          if [ -n "$INPUT_NAME" ]; then
+            echo "version_name=$INPUT_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "version_name=1.0.0" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Using applicationId=com.aistudio.dhammaaudio.kmpzqx versionCode=$VCODE"
 
       - name: Compile Kotlin and run unit tests
         run: |
-          gradle :app:compileDebugKotlin :app:testDebugUnitTest --stacktrace --info > build-test.log 2>&1 || {
+          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest \
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PversionName="${{ steps.version.outputs.version_name }}" \
+            --stacktrace --info > build-test.log 2>&1 || {
             tail -n 160 build-test.log
             exit 1
           }
 
-      - name: Build installable Debug APK
-        run: |
-          gradle :app:assembleDebug --stacktrace > build-debug.log 2>&1 || {
-            tail -n 160 build-debug.log
-            exit 1
-          }
-
-      - name: Verify single installable Debug APK
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
-        run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK" || {
-            echo "::error::APK was not generated at $APK."
-            exit 1
-          }
-          rm -rf downloads
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          "$AAPT2" dump badging "$APK" | grep -E "package:|sdkVersion|targetSdk|application:|launchable-activity|testOnly"
-          ls -lh "$APK"
-
-      - name: Upload installable Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: DHAMMA-AUDIO-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Decode optional release keystore
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.jks
-            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
-          else
-            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
-            echo "::notice::No release keystore secret configured; installable Debug APK is available."
-          fi
-
       - name: Build signed Release APK
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: github.event_name != 'pull_request'
         env:
-          KEYSTORE_PATH: release.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/dhamma-audio-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle :app:assembleRelease --stacktrace > build-release.log 2>&1 || {
+          ./gradlew :app:assembleRelease \
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            -PversionName="${{ steps.version.outputs.version_name }}" \
+            --stacktrace > build-release.log 2>&1 || {
             tail -n 160 build-release.log
             exit 1
           }
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/DHAMMA-AUDIO.apk
 
-      - name: Upload signed Release APK
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+      - name: Verify signed Release APK (DHAMMA-AUDIO.apk)
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          APK="app/build/outputs/apk/release/DHAMMA-AUDIO.apk"
+          test -s "$APK" || { echo "::error::Release APK not found."; exit 1; }
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          BADGING="$("$AAPT2" dump badging "$APK")"
+          echo "$BADGING" | grep -E "package:|sdkVersion|targetSdk|application:|launchable-activity"
+          echo "$BADGING" | grep -q "name='com.aistudio.dhammaaudio.kmpzqx'" || {
+            echo "::error::Unexpected package name in APK."
+            exit 1
+          }
+          if echo "$BADGING" | grep -q "testOnly='-1'"; then
+            echo "::error::Release APK must not have testOnly=true."
+            exit 1
+          fi
+          ls -lh "$APK"
+
+      - name: Upload signed Release APK (DHAMMA-AUDIO.apk)
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: DHAMMA-AUDIO-PRO-RELEASE-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: DHAMMA-AUDIO.apk
+          path: app/build/outputs/apk/release/DHAMMA-AUDIO.apk
           if-no-files-found: error
           retention-days: 30
-
-      - name: Attach signed APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: app/build/outputs/apk/release/*.apk
-          generate_release_notes: true
-
-      - name: Cleanup release keystore
-        if: always()
-        run: rm -f app/release.jks
 
       - name: Upload Android build logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: DHAMMA-AUDIO-PRO-BUILD-LOGS
+          name: DHAMMA-AUDIO-BUILD-LOGS
           path: '*.log'
           if-no-files-found: ignore
           retention-days: 14

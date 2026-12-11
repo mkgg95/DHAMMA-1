@@ -6,10 +6,13 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.dhammaaudiopro.data.local.DhammaDatabase
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * WorkManager worker for persistent, verified offline Dhamma audio downloads inside
@@ -67,122 +70,126 @@ class AudioDownloadWorker(
 
         val existingBytes = if (partFile.exists()) partFile.length() else 0L
 
-        val conn = try {
-            openAudioConnection(remoteUrl, existingBytes)
-        } catch (_: Exception) {
-            return if (runAttemptCount >= 2) {
-                downloadDao.updateState(rawAudioId, "failed", 0, partFile.length(), 0L, "", "ကွန်ရက်ချိတ်ဆက်မှု မအောင်မြင်ပါ")
-                Result.failure(workDataOf(KEY_ERROR to "NETWORK_ERROR"))
-            } else {
-                Result.retry()
-            }
-        }
+        return downloadSemaphore.withPermit {
+            if (isStopped) return@withPermit Result.retry()
 
-        return try {
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_FORBIDDEN) {
-                partFile.delete()
-                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင်မတွေ့ရှိပါ")
-                return Result.failure(workDataOf(KEY_ERROR to "HTTP_$code"))
-            }
-            val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                return Result.retry()
-            }
-
-            val contentType = (conn.contentType ?: "audio/mpeg").lowercase()
-            if (contentType.contains("text/html") ||
-                contentType.contains("application/json") ||
-                contentType.contains("text/plain") ||
-                contentType.contains("application/xml")
-            ) {
-                partFile.delete()
-                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အမျိုးအစား မမှန်ကန်ပါ")
-                return Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_TYPE"))
-            }
-
-            val contentLength = conn.contentLengthLong
-            val expectedTotal = when {
-                append && contentLength > 0L -> existingBytes + contentLength
-                !append && contentLength > 0L -> contentLength
-                else -> -1L
-            }
-
-            if (expectedTotal > 0L) {
-                val needed = (expectedTotal - (if (append) existingBytes else 0L)).coerceAtLeast(0L)
-                if (availableBytes - needed < SAFETY_BUFFER_BYTES) {
-                    downloadDao.updateState(rawAudioId, "failed", 0, existingBytes, expectedTotal, "", "ဖုန်းသိုလှောင်မှု မလုံလောက်ပါ")
-                    return Result.failure(workDataOf(KEY_ERROR to "LOW_STORAGE"))
+            val conn = try {
+                openAudioConnection(remoteUrl, existingBytes)
+            } catch (_: Exception) {
+                return@withPermit if (runAttemptCount >= 2) {
+                    downloadDao.updateState(rawAudioId, "failed", 0, partFile.length(), 0L, "", "ကွန်ရက်ချိတ်ဆက်မှု မအောင်မြင်ပါ")
+                    Result.failure(workDataOf(KEY_ERROR to "NETWORK_ERROR"))
+                } else {
+                    Result.retry()
                 }
             }
 
-            var downloaded = if (append) existingBytes else 0L
-            var lastEmitPct = -1
-            var lastDbEmitTime = 0L
+            try {
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_FORBIDDEN) {
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင်မတွေ့ရှိပါ")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "HTTP_$code"))
+                }
+                val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    return@withPermit Result.retry()
+                }
 
-            conn.inputStream.use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var read: Int
-                    while (input.read(buffer).also { read = it } != -1) {
-                        if (isStopped) {
-                            val pct = if (expectedTotal > 0L) ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99) else 0
-                            downloadDao.updateState(rawAudioId, "paused", pct, downloaded, expectedTotal.coerceAtLeast(0L), "", null)
-                            return Result.retry()
-                        }
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (expectedTotal > 0L) {
-                            val pct = ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99)
-                            if (pct != lastEmitPct && (pct - lastEmitPct >= 2 || now - lastDbEmitTime > 450L)) {
-                                lastEmitPct = pct
-                                lastDbEmitTime = now
-                                downloadDao.updateState(rawAudioId, "downloading", pct, downloaded, expectedTotal, "", null)
-                            }
-                        } else if (now - lastDbEmitTime > 800L) {
-                            lastDbEmitTime = now
-                            downloadDao.updateState(rawAudioId, "downloading", 10, downloaded, 0L, "", null)
-                        }
+                val contentType = (conn.contentType ?: "audio/mpeg").lowercase()
+                if (contentType.contains("text/html") ||
+                    contentType.contains("application/json") ||
+                    contentType.contains("text/plain") ||
+                    contentType.contains("application/xml")
+                ) {
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အမျိုးအစား မမှန်ကန်ပါ")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_TYPE"))
+                }
+
+                val contentLength = conn.contentLengthLong
+                val expectedTotal = when {
+                    append && contentLength > 0L -> existingBytes + contentLength
+                    !append && contentLength > 0L -> contentLength
+                    else -> -1L
+                }
+
+                if (expectedTotal > 0L) {
+                    val needed = (expectedTotal - (if (append) existingBytes else 0L)).coerceAtLeast(0L)
+                    if (availableBytes - needed < SAFETY_BUFFER_BYTES) {
+                        downloadDao.updateState(rawAudioId, "failed", 0, existingBytes, expectedTotal, "", "ဖုန်းသိုလှောင်မှု မလုံလောက်ပါ")
+                        return@withPermit Result.failure(workDataOf(KEY_ERROR to "LOW_STORAGE"))
                     }
-                    output.fd.sync()
                 }
-            }
 
-            val actualSize = partFile.length()
-            if (actualSize < MIN_VALID_AUDIO_BYTES) {
-                partFile.delete()
-                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင် ပျက်စီးနေပါသည်")
-                return Result.failure(workDataOf(KEY_ERROR to "EMPTY_OR_CORRUPT_FILE"))
-            }
-            if (expectedTotal > 0L && actualSize < expectedTotal) {
-                return Result.retry()
-            }
+                var downloaded = if (append) existingBytes else 0L
+                var lastEmitPct = -1
+                var lastDbEmitTime = 0L
 
-            val isExplicitAudioMime = contentType.startsWith("audio/") || contentType.contains("ogg")
-            if (!looksLikeValidAudioHeader(partFile) && !isExplicitAudioMime) {
-                partFile.delete()
-                downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အစစ် မဟုတ်ပါ")
-                return Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_HEADER"))
-            }
+                BufferedInputStream(conn.inputStream, IO_BUFFER_BYTES).use { input ->
+                    FileOutputStream(partFile, append).use { output ->
+                        val buffer = ByteArray(IO_BUFFER_BYTES)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            if (isStopped) {
+                                val pct = if (expectedTotal > 0L) ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99) else 0
+                                downloadDao.updateState(rawAudioId, "paused", pct, downloaded, expectedTotal.coerceAtLeast(0L), "", null)
+                                return@withPermit Result.retry()
+                            }
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (expectedTotal > 0L) {
+                                val pct = ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99)
+                                if (pct != lastEmitPct && (pct - lastEmitPct >= 3 || now - lastDbEmitTime > 750L)) {
+                                    lastEmitPct = pct
+                                    lastDbEmitTime = now
+                                    downloadDao.updateState(rawAudioId, "downloading", pct, downloaded, expectedTotal, "", null)
+                                }
+                            } else if (now - lastDbEmitTime > 1000L) {
+                                lastDbEmitTime = now
+                                downloadDao.updateState(rawAudioId, "downloading", 10, downloaded, 0L, "", null)
+                            }
+                        }
+                        output.fd.sync()
+                    }
+                }
 
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile) || !finalFile.exists() || finalFile.length() != actualSize) {
-                downloadDao.updateState(rawAudioId, "failed", 0, actualSize, actualSize, "", "ဖိုင်သိမ်းဆည်း၍ မရပါ")
-                return Result.failure(workDataOf(KEY_ERROR to "FILE_COMMIT_FAILED"))
-            }
+                val actualSize = partFile.length()
+                if (actualSize < MIN_VALID_AUDIO_BYTES) {
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင် ပျက်စီးနေပါသည်")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "EMPTY_OR_CORRUPT_FILE"))
+                }
+                if (expectedTotal > 0L && actualSize < expectedTotal) {
+                    return@withPermit Result.retry()
+                }
 
-            downloadDao.updateState(rawAudioId, "completed", 100, actualSize, actualSize, finalFile.absolutePath, null)
-            Result.success(workDataOf(KEY_LOCAL_PATH to finalFile.absolutePath, KEY_BYTES to actualSize))
-        } catch (e: Exception) {
-            if (runAttemptCount >= 2) {
-                downloadDao.updateState(rawAudioId, "failed", 0, partFile.length(), 0L, "", "ကွန်ရက်ချိတ်ဆက်မှု မအောင်မြင်ပါ")
-                Result.failure(workDataOf(KEY_ERROR to (e.message ?: "NETWORK_ERROR")))
-            } else {
-                Result.retry()
+                val isExplicitAudioMime = contentType.startsWith("audio/") || contentType.contains("ogg")
+                if (!looksLikeValidAudioHeader(partFile) && !isExplicitAudioMime) {
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အစစ် မဟုတ်ပါ")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_HEADER"))
+                }
+
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile) || !finalFile.exists() || finalFile.length() != actualSize) {
+                    downloadDao.updateState(rawAudioId, "failed", 0, actualSize, actualSize, "", "ဖိုင်သိမ်းဆည်း၍ မရပါ")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "FILE_COMMIT_FAILED"))
+                }
+
+                downloadDao.updateState(rawAudioId, "completed", 100, actualSize, actualSize, finalFile.absolutePath, null)
+                Result.success(workDataOf(KEY_LOCAL_PATH to finalFile.absolutePath, KEY_BYTES to actualSize))
+            } catch (e: Exception) {
+                if (runAttemptCount >= 2) {
+                    downloadDao.updateState(rawAudioId, "failed", 0, partFile.length(), 0L, "", "ကွန်ရက်ချိတ်ဆက်မှု မအောင်မြင်ပါ")
+                    Result.failure(workDataOf(KEY_ERROR to (e.message ?: "NETWORK_ERROR")))
+                } else {
+                    Result.retry()
+                }
+            } finally {
+                conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -278,5 +285,7 @@ class AudioDownloadWorker(
         private const val MIN_FREE_BYTES = 100L * 1024L * 1024L
         private const val SAFETY_BUFFER_BYTES = 32L * 1024L * 1024L
         private const val MIN_VALID_AUDIO_BYTES = 1024L
+        private const val IO_BUFFER_BYTES = 32 * 1024
+        private val downloadSemaphore = Semaphore(2)
     }
 }

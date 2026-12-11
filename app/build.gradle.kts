@@ -5,15 +5,24 @@ plugins {
 }
 
 android {
-    namespace = "com.dhammaaudiopro"
+    namespace = "com.dhammaaudio.kmpzqx"
     compileSdk = 36
+
+    val baseVersionCode = 3
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+    val requestedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull()
+        ?: System.getenv("VERSION_CODE")?.toIntOrNull()
+    val resolvedVersionCode = (requestedVersionCode ?: (baseVersionCode + ciRunNumber)).coerceAtLeast(baseVersionCode)
+    val resolvedVersionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
+        ?: "1.0.0"
 
     defaultConfig {
         applicationId = "com.aistudio.dhammaaudio.kmpzqx"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -21,36 +30,42 @@ android {
         }
     }
 
+    val stableKeystorePath = System.getenv("KEYSTORE_PATH")
+    val stableKeystoreFile = stableKeystorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
+    val hasStableSigning = stableKeystoreFile?.exists() == true &&
+        !System.getenv("KEYSTORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("KEY_ALIAS").isNullOrBlank() &&
+        !System.getenv("KEY_PASSWORD").isNullOrBlank()
+
+    val repoDebugKeystoreFile = rootProject.file("debug.keystore")
+    val hasRepoDebugKeystore = repoDebugKeystoreFile.exists()
+
     signingConfigs {
-        create("debugConfig") {
-            val ks = file("${rootDir}/debug.keystore")
-            if (ks.exists()) {
-                storeFile = ks
+        create("stableConfig") {
+            if (hasStableSigning) {
+                storeFile = stableKeystoreFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+        create("repoDebugConfig") {
+            if (hasRepoDebugKeystore) {
+                storeFile = repoDebugKeystoreFile
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
-            }
-        }
-        create("releaseConfig") {
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank()) {
-                val ks = file(ksPath)
-                if (ks.exists()) {
-                    storeFile = ks
-                    storePassword = System.getenv("KEYSTORE_PASSWORD")
-                    keyAlias = System.getenv("KEY_ALIAS")
-                    keyPassword = System.getenv("KEY_PASSWORD")
-                }
             }
         }
     }
 
     buildTypes {
         release {
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
-                signingConfig = signingConfigs.getByName("releaseConfig")
+            when {
+                hasStableSigning -> signingConfig = signingConfigs.getByName("stableConfig")
+                hasRepoDebugKeystore -> signingConfig = signingConfigs.getByName("repoDebugConfig")
             }
+            isDebuggable = false
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -58,9 +73,9 @@ android {
             )
         }
         debug {
-            val ks = file("${rootDir}/debug.keystore")
-            if (ks.exists()) {
-                signingConfig = signingConfigs.getByName("debugConfig")
+            when {
+                hasStableSigning -> signingConfig = signingConfigs.getByName("stableConfig")
+                hasRepoDebugKeystore -> signingConfig = signingConfigs.getByName("repoDebugConfig")
             }
         }
     }
@@ -78,6 +93,13 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all {
+                val cachedJar = file("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar")
+                if (cachedJar.exists()) {
+                    it.systemProperty("robolectric.offline", "true")
+                    it.systemProperty("robolectric.dependency.dir", cachedJar.parentFile.absolutePath)
+                }
+            }
         }
     }
 
@@ -137,6 +159,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.work.testing)
 }
 
 // Firebase configuration disabled for local-only build.

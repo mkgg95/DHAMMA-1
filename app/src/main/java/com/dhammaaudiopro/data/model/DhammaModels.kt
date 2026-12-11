@@ -428,3 +428,127 @@ object DhammaCatalogConstants {
 
     val PLAYBACK_SPEEDS: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 }
+
+enum class EventSourcePlatform(val label: String) {
+    YOUTUBE("YouTube"),
+    FACEBOOK("Facebook"),
+    WEBSITE("Website")
+}
+
+enum class EventVerificationStatus {
+    PENDING,
+    VERIFIED,
+    REJECTED,
+    HIDDEN
+}
+
+enum class EventLifecycleStatus(val label: String) {
+    LIVE_NOW("တိုက်ရိုက် LIVE"),
+    TODAY("ယနေ့ အစီအစဉ်"),
+    UPCOMING("မကြာမီ ကျင်းပမည်"),
+    COMPLETED("ပြီးဆုံးပြီး"),
+    POSTPONED("ရွှေ့ဆိုင်း"),
+    CANCELLED("ပယ်ဖျက်")
+}
+
+enum class EventFilterTab(val label: String) {
+    ALL("အားလုံး"),
+    LIVE_NOW("Live နေသည်"),
+    TODAY("ယနေ့"),
+    UPCOMING("မကြာမီ"),
+    COMPLETED("ပြီးဆုံးပြီး")
+}
+
+data class DhammaEvent(
+    val id: String,
+    val dedupKey: String,
+    val title: String,
+    val sayadawName: String,
+    val eventDateText: String = "",
+    val startTimeEpochMs: Long = 0L,
+    val endTimeEpochMs: Long = 0L,
+    val timezoneId: String = "Asia/Yangon",
+    val location: String = "",
+    val organizer: String = "",
+    val description: String = "",
+    val posterUrl: String = "",
+    val sourcePlatform: EventSourcePlatform = EventSourcePlatform.WEBSITE,
+    val sourcePageName: String = "",
+    val sourceUrl: String = "",
+    val liveUrl: String = "",
+    val verificationStatus: EventVerificationStatus = EventVerificationStatus.PENDING,
+    val lifecycleStatus: EventLifecycleStatus = EventLifecycleStatus.UPCOMING,
+    val pinned: Boolean = false,
+    val discoveredAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val reminderEnabled: Boolean = false
+)
+
+enum class AdminTab(val label: String) {
+    PENDING("စိစစ်ရန်"),
+    VERIFIED("အတည်ပြုပြီး"),
+    REJECTED("ပယ်ချထား"),
+    HIDDEN("ဖျောက်ထား"),
+    SOURCES("ရင်းမြစ်များ"),
+    LOGS("မှတ်တမ်း")
+}
+
+data class AdminSession(
+    val email: String,
+    val role: String = "ADMIN",
+    val expiresAtEpochMs: Long = 0L,
+    val serverBaseUrl: String
+)
+
+data class EventSourceConfig(
+    val id: String,
+    val name: String,
+    val platform: EventSourcePlatform = EventSourcePlatform.YOUTUBE,
+    val channelOrPageId: String = "",
+    val feedOrPageUrl: String = "",
+    val keywordsFilter: String = "",
+    val active: Boolean = true,
+    val lastPolledAt: Long = 0L,
+    val createdAt: Long = 0L
+)
+
+data class DiscoveryLogEntry(
+    val id: String,
+    val sourceId: String,
+    val sourceName: String = "",
+    val ranAt: Long = 0L,
+    val fetchedCount: Int = 0,
+    val insertedCount: Int = 0,
+    val dedupedCount: Int = 0,
+    val status: String = "SUCCESS",
+    val errorMessage: String = ""
+)
+
+data class AdminDiscoveryResult(
+    val sourcesChecked: Int,
+    val fetchedTotal: Int,
+    val insertedTotal: Int,
+    val dedupedTotal: Int,
+    val logs: List<DiscoveryLogEntry>
+)
+
+data class AdminEventDraft(
+    val id: String? = null,
+    val title: String = "",
+    val sayadawName: String = "",
+    val eventDateText: String = "",
+    val startTimeEpochMs: Long = 0L,
+    val endTimeEpochMs: Long = 0L,
+    val location: String = "",
+    val organizer: String = "",
+    val description: String = "",
+    val posterUrl: String = "",
+    val sourcePlatform: EventSourcePlatform = EventSourcePlatform.YOUTUBE,
+    val sourcePageName: String = "",
+    val sourceUrl: String = "",
+    val liveUrl: String = "",
+    val verificationStatus: EventVerificationStatus = EventVerificationStatus.PENDING,
+    val lifecycleStatus: EventLifecycleStatus = EventLifecycleStatus.UPCOMING,
+    val pinned: Boolean = false
+)
+

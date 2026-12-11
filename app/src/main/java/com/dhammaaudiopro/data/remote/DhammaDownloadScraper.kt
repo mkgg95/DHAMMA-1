@@ -108,8 +108,21 @@ object DhammaDownloadScraper {
             }
             val code = conn.responseCode
             if (code !in 200..299) return@withContext null
-            val bytes = conn.inputStream.use { it.readBytes() }
-            if (bytes.size > 10 * 1024 * 1024) return@withContext null
+            val maxBytes = 8 * 1024 * 1024
+            if (conn.contentLengthLong > maxBytes) return@withContext null
+            val bytes = conn.inputStream.buffered(16 * 1024).use { input ->
+                val out = java.io.ByteArrayOutputStream(32 * 1024)
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return@withContext null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
             val charset = detectCharset(conn.contentType)
             val html = String(bytes, charset)
             val finalUrl = normalizeHttps(conn.url.toString()) ?: safeUrl
@@ -190,7 +203,10 @@ object DhammaDownloadScraper {
     }
 
     private fun sanitizeText(raw: String): String =
-        raw.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+        raw.replace(Regex("[\\u200B\\u200C\\u200D\\uFEFF\\u00AD\\u2060]"), "")
+            .replace('\u00A0', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     private fun humanizeSlug(filename: String): String {
         val noExt = filename.replace(Regex("\\.(htm|html|mp3|m4a|wma|wav|ogg)$", RegexOption.IGNORE_CASE), "")
@@ -313,12 +329,19 @@ object DhammaDownloadScraper {
         var currentSection: String? = null
 
         for (block in doc.select("h1, h2, h3, h4, p, td, li")) {
-            if (block.tagName().equals("td", ignoreCase = true) && block.select("table, p").isNotEmpty()) {
-                continue
+            val tag = block.tagName().lowercase()
+            if (tag == "td") {
+                val hasNested = block.getElementsByTag("table").any { it !== block } ||
+                    block.getElementsByTag("p").any { it !== block }
+                if (hasNested) continue
             }
-            val audioAnchors = block.select("a[href]").filter { AUDIO_EXT_RE.containsMatchIn(it.attr("href").trim()) }
+            val blockAnchors = block.getElementsByTag("a")
+            val audioAnchors = blockAnchors.filter { a ->
+                a.hasAttr("href") && AUDIO_EXT_RE.containsMatchIn(a.attr("href").trim())
+            }
             if (audioAnchors.isEmpty()) {
-                if (block.select("a[href]").isEmpty()) {
+                val hasAnyHref = blockAnchors.any { it.hasAttr("href") }
+                if (!hasAnyHref) {
                     val heading = sanitizeText(block.text())
                     val low = heading.lowercase()
                     if (heading.length in 4..140 &&
@@ -326,8 +349,13 @@ object DhammaDownloadScraper {
                         !low.contains("copyright") &&
                         !low.contains("adobe")
                     ) {
-                        val isBoldOrHeader = block.tagName().lowercase() in setOf("h1", "h2", "h3", "h4") ||
-                            block.select("b, strong, font[size=4], font[size=5], font[size=6]").isNotEmpty()
+                        val isBoldOrHeader = tag in setOf("h1", "h2", "h3", "h4") ||
+                            block.getElementsByTag("b").isNotEmpty() ||
+                            block.getElementsByTag("strong").isNotEmpty() ||
+                            block.getElementsByTag("font").any { f ->
+                                val sz = f.attr("size")
+                                sz == "4" || sz == "5" || sz == "6"
+                            }
                         if (isBoldOrHeader) currentSection = heading
                     }
                 }

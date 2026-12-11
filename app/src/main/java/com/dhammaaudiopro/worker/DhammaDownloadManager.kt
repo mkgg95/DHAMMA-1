@@ -12,13 +12,17 @@ import java.io.File
 
 class DhammaDownloadManager(context: Context) {
 
-    private val workManager: WorkManager = WorkManager.getInstance(context.applicationContext)
-    private val offlineDir: File = File(context.applicationContext.filesDir, "dhamma_offline").apply {
+    private val appContext: Context = context.applicationContext
+    private val workManager: WorkManager? by lazy {
+        runCatching { WorkManager.getInstance(appContext) }.getOrNull()
+    }
+    private val offlineDir: File = File(appContext.filesDir, "dhamma_offline").apply {
         mkdirs()
     }
 
     fun enqueueSingle(audioId: String, remoteUrl: String, wifiOnly: Boolean = false) {
         val safeId = sanitizeId(audioId) ?: return
+        val wm = workManager ?: return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .setRequiresStorageNotLow(true)
@@ -36,7 +40,7 @@ class DhammaDownloadManager(context: Context) {
             .addTag("dhamma_tag_$safeId")
             .build()
 
-        workManager.enqueueUniqueWork(
+        wm.enqueueUniqueWork(
             uniqueWorkName(safeId),
             ExistingWorkPolicy.KEEP,
             request
@@ -45,16 +49,16 @@ class DhammaDownloadManager(context: Context) {
 
     fun pause(audioId: String) {
         val safeId = sanitizeId(audioId) ?: return
-        workManager.cancelUniqueWork(uniqueWorkName(safeId))
+        workManager?.cancelUniqueWork(uniqueWorkName(safeId))
     }
 
     fun pauseAll() {
-        workManager.cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
+        workManager?.cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
     }
 
     fun cancel(audioId: String) {
         val safeId = sanitizeId(audioId) ?: return
-        workManager.cancelUniqueWork(uniqueWorkName(safeId))
+        workManager?.cancelUniqueWork(uniqueWorkName(safeId))
         for (ext in SUPPORTED_EXTS) {
             File(offlineDir, "$safeId.$ext.part").delete()
         }
@@ -62,7 +66,7 @@ class DhammaDownloadManager(context: Context) {
 
     fun deleteOfflineFile(audioId: String) {
         val safeId = sanitizeId(audioId) ?: return
-        workManager.cancelUniqueWork(uniqueWorkName(safeId))
+        workManager?.cancelUniqueWork(uniqueWorkName(safeId))
         for (ext in SUPPORTED_EXTS) {
             File(offlineDir, "$safeId.$ext").delete()
             File(offlineDir, "$safeId.$ext.part").delete()
@@ -70,7 +74,7 @@ class DhammaDownloadManager(context: Context) {
     }
 
     fun deleteAllOfflineFiles() {
-        workManager.cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
+        workManager?.cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
         offlineDir.listFiles()?.forEach { it.delete() }
     }
 
@@ -83,6 +87,28 @@ class DhammaDownloadManager(context: Context) {
             }
         }
         return null
+    }
+
+    fun getVerifiedLocalFilesMap(): Map<String, File> {
+        val files = offlineDir.listFiles() ?: return emptyMap()
+        val result = HashMap<String, File>(files.size)
+        for (f in files) {
+            if (!f.isFile || f.length() < MIN_VALID_AUDIO_BYTES) continue
+            val name = f.name
+            if (name.endsWith(".part")) continue
+            val dot = name.lastIndexOf('.')
+            if (dot <= 0) continue
+            val ext = name.substring(dot + 1).lowercase()
+            if (ext in SUPPORTED_EXTS) {
+                result[name.substring(0, dot)] = f
+            }
+        }
+        return result
+    }
+
+    fun findVerifiedFile(filesById: Map<String, File>, audioId: String): File? {
+        val safeId = sanitizeId(audioId) ?: return null
+        return filesById[safeId]
     }
 
     fun getAvailableBytes(): Long {

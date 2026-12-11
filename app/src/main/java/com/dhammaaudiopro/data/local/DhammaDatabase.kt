@@ -12,6 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
@@ -177,9 +179,75 @@ data class AppSettingsEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "dhamma_events",
+    indices = [
+        Index(value = ["dedupKey"], unique = true),
+        Index(value = ["verificationStatus", "startTimeEpochMs"]),
+        Index(value = ["lifecycleStatus"])
+    ]
+)
+data class DhammaEventEntity(
+    @PrimaryKey val id: String,
+    val dedupKey: String,
+    val title: String,
+    val sayadawName: String,
+    val eventDateText: String = "",
+    val startTimeEpochMs: Long = 0L,
+    val endTimeEpochMs: Long = 0L,
+    val timezoneId: String = "Asia/Yangon",
+    val location: String = "",
+    val organizer: String = "",
+    val description: String = "",
+    val posterUrl: String = "",
+    val sourcePlatform: String = "WEBSITE",
+    val sourcePageName: String = "",
+    val sourceUrl: String = "",
+    val liveUrl: String = "",
+    val verificationStatus: String = "PENDING",
+    val lifecycleStatus: String = "UPCOMING",
+    val pinned: Boolean = false,
+    val discoveredAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+@Entity(tableName = "event_reminders")
+data class EventReminderEntity(
+    @PrimaryKey val eventId: String,
+    val scheduledAtMs: Long,
+    val leadMinutes: Int = 30,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class CategoryCountRow(
     val categoryId: String,
     val count: Int
+)
+
+data class SuttaCountsRow(
+    val parittaCount: Int,
+    val mangalaCount: Int,
+    val ratanaCount: Int,
+    val mettaCount: Int,
+    val dhammacakkaCount: Int
+)
+
+data class AudioSearchIndexRow(
+    val id: String,
+    val title: String,
+    val sayadawId: String,
+    val sayadawName: String,
+    val section: String?,
+    val categoryId: String,
+    val categoryName: String,
+    val sourceName: String,
+    val searchBlob: String,
+    val publishedDate: Long
+)
+
+data class SayadawSlugRow(
+    val id: String,
+    val englishSlug: String
 )
 
 @Dao
@@ -238,6 +306,9 @@ interface CatalogDao {
 
     @Query("UPDATE sayadaws SET pageUrl = :pageUrl WHERE id = :id AND pageUrl = ''")
     suspend fun updateSayadawPageUrlIfBlank(id: String, pageUrl: String)
+
+    @Query("UPDATE sayadaws SET photoUrl = :photoUrl WHERE id = :id AND photoUrl = ''")
+    suspend fun updateSayadawPhotoIfBlank(id: String, photoUrl: String)
 
     @Query(
         "UPDATE sayadaws SET " +
@@ -302,11 +373,48 @@ interface CatalogDao {
     suspend fun countKeywordMatches(keyword: String): Int
 
     @Query(
+        "SELECT " +
+            "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :paritta || '%' OR title LIKE '%' || :paritta || '%' THEN 1 ELSE 0 END), 0) AS parittaCount, " +
+            "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :mangala || '%' OR title LIKE '%' || :mangala || '%' THEN 1 ELSE 0 END), 0) AS mangalaCount, " +
+            "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :ratana || '%' OR title LIKE '%' || :ratana || '%' THEN 1 ELSE 0 END), 0) AS ratanaCount, " +
+            "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :metta || '%' OR title LIKE '%' || :metta || '%' THEN 1 ELSE 0 END), 0) AS mettaCount, " +
+            "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :dhammacakka || '%' OR title LIKE '%' || :dhammacakka || '%' THEN 1 ELSE 0 END), 0) AS dhammacakkaCount " +
+            "FROM dhamma_audios"
+    )
+    suspend fun countHomeSuttasSinglePass(
+        paritta: String,
+        mangala: String,
+        ratana: String,
+        metta: String,
+        dhammacakka: String
+    ): SuttaCountsRow
+
+    @Query(
         "SELECT * FROM dhamma_audios " +
             "WHERE searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%' " +
             "ORDER BY publishedDate DESC LIMIT :limit"
     )
     suspend fun searchByKeyword(keyword: String, limit: Int = 20): List<DhammaAudioEntity>
+
+    @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(MAX(publishedDate), 0) || ':' || COALESCE(SUM(LENGTH(title)), 0) " +
+            "FROM dhamma_audios"
+    )
+    suspend fun getAudioIndexSignature(): String?
+
+    @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(englishSlug)), 0) FROM sayadaws"
+    )
+    suspend fun getSayadawIndexSignature(): String?
+
+    @Query(
+        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate " +
+            "FROM dhamma_audios ORDER BY publishedDate DESC"
+    )
+    suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
+
+    @Query("SELECT id, englishSlug FROM sayadaws WHERE englishSlug != ''")
+    suspend fun loadSayadawSlugs(): List<SayadawSlugRow>
 }
 
 @Dao
@@ -424,6 +532,40 @@ interface AppSettingsDao {
     suspend fun upsert(settings: AppSettingsEntity)
 }
 
+@Dao
+interface DhammaEventDao {
+    @Query(
+        "SELECT * FROM dhamma_events " +
+            "WHERE verificationStatus = 'VERIFIED' " +
+            "ORDER BY pinned DESC, startTimeEpochMs ASC, updatedAt DESC"
+    )
+    fun observeVerifiedEvents(): Flow<List<DhammaEventEntity>>
+
+    @Query("SELECT * FROM dhamma_events ORDER BY updatedAt DESC")
+    suspend fun getAllOnce(): List<DhammaEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEvents(events: List<DhammaEventEntity>)
+
+    @Query("DELETE FROM dhamma_events WHERE id NOT IN (:keepIds) AND verificationStatus = 'VERIFIED'")
+    suspend fun deleteVerifiedNotIn(keepIds: List<String>)
+
+    @Query("DELETE FROM dhamma_events WHERE verificationStatus != 'VERIFIED' AND updatedAt < :olderThanMs")
+    suspend fun pruneUnverifiedOlderThan(olderThanMs: Long)
+
+    @Query("SELECT * FROM event_reminders")
+    fun observeReminders(): Flow<List<EventReminderEntity>>
+
+    @Query("SELECT * FROM event_reminders WHERE eventId = :eventId LIMIT 1")
+    suspend fun getReminder(eventId: String): EventReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReminder(reminder: EventReminderEntity)
+
+    @Query("DELETE FROM event_reminders WHERE eventId = :eventId")
+    suspend fun deleteReminder(eventId: String)
+}
+
 @Database(
     entities = [
         CategoryEntity::class,
@@ -434,9 +576,11 @@ interface AppSettingsDao {
         DownloadEntity::class,
         PlaybackProgressEntity::class,
         SearchHistoryEntity::class,
-        AppSettingsEntity::class
+        AppSettingsEntity::class,
+        DhammaEventEntity::class,
+        EventReminderEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class DhammaDatabase : RoomDatabase() {
@@ -447,10 +591,64 @@ abstract class DhammaDatabase : RoomDatabase() {
     abstract fun playbackProgressDao(): PlaybackProgressDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun appSettingsDao(): AppSettingsDao
+    abstract fun dhammaEventDao(): DhammaEventDao
 
     companion object {
         @Volatile
         private var INSTANCE: DhammaDatabase? = null
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dhamma_events` (
+                        `id` TEXT NOT NULL,
+                        `dedupKey` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `sayadawName` TEXT NOT NULL,
+                        `eventDateText` TEXT NOT NULL,
+                        `startTimeEpochMs` INTEGER NOT NULL,
+                        `endTimeEpochMs` INTEGER NOT NULL,
+                        `timezoneId` TEXT NOT NULL,
+                        `location` TEXT NOT NULL,
+                        `organizer` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `posterUrl` TEXT NOT NULL,
+                        `sourcePlatform` TEXT NOT NULL,
+                        `sourcePageName` TEXT NOT NULL,
+                        `sourceUrl` TEXT NOT NULL,
+                        `liveUrl` TEXT NOT NULL,
+                        `verificationStatus` TEXT NOT NULL,
+                        `lifecycleStatus` TEXT NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `discoveredAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_dhamma_events_dedupKey` ON `dhamma_events` (`dedupKey`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_dhamma_events_verificationStatus_startTimeEpochMs` ON `dhamma_events` (`verificationStatus`, `startTimeEpochMs`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_dhamma_events_lifecycleStatus` ON `dhamma_events` (`lifecycleStatus`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `event_reminders` (
+                        `eventId` TEXT NOT NULL,
+                        `scheduledAtMs` INTEGER NOT NULL,
+                        `leadMinutes` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`eventId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): DhammaDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -459,7 +657,17 @@ abstract class DhammaDatabase : RoomDatabase() {
                     DhammaDatabase::class.java,
                     "dhamma_audio_pro.db"
                 )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addMigrations(MIGRATION_4_5)
+                    .addCallback(object : Callback() {
+                        override fun onOpen(db: SupportSQLiteDatabase) {
+                            super.onOpen(db)
+                            runCatching {
+                                db.execSQL("PRAGMA busy_timeout=5000")
+                                db.execSQL("PRAGMA synchronous=NORMAL")
+                            }
+                        }
+                    })
                     .build()
                     .also { INSTANCE = it }
             }

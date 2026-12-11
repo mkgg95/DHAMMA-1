@@ -16,12 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -34,14 +32,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,9 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dhammaaudiopro.R
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
@@ -64,10 +59,14 @@ import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AudioTrackRow
+import com.dhammaaudiopro.ui.components.BadgeTone
+import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
+import com.dhammaaudiopro.ui.components.DhammaMiniOrbArrow
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
-import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
+import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.theme.DangerCrimson
@@ -142,14 +141,20 @@ fun TeachersScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var visibleCount by remember(dirQuery, dirSort) { mutableIntStateOf(36) }
 
-    val filtered = remember(allSayadaws, dirQuery, dirSort) {
+    val normalizedSayadaws = remember(allSayadaws) {
+        allSayadaws.map { t ->
+            val hay = BilingualSearchMap.normalizeForSearch("${t.name} ${t.englishSlug} ${t.bio}")
+            Triple(t, hay, BilingualSearchMap.compactForSearch(hay))
+        }
+    }
+
+    val filtered = remember(normalizedSayadaws, dirQuery, dirSort) {
         val expanded = BilingualSearchMap.expandSearchQuery(dirQuery)
         val base = if (expanded.normalized.isEmpty()) {
-            allSayadaws
+            normalizedSayadaws.map { it.first }
         } else {
-            allSayadaws.filter { t ->
-                val hay = BilingualSearchMap.normalizeNfc("${t.name} ${t.englishSlug}")
-                expanded.expandedTokens.any { tok -> tok.length >= 2 && hay.contains(tok) }
+            normalizedSayadaws.mapNotNull { (t, hay, hayCompact) ->
+                if (BilingualSearchMap.matchesNormalized(expanded, hay, hayCompact)) t else null
             }
         }
         when (dirSort) {
@@ -209,29 +214,11 @@ fun TeachersScreen(
         }
 
         item(key = "search") {
-            OutlinedTextField(
+            DhammaSearchBar(
                 value = dirQuery,
                 onValueChange = onDirQueryChange,
-                placeholder = { Text("ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (dirQuery.isNotEmpty()) {
-                        IconButton(onClick = { onDirQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("teachers_search_input")
+                placeholder = "ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...",
+                testTag = "teachers_search_input"
             )
         }
 
@@ -248,7 +235,7 @@ fun TeachersScreen(
             }
         } else if (filtered.isEmpty()) {
             item(key = "empty") {
-                GlassCard {
+                DhammaEmbossedCard(shapeRadius = 18.dp) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -256,7 +243,7 @@ fun TeachersScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "ကိုက်ညီသော ဆရာတော် မတွေ့ရှိပါ။",
+                            text = if (dirQuery.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ" else "ကိုက်ညီသော ဆရာတော် မတွေ့ရှိပါ။",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -264,10 +251,41 @@ fun TeachersScreen(
                 }
             }
         } else {
+            if (dirQuery.isNotBlank()) {
+                item(key = "dir_search_count") {
+                    DhammaEmbossedCard(shapeRadius = 14.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SacredIconBadge(
+                                icon = Icons.Rounded.Search,
+                                tone = BadgeTone.CREAM_MINT,
+                                size = 30.dp,
+                                iconSize = 15.dp
+                            )
+                            Text(
+                                text = "ရှာဖွေမှုရလဒ် - ${formatNumber(filtered.size)} ပါး",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("teachers_search_result_count")
+                            )
+                        }
+                    }
+                }
+            }
             val slice = filtered.take(visibleCount)
-            items(slice, key = { it.id }) { teacher ->
+            items(
+                items = slice,
+                key = { it.id },
+                contentType = { "teacher_dir_row" }
+            ) { teacher ->
                 val isFav = favoriteTeacherIds.contains(teacher.id)
-                GlassCard(
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
                     onClick = { onSelectTeacher(teacher) },
                     modifier = Modifier.testTag("teacher_row_${teacher.id}")
                 ) {
@@ -314,11 +332,10 @@ fun TeachersScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                        DhammaMiniOrbArrow(
+                            icon = Icons.Rounded.ChevronRight,
+                            size = 28.dp,
+                            iconSize = 16.dp
                         )
                     }
                 }
@@ -366,15 +383,22 @@ private fun TeacherDetailContent(
 ) {
     var playlistTargetAudio by remember { mutableStateOf<DhammaAudio?>(null) }
 
-    val filteredAudios = remember(state.allAudios, state.query, state.categoryId) {
-        val qNorm = BilingualSearchMap.normalizeNfc(state.query)
-        state.allAudios.filter { a ->
+    val normalizedDetailAudios = remember(state.allAudios) {
+        state.allAudios.map { a ->
+            val allNorm = BilingualSearchMap.normalizeForSearch(
+                "${a.title} ${a.teacherName} ${a.section.orEmpty()} ${a.categoryName} ${a.sourceName}"
+            )
+            Triple(a, allNorm, BilingualSearchMap.compactForSearch(allNorm))
+        }
+    }
+
+    val filteredAudios = remember(normalizedDetailAudios, state.query, state.categoryId) {
+        val expanded = BilingualSearchMap.expandSearchQuery(state.query)
+        normalizedDetailAudios.mapNotNull { (a, hay, hayCompact) ->
             val catOk = state.categoryId == "all" || a.categoryId == state.categoryId
-            val qOk = qNorm.isEmpty() ||
-                BilingualSearchMap.normalizeNfc(a.title).contains(qNorm) ||
-                BilingualSearchMap.normalizeNfc(a.section.orEmpty()).contains(qNorm) ||
-                BilingualSearchMap.normalizeNfc(a.categoryName).contains(qNorm)
-            catOk && qOk
+            val qOk = expanded.normalized.isEmpty() ||
+                BilingualSearchMap.matchesNormalized(expanded, hay, hayCompact)
+            if (catOk && qOk) a else null
         }
     }
 
@@ -392,31 +416,23 @@ private fun TeacherDetailContent(
             top = 8.dp,
             bottom = (bottomPaddingDp + 24).dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.Top
     ) {
         item(key = "back_row") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
+                DhammaEmbossedSecondaryButton(
                     onClick = onBack,
-                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    text = "ဆရာတော်စာရင်းသို့ ပြန်သွားရန်",
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("teacher_detail_back")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "ဆရာတော်စာရင်းသို့ ပြန်သွားရန်",
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                )
                 IconButton(onClick = onRefresh, enabled = !state.isLoading, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -429,7 +445,10 @@ private fun TeacherDetailContent(
 
         // Profile Card
         item(key = "profile") {
-            GlassCard {
+            DhammaEmbossedCard(
+                shapeRadius = 20.dp,
+                modifier = Modifier.padding(bottom = 14.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -527,27 +546,12 @@ private fun TeacherDetailContent(
         // In-Sayadaw search
         if (state.allAudios.isNotEmpty()) {
             item(key = "detail_search") {
-                OutlinedTextField(
+                DhammaSearchBar(
                     value = state.query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("ဤဆရာတော်၏ တရားတော်များထဲတွင် ရှာဖွေပါ...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = "ဤဆရာတော်၏ တရားတော်များထဲတွင် ရှာဖွေပါ...",
+                    testTag = "teacher_detail_search_input",
+                    modifier = Modifier.padding(bottom = 14.dp)
                 )
             }
 
@@ -560,7 +564,10 @@ private fun TeacherDetailContent(
                         categories.filter { presentCatIds.contains(it.id) }.map { it.id to it.name }
                 }
                 if (chips.size > 2) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    ) {
                         items(chips, key = { it.first }) { (id, label) ->
                             FilterChip(
                                 selected = state.categoryId == id,
@@ -579,7 +586,10 @@ private fun TeacherDetailContent(
 
         if (state.isLoading && state.allAudios.isEmpty()) {
             item(key = "loading") {
-                GlassCard {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -598,7 +608,10 @@ private fun TeacherDetailContent(
             }
         } else if (filteredAudios.isEmpty()) {
             item(key = "empty") {
-                GlassCard {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -606,7 +619,7 @@ private fun TeacherDetailContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "တရားတော် အသံဖိုင် မတွေ့ရှိပါ။",
+                            text = if (state.query.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ" else "တရားတော် အသံဖိုင် မတွေ့ရှိပါ။",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -614,27 +627,56 @@ private fun TeacherDetailContent(
                 }
             }
         } else {
-            item(key = "audios_card") {
-                GlassCard {
-                    Column {
-                        filteredAudios.forEachIndexed { idx, audio ->
-                            AudioTrackRow(
-                                audio = audio,
-                                isActive = currentAudioId == audio.id,
-                                isPlaying = isPlaying,
-                                isFavorite = favoriteAudioIds.contains(audio.id),
-                                downloadRecord = downloadsById[audio.id],
-                                onPlay = { onPlayAudio(audio, filteredAudios) },
-                                onToggleFavorite = { onToggleFavoriteAudio(audio) },
-                                onDownload = { onDownload(audio) },
-                                onCancelDownload = { onCancelDownload(audio.id) },
-                                onAddToPlaylist = { playlistTargetAudio = audio }
+            if (state.query.isNotBlank()) {
+                item(key = "td_search_count") {
+                    DhammaEmbossedCard(
+                        shapeRadius = 14.dp,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SacredIconBadge(
+                                icon = Icons.Rounded.Search,
+                                tone = BadgeTone.CREAM_MINT,
+                                size = 30.dp,
+                                iconSize = 15.dp
                             )
-                            if (idx < filteredAudios.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
+                            Text(
+                                text = "ရှာဖွေမှုရလဒ် - ${formatNumber(filteredAudios.size)} ပုဒ်",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("teacher_detail_search_result_count")
+                            )
                         }
                     }
+                }
+            }
+            items(
+                items = filteredAudios,
+                key = { "td_audio_${it.id}" },
+                contentType = { "audio_row" }
+            ) { audio ->
+                DhammaEmbossedCard(
+                    shapeRadius = 16.dp,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    AudioTrackRow(
+                        audio = audio,
+                        isActive = currentAudioId == audio.id,
+                        isPlaying = isPlaying,
+                        isFavorite = favoriteAudioIds.contains(audio.id),
+                        downloadRecord = downloadsById[audio.id],
+                        onPlay = { onPlayAudio(audio, filteredAudios) },
+                        onToggleFavorite = { onToggleFavoriteAudio(audio) },
+                        onDownload = { onDownload(audio) },
+                        onCancelDownload = { onCancelDownload(audio.id) },
+                        onAddToPlaylist = { playlistTargetAudio = audio }
+                    )
                 }
             }
         }

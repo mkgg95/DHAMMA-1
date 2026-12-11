@@ -11,19 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
@@ -34,12 +29,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,12 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dhammaaudiopro.R
 import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
@@ -67,10 +58,16 @@ import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.AudioTrackRow
+import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
+import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
-import com.dhammaaudiopro.ui.components.GlassCard
+import com.dhammaaudiopro.ui.components.DhammaPlayOrb
+import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
+import com.dhammaaudiopro.ui.components.SacredIconBadge
+import com.dhammaaudiopro.ui.components.categoryIconForKey
+import com.dhammaaudiopro.ui.components.coverDrawableForCategory
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.LibraryUiState
 
@@ -115,6 +112,10 @@ fun LibraryScreen(
         }
     }
 
+    val activeCategoryLabel = remember(allCategoryChips, state.categoryId) {
+        allCategoryChips.firstOrNull { it.first == state.categoryId }?.second ?: "တရားတော်များ"
+    }
+
     LaunchedEffect(listState, state.categoryId, state.items.size, state.total, state.isLoading) {
         if (state.categoryId == "cat-paritta" || state.items.isEmpty() || state.items.size >= state.total || state.isLoading) {
             return@LaunchedEffect
@@ -130,6 +131,9 @@ fun LibraryScreen(
         }
     }
 
+    var openParittaTextId by remember { mutableStateOf<String?>(null) }
+    var expandedParittaAudioId by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -139,31 +143,36 @@ fun LibraryScreen(
             top = 12.dp,
             bottom = (bottomPaddingDp + 24).dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.Top
     ) {
-        // Header with authentic Bagan Pagodas Banner + Sort + List/Grid toggle
+        // Header with authentic Pagoda Banner + Embossed Back / Sort / List-Grid Controls
         item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(bottom = 14.dp)
+            ) {
                 if (state.categoryId != "all" && onBackToHome != null) {
-                    TextButton(
-                        onClick = onBackToHome,
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        modifier = Modifier.testTag("library_back_to_home")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "ပင်မသို့ ပြန်သွားရန်",
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
+                        DhammaEmbossedSecondaryButton(
+                            onClick = onBackToHome,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             text = "ပင်မသို့ ပြန်သွားရန်",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("library_back_to_home")
+                        )
+                        SacredIconBadge(
+                            icon = categoryIconForKey(state.categoryId),
+                            tone = BadgeTone.TEAL,
+                            size = 42.dp,
+                            iconSize = 20.dp
                         )
                     }
                 }
+                val bannerTitle = if (state.categoryId != "all") activeCategoryLabel else "တရားတော်များ"
                 val subtitleText = when {
                     state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ် · ပါဠိနှင့် မြန်မာပြန်"
                     state.sortBy == AudioSortOption.OFFLINE ->
@@ -171,9 +180,9 @@ fun LibraryScreen(
                     else -> "တရားတော်ပေါင်း ${formatNumber(state.total)} ပုဒ်"
                 }
                 PagodaAtmosphereBanner(
-                    photoRes = R.drawable.bg_bagan_pagodas,
-                    photoDescription = "Bagan pagodas in Myanmar",
-                    title = "တရားတော်များ",
+                    photoRes = coverDrawableForCategory(state.categoryId),
+                    photoDescription = "Myanmar sacred pagoda backdrop",
+                    title = bannerTitle,
                     subtitle = subtitleText
                 ) {
                     if (state.categoryId != "cat-paritta") {
@@ -219,45 +228,79 @@ fun LibraryScreen(
             }
         }
 
-        // Search input
+        // Dedicated Category Sanctuary Spotlight Card when a category is opened
+        if (state.categoryId != "all" && state.categoryId != "cat-paritta") {
+            item(key = "category_spotlight") {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SacredIconBadge(
+                            icon = categoryIconForKey(state.categoryId),
+                            tone = BadgeTone.EMERALD,
+                            size = 44.dp,
+                            iconSize = 22.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeCategoryLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "ဤအမျိုးအစားတွင် တရားတော် ${formatNumber(state.total)} ပုဒ် ရှိပါသည်",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (state.items.isNotEmpty()) {
+                            DhammaPlayOrb(
+                                onClick = { onPlayAudio(state.items.first(), state.items) },
+                                icon = Icons.Rounded.PlayArrow,
+                                contentDescription = "အားလုံးဖွင့်ရန်",
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                                useEmeraldHighlight = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tactile 3D Search Bar
         if (state.categoryId != "cat-paritta") {
             item(key = "search") {
-                OutlinedTextField(
+                DhammaSearchBar(
                     value = state.query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("တရားအမည် (သို့) ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "ရှင်းရန်")
-                            }
-                        }
+                    placeholder = "တရားအမည် (သို့) ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...",
+                    onSubmit = {
+                        onSubmitSearch(state.query)
+                        keyboard?.hide()
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            onSubmitSearch(state.query)
-                            keyboard?.hide()
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("library_search_input")
+                    testTag = "library_search_input",
+                    modifier = Modifier.padding(bottom = 14.dp)
                 )
             }
 
             // Topic quick filters
             item(key = "topics") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
                     items(DhammaCatalogConstants.TOPIC_FILTERS, key = { it.label }) { topic ->
                         val selected = state.query.equals(topic.query, ignoreCase = true)
                         FilterChip(
@@ -278,7 +321,10 @@ fun LibraryScreen(
             // Recent search history
             if (searchHistory.isNotEmpty() && state.query.isBlank()) {
                 item(key = "history") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -307,7 +353,10 @@ fun LibraryScreen(
 
         // Category pills
         item(key = "cat_pills") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 14.dp)
+            ) {
                 items(allCategoryChips, key = { it.first }) { (id, label) ->
                     val selected = state.categoryId == id
                     FilterChip(
@@ -324,24 +373,57 @@ fun LibraryScreen(
             }
         }
 
+        // Styled search result count card
+        if (state.categoryId != "cat-paritta" && state.query.isNotBlank() && !state.isLoading && state.total > 0) {
+            item(key = "search_result_count") {
+                DhammaEmbossedCard(
+                    shapeRadius = 14.dp,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SacredIconBadge(
+                            icon = Icons.Rounded.Search,
+                            tone = BadgeTone.CREAM_MINT,
+                            size = 30.dp,
+                            iconSize = 15.dp
+                        )
+                        Text(
+                            text = "ရှာဖွေမှုရလဒ် - ${formatNumber(state.total)} ပုဒ်",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("library_search_result_count")
+                        )
+                    }
+                }
+            }
+        }
+
         // Content: Paritta 11 OR Audio List/Grid
         if (state.categoryId == "cat-paritta") {
-            item(key = "paritta_section") {
-                ParittaSection(
-                    fullSetAudios = state.parittaFullSet,
-                    bySutta = state.parittaBySutta,
-                    loading = state.parittaLoading,
-                    currentAudioId = currentAudioId,
-                    isPlaying = isPlaying,
-                    favoriteAudioIds = favoriteAudioIds,
-                    downloadsById = downloadsById,
-                    onPlayAudio = onPlayAudio,
-                    onToggleFavorite = onToggleFavorite,
-                    onDownload = onDownload,
-                    onCancelDownload = onCancelDownload,
-                    onAddToPlaylist = { playlistTargetAudio = it }
-                )
-            }
+            parittaSectionItems(
+                fullSetAudios = state.parittaFullSet,
+                bySutta = state.parittaBySutta,
+                loading = state.parittaLoading,
+                openTextId = openParittaTextId,
+                expandedAudioId = expandedParittaAudioId,
+                onToggleOpenText = { id -> openParittaTextId = if (openParittaTextId == id) null else id },
+                onToggleExpandedAudio = { id -> expandedParittaAudioId = if (expandedParittaAudioId == id) null else id },
+                currentAudioId = currentAudioId,
+                isPlaying = isPlaying,
+                favoriteAudioIds = favoriteAudioIds,
+                downloadsById = downloadsById,
+                onPlayAudio = onPlayAudio,
+                onToggleFavorite = onToggleFavorite,
+                onDownload = onDownload,
+                onCancelDownload = onCancelDownload,
+                onAddToPlaylist = { playlistTargetAudio = it }
+            )
         } else if (state.isLoading && state.items.isEmpty()) {
             item(key = "loading") {
                 Box(
@@ -355,7 +437,10 @@ fun LibraryScreen(
             }
         } else if (state.items.isEmpty()) {
             item(key = "empty") {
-                GlassCard {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -364,10 +449,11 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (state.sortBy == AudioSortOption.OFFLINE) {
-                                "Offline သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။"
-                            } else {
-                                "ကိုက်ညီသော တရားတော် မတွေ့ရှိပါ။"
+                            text = when {
+                                state.query.isNotBlank() -> "ရှာဖွေမှုရလဒ်မရှိပါ"
+                                state.sortBy == AudioSortOption.OFFLINE ->
+                                    "Offline သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။"
+                                else -> "ကိုက်ညီသော တရားတော် မတွေ့ရှိပါ။"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -383,15 +469,22 @@ fun LibraryScreen(
             }
         } else if (state.isGrid) {
             val rows = state.items.chunked(2)
-            items(rows.size, key = { "grid_$it" }) { rowIdx ->
+            items(
+                count = rows.size,
+                key = { rowIdx -> "grid_${rows[rowIdx].first().id}" },
+                contentType = { "audio_grid_row" }
+            ) { rowIdx ->
                 val pair = rows[rowIdx]
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     pair.forEach { audio ->
                         val active = currentAudioId == audio.id
-                        GlassCard(
+                        DhammaEmbossedCard(
+                            shapeRadius = 18.dp,
                             onClick = { onPlayAudio(audio, state.items) },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -410,7 +503,7 @@ fun LibraryScreen(
                                     Icon(
                                         imageVector = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = null,
-                                        tint = androidx.compose.ui.graphics.Color.White,
+                                        tint = Color.White,
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(6.dp)
@@ -440,27 +533,27 @@ fun LibraryScreen(
                 }
             }
         } else {
-            item(key = "list_card") {
-                GlassCard {
-                    Column {
-                        state.items.forEachIndexed { idx, audio ->
-                            AudioTrackRow(
-                                audio = audio,
-                                isActive = currentAudioId == audio.id,
-                                isPlaying = isPlaying,
-                                isFavorite = favoriteAudioIds.contains(audio.id),
-                                downloadRecord = downloadsById[audio.id],
-                                onPlay = { onPlayAudio(audio, state.items) },
-                                onToggleFavorite = { onToggleFavorite(audio) },
-                                onDownload = { onDownload(audio) },
-                                onCancelDownload = { onCancelDownload(audio.id) },
-                                onAddToPlaylist = { playlistTargetAudio = audio }
-                            )
-                            if (idx < state.items.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-                    }
+            items(
+                items = state.items,
+                key = { "audio_${it.id}" },
+                contentType = { "audio_row" }
+            ) { audio ->
+                DhammaEmbossedCard(
+                    shapeRadius = 16.dp,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    AudioTrackRow(
+                        audio = audio,
+                        isActive = currentAudioId == audio.id,
+                        isPlaying = isPlaying,
+                        isFavorite = favoriteAudioIds.contains(audio.id),
+                        downloadRecord = downloadsById[audio.id],
+                        onPlay = { onPlayAudio(audio, state.items) },
+                        onToggleFavorite = { onToggleFavorite(audio) },
+                        onDownload = { onDownload(audio) },
+                        onCancelDownload = { onCancelDownload(audio.id) },
+                        onAddToPlaylist = { playlistTargetAudio = audio }
+                    )
                 }
             }
         }
@@ -469,7 +562,9 @@ fun LibraryScreen(
         if (state.categoryId != "cat-paritta" && state.items.isNotEmpty() && state.items.size < state.total) {
             item(key = "footer") {
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     DhammaEmbossedSecondaryButton(
@@ -493,3 +588,4 @@ fun LibraryScreen(
         )
     }
 }
+

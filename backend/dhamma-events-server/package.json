@@ -1,0 +1,12 @@
+{
+  "name": "dhamma-events-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side Admin Auth, Automated Dhamma Event Discovery, and Verified Public Events API for DHAMMA AUDIO",
+  "scripts": {
+    "start": "node server.mjs",
+    "hash-password": "node -e 'import(\"./store.mjs\").then(m => { const pw = process.argv[1]; if (!pw) { console.error(\"Usage: npm run hash-password -- <password>\"); process.exit(1); } console.log(m.hashPasswordScrypt(pw)); })'",
+    "test": "node --test server.test.mjs"
+  }
+}

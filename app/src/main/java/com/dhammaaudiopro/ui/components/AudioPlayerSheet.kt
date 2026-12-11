@@ -5,14 +5,16 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,8 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -47,8 +49,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MusicOff
-import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -56,12 +57,14 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Timelapse
+import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,10 +92,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -100,7 +106,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dhammaaudiopro.R
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DownloadRecord
@@ -108,6 +116,10 @@ import com.dhammaaudiopro.data.model.RepeatMode
 import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.ui.theme.BannerCoolWhite
 import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
+import com.dhammaaudiopro.ui.theme.ClayMidnightLip
+import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
+import com.dhammaaudiopro.ui.theme.ClayMidnightTop
+import com.dhammaaudiopro.ui.theme.ClayPinkAccent
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.EmeraldDone
@@ -301,12 +313,25 @@ fun FullAudioPlayerOverlay(
     val displayPos = if (isScrubbing) scrubValue.toInt() else state.positionSec
     val sliderMax = state.durationSec.coerceAtLeast(1).toFloat()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Authentic Bagan Pagodas sunrise backdrop
-        Image(
-            painter = painterResource(R.drawable.bg_bagan_pagodas),
+    val playerContext = LocalContext.current
+    val playerDensity = LocalDensity.current
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val bgW = with(playerDensity) { maxWidth.roundToPx() }.coerceIn(360, 720)
+        val bgH = with(playerDensity) { maxHeight.roundToPx() }.coerceIn(480, 1080)
+        val bgRequest = remember(playerContext, bgW, bgH) {
+            ImageRequest.Builder(playerContext)
+                .data(R.drawable.bg_bagan_pagodas)
+                .size(bgW, bgH)
+                .allowRgb565(true)
+                .crossfade(false)
+                .build()
+        }
+        // Authentic Bagan Pagodas sunrise backdrop (downsampled for RAM safety)
+        AsyncImage(
+            model = bgRequest,
             contentDescription = "Bagan pagodas at sunrise",
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Medium,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -358,7 +383,7 @@ fun FullAudioPlayerOverlay(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = Color(0xCC0A2A35),
+                        color = ClayMidnightSurface.copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, HeroBorderTeal)
                     ) {
                         Row(
@@ -406,7 +431,7 @@ fun FullAudioPlayerOverlay(
                     .size(248.dp)
                     .shadow(elevation = 20.dp, shape = RoundedCornerShape(28.dp), clip = false)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF071C24))
+                    .background(ClayMidnightLip)
             ) {
                 Box(
                     modifier = Modifier
@@ -435,7 +460,7 @@ fun FullAudioPlayerOverlay(
                     if (state.queue.size > 1) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xCC092630),
+                            color = ClayMidnightSurface.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -452,7 +477,7 @@ fun FullAudioPlayerOverlay(
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xCC092630),
+                        color = ClayMidnightSurface.copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, PlayerMintHighlight.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -485,7 +510,7 @@ fun FullAudioPlayerOverlay(
             // Clear Sayadaw Portrait & Name Pill
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = Color(0xB80E3442),
+                color = ClayMidnightSurface.copy(alpha = 0.78f),
                 border = BorderStroke(1.dp, HeroBorderTeal)
             ) {
                 Row(
@@ -549,62 +574,163 @@ fun FullAudioPlayerOverlay(
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // Frosted Scrubber Rail Container
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0x8808232D),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                modifier = Modifier.fillMaxWidth()
+            // Sleek luminous gradient scrubber & clean elapsed/remaining timestamps
+            val hasDuration = state.durationSec > 0
+            val remaining = if (hasDuration) (state.durationSec - displayPos).coerceAtLeast(0) else 0
+            val trackFraction = if (hasDuration) (displayPos.toFloat() / sliderMax).coerceIn(0f, 1f) else 0f
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Slider(
-                        value = displayPos.toFloat().coerceIn(0f, sliderMax),
-                        onValueChange = {
-                            isScrubbing = true
-                            scrubValue = it
-                        },
-                        onValueChangeFinished = {
-                            onSeekTo(scrubValue.toInt())
-                            isScrubbing = false
-                        },
-                        valueRange = 0f..sliderMax,
-                        colors = SliderDefaults.colors(
-                            thumbColor = PlayerMintHighlight,
-                            activeTrackColor = PlayerEmeraldThumb,
-                            inactiveTrackColor = BannerCoolWhite.copy(alpha = 0.24f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = formatTimeSec(displayPos),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = BannerCoolWhite
-                        )
-                        if (state.durationSec > 0) {
-                            val remaining = (state.durationSec - displayPos).coerceAtLeast(0)
-                            Text(
-                                text = "ကျန်ချိန် -${formatTimeSec(remaining)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PlayerMintHighlight.copy(alpha = 0.85f)
-                            )
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .pointerInput(hasDuration, sliderMax) {
+                            if (!hasDuration) return@pointerInput
+                            detectTapGestures { offset ->
+                                val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                                val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                                val targetSec = (frac * sliderMax).toInt()
+                                scrubValue = targetSec.toFloat()
+                                isScrubbing = false
+                                onSeekTo(targetSec)
+                            }
                         }
-                        Text(
-                            text = if (state.durationSec > 0) formatTimeSec(state.durationSec) else "--:--",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = BannerMintSubtitle
+                        .pointerInput(hasDuration, sliderMax) {
+                            if (!hasDuration) return@pointerInput
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    isScrubbing = true
+                                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                                    scrubValue = frac * sliderMax
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                                    val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                                    scrubValue = frac * sliderMax
+                                },
+                                onDragEnd = {
+                                    onSeekTo(scrubValue.toInt())
+                                    isScrubbing = false
+                                },
+                                onDragCancel = {
+                                    isScrubbing = false
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    val trackWidth = maxWidth
+                    val activeWidth = (trackWidth * trackFraction).coerceIn(0.dp, trackWidth)
+                    val thumbHaloSize = if (isScrubbing) 28.dp else 24.dp
+                    val thumbCoreSize = if (isScrubbing) 16.dp else 14.dp
+                    val thumbOffsetX = (activeWidth - (thumbHaloSize / 2f))
+                        .coerceIn(0.dp, (trackWidth - thumbHaloSize).coerceAtLeast(0.dp))
+
+                    // Inactive luminous mist rail
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(BannerCoolWhite.copy(alpha = 0.22f))
+                    )
+
+                    // Soft violet/pink aura behind active progress
+                    if (trackFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .width(activeWidth)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            DeepTealPrimary.copy(alpha = 0.34f),
+                                            ClayPinkAccent.copy(alpha = 0.44f)
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Active luminous gradient track (Royal Violet -> Coral Pink -> Lavender)
+                        Box(
+                            modifier = Modifier
+                                .width(activeWidth)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            DeepTealPrimary,
+                                            ClayPinkAccent,
+                                            PlayerMintHighlight
+                                        )
+                                    )
+                                )
+                        )
+                    }
+
+                    // Glowing circular pearl thumb with soft mint halo
+                    Box(
+                        modifier = Modifier
+                            .offset(x = thumbOffsetX)
+                            .size(thumbHaloSize)
+                            .clip(CircleShape)
+                            .background(
+                                PlayerMintHighlight.copy(
+                                    alpha = if (isScrubbing || state.isPlaying) 0.34f else 0.22f
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(thumbCoreSize)
+                                .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.5.dp, PlayerMintHighlight, CircleShape)
                         )
                     }
                 }
+
+                Spacer(Modifier.height(2.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = formatTimeSec(displayPos),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = BannerCoolWhite
+                    )
+                    Text(
+                        text = if (hasDuration) "-${formatTimeSec(remaining)}" else "--:--",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = BannerMintSubtitle
+                    )
+                }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(20.dp))
 
             // Primary transport controls with 3D tactile glass orbs
             Row(
@@ -639,7 +765,7 @@ fun FullAudioPlayerOverlay(
                         .size(74.dp)
                         .shadow(elevation = if (orbPressed) 4.dp else 14.dp, shape = CircleShape, clip = false)
                         .clip(CircleShape)
-                        .background(Color(0xFF0E5E46))
+                        .background(PrimaryBaseShadow)
                 ) {
                     Box(
                         modifier = Modifier
@@ -649,15 +775,15 @@ fun FullAudioPlayerOverlay(
                             .clip(CircleShape)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0xFF28B589), PlayerEmeraldThumb)
+                                    listOf(PrimaryCapHighlight, DeepTealPrimary)
                                 )
                             )
                             .border(
                                 1.5.dp,
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.50f),
-                                        Color(0xFF0E5E46)
+                                        Color.White.copy(alpha = 0.55f),
+                                        PrimaryBaseShadow
                                     )
                                 ),
                                 CircleShape
@@ -768,7 +894,7 @@ fun FullAudioPlayerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PlayerPillButton(
-                    icon = Icons.Rounded.Speed,
+                    icon = Icons.Rounded.AvTimer,
                     label = "${state.speed}x",
                     active = state.speed != 1.0f,
                     onClick = { showSpeedDialog = true },
@@ -780,14 +906,14 @@ fun FullAudioPlayerOverlay(
                     else -> "Sleep"
                 }
                 PlayerPillButton(
-                    icon = Icons.Rounded.Bedtime,
+                    icon = Icons.Rounded.NightsStay,
                     label = sleepLabel,
                     active = state.sleepMode != SleepMode.OFF,
                     onClick = { showSleepDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 PlayerPillButton(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                     label = "Queue (${state.queue.size})",
                     active = false,
                     onClick = { showQueueSheet = true },
@@ -809,7 +935,7 @@ fun FullAudioPlayerOverlay(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SacredIconBadge(
-                        icon = Icons.Rounded.Speed,
+                        icon = Icons.Rounded.AvTimer,
                         tone = BadgeTone.TEAL,
                         size = 42.dp,
                         iconSize = 21.dp
@@ -911,7 +1037,7 @@ fun FullAudioPlayerOverlay(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SacredIconBadge(
-                        icon = Icons.Rounded.Bedtime,
+                        icon = Icons.Rounded.NightsStay,
                         tone = BadgeTone.MIDNIGHT_TEAL,
                         size = 44.dp,
                         iconSize = 22.dp
@@ -934,21 +1060,21 @@ fun FullAudioPlayerOverlay(
                     val options = listOf(
                         SleepTimerOption(
                             mode = SleepMode.OFF,
-                            icon = Icons.Rounded.NotificationsOff,
+                            icon = Icons.Rounded.TimerOff,
                             tone = BadgeTone.CREAM_MINT,
                             title = "ပိတ်ထားရန် (Timer Off)",
                             subtitle = "အချိန်သတ်မှတ်မှုကို ပယ်ဖျက်ပြီး ပုံမှန်ဆက်ဖွင့်ထားမည်"
                         ),
                         SleepTimerOption(
                             mode = SleepMode.MIN_15,
-                            icon = Icons.Rounded.Timer,
+                            icon = Icons.Rounded.Timelapse,
                             tone = BadgeTone.TEAL,
                             title = "၁၅ မိနစ်",
                             subtitle = "၁၅ မိနစ်ကြာပြီးနောက် အသံအလိုအလျောက် ရပ်ပါမည်"
                         ),
                         SleepTimerOption(
                             mode = SleepMode.MIN_30,
-                            icon = Icons.Rounded.Timer,
+                            icon = Icons.Rounded.Schedule,
                             tone = BadgeTone.EMERALD,
                             title = "၃၀ မိနစ်",
                             subtitle = "မိနစ် ၃၀ ပြည့်လျှင် တရားသံ အေးချမ်းစွာ ရပ်နားပါမည်"
@@ -962,14 +1088,14 @@ fun FullAudioPlayerOverlay(
                         ),
                         SleepTimerOption(
                             mode = SleepMode.MIN_60,
-                            icon = Icons.Rounded.Bedtime,
+                            icon = Icons.Rounded.NightsStay,
                             tone = BadgeTone.MIDNIGHT_TEAL,
                             title = "၆၀ မိနစ် (၁ နာရီ)",
                             subtitle = "၁ နာရီပြည့်ချိန်တွင် ညအိပ်ရာဝင် အလိုအလျောက် ရပ်ပါမည်"
                         ),
                         SleepTimerOption(
                             mode = SleepMode.END_OF_TRACK,
-                            icon = Icons.Rounded.MusicOff,
+                            icon = Icons.Rounded.Spa,
                             tone = BadgeTone.EMERALD,
                             title = "ဤတရားတော် ပြီးဆုံးချိန်",
                             subtitle = "လက်ရှိနာယူနေသော တရားတော်တစ်ပုဒ် ပြီးဆုံးမှသာ ရပ်ပါမည်"
@@ -1175,7 +1301,7 @@ private fun PlayerGlassOrbButton(
             .size(48.dp)
             .shadow(elevation = if (pressed) 2.dp else 6.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
-            .background(Color(0xFF071D26))
+            .background(ClayMidnightLip)
     ) {
         Box(
             modifier = Modifier
@@ -1186,12 +1312,12 @@ private fun PlayerGlassOrbButton(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF1F5466).copy(alpha = 0.88f),
-                            Color(0xFF103441).copy(alpha = 0.92f)
+                            ClayMidnightTop.copy(alpha = 0.90f),
+                            ClayMidnightSurface.copy(alpha = 0.94f)
                         )
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -1224,11 +1350,11 @@ private fun PlayerMiniActionTile(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "miniTilePress"
     )
-    val lipColor = if (active) Color(0xFF0A4735) else Color(0xFF071D26)
+    val lipColor = if (active) PrimaryBaseShadow else ClayMidnightLip
     val capGrad = if (active) {
-        listOf(Color(0xFF218F6E), Color(0xFF135C48))
+        listOf(PrimaryCapHighlight, DeepTealPrimary)
     } else {
-        listOf(Color(0xFF1A4352).copy(alpha = 0.82f), Color(0xFF0E2C37).copy(alpha = 0.88f))
+        listOf(ClayMidnightTop.copy(alpha = 0.86f), ClayMidnightSurface.copy(alpha = 0.92f))
     }
 
     Box(
@@ -1247,7 +1373,7 @@ private fun PlayerMiniActionTile(
                 .background(Brush.verticalGradient(capGrad))
                 .border(
                     1.dp,
-                    if (active) PlayerMintHighlight.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.20f),
+                    if (active) Color.White.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.16f),
                     RoundedCornerShape(13.dp)
                 )
                 .clickable(
@@ -1262,7 +1388,7 @@ private fun PlayerMiniActionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) PlayerMintHighlight else SageMintAccent,
+                tint = if (active) Color.White else SageMintAccent,
                 modifier = Modifier.size(19.dp)
             )
             Spacer(Modifier.height(2.dp))
@@ -1295,11 +1421,11 @@ private fun PlayerPillButton(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "pillBtnPress"
     )
-    val lipColor = if (active) Color(0xFF0A4735) else Color(0xFF071D26)
+    val lipColor = if (active) PrimaryBaseShadow else ClayMidnightLip
     val capGrad = if (active) {
-        listOf(Color(0xFF218F6E), Color(0xFF135C48))
+        listOf(PrimaryCapHighlight, DeepTealPrimary)
     } else {
-        listOf(Color(0xFF1F4E5F).copy(alpha = 0.85f), Color(0xFF113542).copy(alpha = 0.88f))
+        listOf(ClayMidnightTop.copy(alpha = 0.88f), ClayMidnightSurface.copy(alpha = 0.92f))
     }
 
     Box(
@@ -1318,7 +1444,7 @@ private fun PlayerPillButton(
                 .background(Brush.verticalGradient(capGrad))
                 .border(
                     1.dp,
-                    if (active) PlayerMintHighlight.copy(alpha = 0.7f) else BannerCoolWhite.copy(alpha = 0.25f),
+                    if (active) Color.White.copy(alpha = 0.42f) else BannerCoolWhite.copy(alpha = 0.18f),
                     RoundedCornerShape(14.dp)
                 )
                 .clickable(
@@ -1333,7 +1459,7 @@ private fun PlayerPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = PlayerMintHighlight,
+                tint = if (active) Color.White else PlayerMintHighlight,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(4.dp))

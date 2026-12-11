@@ -69,7 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dhammaaudiopro.R
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.UserAppSettings
@@ -103,12 +103,14 @@ fun SettingsScreen(
     onShareApp: () -> Unit,
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
-    onOpenSupportEmail: (subject: String, body: String) -> Unit
+    onOpenSupportEmail: (subject: String, body: String) -> Unit,
+    onOpenAdminPortal: () -> Unit = {}
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var supportOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
+    var adminTapCount by remember { mutableStateOf(0) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -247,7 +249,13 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.darkTheme,
                                 onCheckedChange = { checked -> onUpdateSettings { it.copy(darkTheme = checked) } },
-                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
+                                ),
                                 modifier = Modifier.testTag("settings_dark_switch")
                             )
                         }
@@ -256,14 +264,20 @@ fun SettingsScreen(
 
                         SettingRowContainer(
                             icon = Icons.Rounded.NotificationsActive,
-                            badgeTone = BadgeTone.CREAM_MINT,
+                            badgeTone = BadgeTone.SUNSET_GRADIENT,
                             title = "အသံဖွင့် အသိပေးချက်",
                             subtitle = "Notification Bar နှင့် Lock Screen ထိန်းချုပ်မှုများ"
                         ) {
                             Switch(
                                 checked = settings.notificationsEnabled,
                                 onCheckedChange = onToggleNotifications,
-                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
+                                ),
                                 modifier = Modifier.testTag("settings_notification_switch")
                             )
                         }
@@ -291,7 +305,13 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.wifiOnlyDownload,
                                 onCheckedChange = { checked -> onUpdateSettings { it.copy(wifiOnlyDownload = checked) } },
-                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
+                                ),
                                 modifier = Modifier.testTag("settings_wifi_switch")
                             )
                         }
@@ -365,7 +385,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ClickableSettingRow(
                             icon = Icons.Rounded.CardGiftcard,
-                            badgeTone = BadgeTone.MIDNIGHT_TEAL,
+                            badgeTone = BadgeTone.SUNSET_GRADIENT,
                             title = "DHAMMA AUDIO ကို မျှဝေရန်",
                             subtitle = "မိတ်ဆွေ၊ မိသားစုများထံ တရားတော် App ကို ဓမ္မဒါန မျှဝေပါ",
                             onClick = onShareApp,
@@ -433,7 +453,17 @@ fun SettingsScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .clickable {
+                                        adminTapCount += 1
+                                        if (adminTapCount >= 5) {
+                                            adminTapCount = 0
+                                            aboutOpen = false
+                                            onOpenAdminPortal()
+                                        }
+                                    }
+                                    .testTag("about_version_admin_unlock")
                             ) {
                                 Text(
                                     text = "v${DhammaCatalogConstants.APP_VERSION_NAME}",

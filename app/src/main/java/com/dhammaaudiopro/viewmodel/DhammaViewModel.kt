@@ -16,12 +16,23 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudiopro.data.local.AdminSessionStore
 import com.dhammaaudiopro.data.local.DhammaDatabase
+import com.dhammaaudiopro.data.model.AdminDiscoveryResult
+import com.dhammaaudiopro.data.model.AdminEventDraft
+import com.dhammaaudiopro.data.model.AdminSession
+import com.dhammaaudiopro.data.model.AdminTab
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DiscoveryLogEntry
 import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.EventFilterTab
+import com.dhammaaudiopro.data.model.EventSourceConfig
+import com.dhammaaudiopro.data.model.EventSourcePlatform
+import com.dhammaaudiopro.data.model.EventVerificationStatus
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Playlist
@@ -30,11 +41,18 @@ import com.dhammaaudiopro.data.model.SayadawSortOption
 import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
+import com.dhammaaudiopro.data.remote.AdminApiResult
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
+import com.dhammaaudiopro.data.remote.DhammaAdminApi
+import com.dhammaaudiopro.data.remote.DhammaEventProcessor
+import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
 import com.dhammaaudiopro.worker.DhammaDownloadManager
+import com.dhammaaudiopro.worker.DhammaEventReminderScheduler
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,12 +60,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PlayerUiState(
     val queue: List<DhammaAudio> = emptyList(),
@@ -91,10 +111,37 @@ data class TeacherDetailUiState(
     val isLoading: Boolean = false
 )
 
+data class AdminUiState(
+    val isOpen: Boolean = false,
+    val session: AdminSession? = null,
+    val activeTab: AdminTab = AdminTab.PENDING,
+    val serverBaseUrl: String = DhammaWebsiteApi.BASE_URL,
+    val allEvents: List<DhammaEvent> = emptyList(),
+    val sources: List<EventSourceConfig> = emptyList(),
+    val logs: List<DiscoveryLogEntry> = emptyList(),
+    val lastDiscovery: AdminDiscoveryResult? = null,
+    val searchQuery: String = "",
+    val isAuthLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isActionInProgress: Boolean = false,
+    val authError: String? = null,
+    val statusBanner: String? = null
+) {
+    val pendingEvents: List<DhammaEvent>
+        get() = allEvents.filter { it.verificationStatus == EventVerificationStatus.PENDING }
+    val verifiedEvents: List<DhammaEvent>
+        get() = allEvents.filter { it.verificationStatus == EventVerificationStatus.VERIFIED }
+    val rejectedEvents: List<DhammaEvent>
+        get() = allEvents.filter { it.verificationStatus == EventVerificationStatus.REJECTED }
+    val hiddenEvents: List<DhammaEvent>
+        get() = allEvents.filter { it.verificationStatus == EventVerificationStatus.HIDDEN }
+}
+
 class DhammaViewModel(application: Application) : AndroidViewModel(application) {
     private val db = DhammaDatabase.getInstance(application)
     private val repo = DhammaRepository(db)
     private val downloadManager = DhammaDownloadManager(application)
+    private val adminSessionStore = AdminSessionStore(application)
 
     // ----- Navigation State -----
     private val _activeTab = MutableStateFlow(AppTab.HOME)
@@ -162,6 +209,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     val downloads: StateFlow<List<DownloadRecord>> = repo.downloadsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val completedOfflineFiles: StateFlow<Map<String, String>> = downloads
+        .map { list ->
+            list.asSequence()
+                .filter { it.status == "completed" && it.localFilePath.isNotBlank() }
+                .associate { it.audioId to it.localFilePath }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    private val _availableStorageBytes = MutableStateFlow(0L)
+    val availableStorageBytes: StateFlow<Long> = _availableStorageBytes.asStateFlow()
+
     val continueListening: StateFlow<PlaybackProgress?> = repo.continueListeningFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -181,6 +240,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val _libraryState = MutableStateFlow(LibraryUiState())
     val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
     private var libraryQueryJob: Job? = null
+    private var activeLibraryFetchJob: Job? = null
+    private var remoteHydrationJob: Job? = null
 
     // ----- Teachers Screen State -----
     private val _teacherDirQuery = MutableStateFlow("")
@@ -192,18 +253,89 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val _teacherDetail = MutableStateFlow(TeacherDetailUiState())
     val teacherDetail: StateFlow<TeacherDetailUiState> = _teacherDetail.asStateFlow()
 
+    // ----- Dhamma Live & Events State -----
+    private val _isEventsOverlayOpen = MutableStateFlow(false)
+    val isEventsOverlayOpen: StateFlow<Boolean> = _isEventsOverlayOpen.asStateFlow()
+
+    private val _eventsSyncInProgress = MutableStateFlow(false)
+    val eventsSyncInProgress: StateFlow<Boolean> = _eventsSyncInProgress.asStateFlow()
+
+    private val _eventsQuery = MutableStateFlow("")
+    val eventsQuery: StateFlow<String> = _eventsQuery.asStateFlow()
+
+    private val _eventsFilterTab = MutableStateFlow(EventFilterTab.ALL)
+    val eventsFilterTab: StateFlow<EventFilterTab> = _eventsFilterTab.asStateFlow()
+
+    // ----- Protected Admin Dashboard State -----
+    private val _adminState = MutableStateFlow(
+        AdminUiState(serverBaseUrl = adminSessionStore.getServerBaseUrl())
+    )
+    val adminState: StateFlow<AdminUiState> = _adminState.asStateFlow()
+
+    val verifiedEvents: StateFlow<List<DhammaEvent>> = repo.verifiedEventsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val filteredEvents: StateFlow<List<DhammaEvent>> = combine(
+        verifiedEvents,
+        _eventsFilterTab,
+        _eventsQuery
+    ) { all, tab, q ->
+        DhammaEventProcessor.filterAndSearchEvents(
+            events = all,
+            filterTab = tab,
+            query = q
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // ----- Player State & MediaController -----
     private val _playerState = MutableStateFlow(PlayerUiState())
     val playerState: StateFlow<PlayerUiState> = _playerState.asStateFlow()
+
+    val currentAudioId: StateFlow<String?> = _playerState
+        .map { it.currentTrack?.id }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val isAudioPlaying: StateFlow<Boolean> = _playerState
+        .map { it.isPlaying }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val hasMiniPlayer: StateFlow<Boolean> = _playerState
+        .map { it.currentTrack != null && !it.expanded }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val isPlayerExpanded: StateFlow<Boolean> = _playerState
+        .map { it.expanded && it.currentTrack != null }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val activeTeacherPhotoUrl: StateFlow<String> = combine(
+        _playerState.map { it.currentTrack }.distinctUntilChanged(),
+        allSayadaws
+    ) { current, sayadaws ->
+        if (current == null) {
+            ""
+        } else {
+            sayadaws.firstOrNull {
+                (current.teacherId.isNotBlank() && it.id == current.teacherId) ||
+                    it.name.equals(current.teacherName, ignoreCase = true)
+            }?.photoUrl.orEmpty()
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var pendingSeekSec: Int? = null
     private var pendingPlaybackRequest: Pair<DhammaAudio, Int>? = null
+    private var startTrackJob: Job? = null
     private var backgroundExpansionJob: Job? = null
     private var lastProgressSavedAt: Long = 0L
     private var sleepTimerJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var hasCompletedInitialSync: Boolean = false
 
     init {
         registerConnectivityCallback()
@@ -215,10 +347,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val savedSettings = repo.settingsFlow.first()
             _playerState.update { it.copy(speed = savedSettings.defaultSpeed) }
             repo.ensureCanonicalCategories()
+            if (_libraryState.value.items.isEmpty()) {
+                refreshLibraryQuery(resetPage = true)
+            }
             repo.reconcileDownloadsWithDisk { audioId ->
                 downloadManager.getVerifiedLocalFile(audioId) != null
             }
-            syncLibrary(priorityBatchSize = 10)
+            _availableStorageBytes.value = withContext(Dispatchers.IO) {
+                downloadManager.getAvailableBytes()
+            }
+            if (!skipAutoSyncForTesting) {
+                syncLibrary(priorityBatchSize = 10)
+            }
         }
     }
 
@@ -248,17 +388,29 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val result = repo.syncDirectoryAndPrioritySayadaws(priorityBatchSize)
             if (result.isFailure) {
                 _syncError.value = result.exceptionOrNull()?.message ?: "ချိတ်ဆက်၍ မရပါ"
+            } else {
+                hasCompletedInitialSync = true
             }
             _syncInProgress.value = false
-            refreshLibraryQuery(resetPage = true)
-            if (_libraryState.value.categoryId == "cat-paritta") {
-                loadParittaMatches()
+            launch { repo.syncVerifiedEvents() }
+            if (_libraryState.value.query.isBlank()) {
+                refreshLibraryQuery(resetPage = true)
+                if (_libraryState.value.categoryId == "cat-paritta") {
+                    loadParittaMatches()
+                }
             }
             if (result.isSuccess && backgroundExpansionJob?.isActive != true) {
                 backgroundExpansionJob = viewModelScope.launch {
                     val extra = repo.syncRemainingCatalogBatches()
                     if (extra > 0) {
-                        refreshLibraryQuery(resetPage = true)
+                        val lib = _libraryState.value
+                        if (lib.query.isBlank()) {
+                            if (lib.categoryId == "cat-paritta") {
+                                loadParittaMatches()
+                            } else if (lib.page == 1 && lib.items.size < 30) {
+                                refreshLibraryQuery(resetPage = true)
+                            }
+                        }
                     }
                 }
             }
@@ -267,6 +419,449 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun indexMoreSayadaws() {
         syncLibrary(priorityBatchSize = 12)
+    }
+
+    // ----- Dhamma Live & Events Actions -----
+
+    fun openEventsOverlay() {
+        _isEventsOverlayOpen.value = true
+        if (!skipAutoSyncForTesting && verifiedEvents.value.isEmpty()) {
+            refreshEvents()
+        }
+    }
+
+    fun closeEventsOverlay() {
+        _isEventsOverlayOpen.value = false
+    }
+
+    fun setEventsQuery(q: String) {
+        _eventsQuery.value = q
+    }
+
+    fun setEventsFilterTab(tab: EventFilterTab) {
+        _eventsFilterTab.value = tab
+    }
+
+    fun refreshEvents() {
+        if (_eventsSyncInProgress.value) return
+        viewModelScope.launch {
+            _eventsSyncInProgress.value = true
+            val res = repo.syncVerifiedEvents()
+            _eventsSyncInProgress.value = false
+            if (res.isSuccess) {
+                val count = res.getOrDefault(0)
+                if (count > 0) {
+                    showSnackbar("တရားပွဲ အစီအစဉ် ${count} ခု ရယူပြီးပါပြီ")
+                }
+            } else if (!_isOnline.value) {
+                showSnackbar("အင်တာနက်မရှိသဖြင့် သိမ်းဆည်းထားသော အစီအစဉ်များကိုသာ ပြသထားပါသည်")
+            }
+        }
+    }
+
+    fun toggleEventReminder(event: DhammaEvent) {
+        val nextEnable = !event.reminderEnabled
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            if (nextEnable) {
+                val scheduledAtMs = withContext(Dispatchers.IO) {
+                    DhammaEventReminderScheduler.scheduleReminder(app, event)
+                }
+                repo.setEventReminder(event.id, enabled = true, scheduledAtMs = scheduledAtMs)
+                showSnackbar("တရားပွဲ စတင်မီ ၃၀ မိနစ်အလိုတွင် အသိပေးပါမည်")
+            } else {
+                withContext(Dispatchers.IO) {
+                    DhammaEventReminderScheduler.cancelReminder(app, event.id)
+                }
+                repo.setEventReminder(event.id, enabled = false)
+                showSnackbar("တရားပွဲ အသိပေးချက်ကို ပိတ်လိုက်ပါပြီ")
+            }
+        }
+    }
+
+    // ----- Protected Admin Dashboard Actions (Server-Authenticated) -----
+
+    fun openAdminDashboard() {
+        val savedBaseUrl = adminSessionStore.getServerBaseUrl()
+        val savedSession = adminSessionStore.getSavedSessionMetadata()
+        val token = adminSessionStore.getToken()
+
+        _adminState.update {
+            it.copy(
+                isOpen = true,
+                serverBaseUrl = savedBaseUrl,
+                authError = null,
+                statusBanner = null
+            )
+        }
+
+        if (savedSession != null && !token.isNullOrBlank()) {
+            _adminState.update { it.copy(isAuthLoading = true) }
+            viewModelScope.launch {
+                when (val check = DhammaAdminApi.verifySession(savedBaseUrl, token)) {
+                    is AdminApiResult.Success -> {
+                        _adminState.update {
+                            it.copy(
+                                isAuthLoading = false,
+                                session = check.data,
+                                authError = null
+                            )
+                        }
+                        refreshAdminDashboard()
+                    }
+                    is AdminApiResult.Unauthorized -> {
+                        adminSessionStore.clearSession(keepServerUrl = true)
+                        _adminState.update {
+                            it.copy(
+                                isAuthLoading = false,
+                                session = null,
+                                authError = check.message
+                            )
+                        }
+                    }
+                    is AdminApiResult.NotFound -> {
+                        adminSessionStore.clearSession(keepServerUrl = true)
+                        _adminState.update {
+                            it.copy(
+                                isAuthLoading = false,
+                                session = null,
+                                authError = check.message
+                            )
+                        }
+                    }
+                    is AdminApiResult.Error -> {
+                        adminSessionStore.clearSession(keepServerUrl = true)
+                        _adminState.update {
+                            it.copy(
+                                isAuthLoading = false,
+                                session = null,
+                                authError = check.message
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            adminSessionStore.clearSession(keepServerUrl = true)
+            _adminState.update { it.copy(session = null, isAuthLoading = false) }
+        }
+    }
+
+    fun closeAdminDashboard() {
+        _adminState.update { it.copy(isOpen = false, authError = null) }
+    }
+
+    fun selectAdminTab(tab: AdminTab) {
+        _adminState.update { it.copy(activeTab = tab) }
+    }
+
+    fun setAdminSearchQuery(q: String) {
+        _adminState.update { it.copy(searchQuery = q) }
+    }
+
+    fun loginAdmin(email: String, password: String, serverBaseUrl: String) {
+        val cleanEmail = email.trim()
+        val cleanBase = serverBaseUrl.trim().trimEnd('/').ifBlank { DhammaWebsiteApi.BASE_URL }
+        if (cleanEmail.isEmpty() || password.isEmpty()) {
+            _adminState.update { it.copy(authError = "Admin Email နှင့် Password ကို ဖြည့်သွင်းပါ") }
+            return
+        }
+        val validatedBase = DhammaAdminApi.validateServerBaseUrl(cleanBase)
+        if (validatedBase == null) {
+            _adminState.update { it.copy(authError = "Server URL သည် မှန်ကန်သော HTTPS လိပ်စာ ဖြစ်ရပါမည်") }
+            return
+        }
+        adminSessionStore.saveServerBaseUrl(validatedBase)
+        _adminState.update {
+            it.copy(isAuthLoading = true, authError = null, serverBaseUrl = validatedBase)
+        }
+        viewModelScope.launch {
+            when (val res = DhammaAdminApi.login(validatedBase, cleanEmail, password)) {
+                is AdminApiResult.Success -> {
+                    val (token, session) = res.data
+                    adminSessionStore.saveSession(token, session)
+                    _adminState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            session = session,
+                            authError = null,
+                            statusBanner = "${session.email} ဖြင့် Admin ဝင်ရောက်ပြီးပါပြီ"
+                        )
+                    }
+                    refreshAdminDashboard()
+                }
+                is AdminApiResult.Unauthorized -> {
+                    _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
+                }
+                is AdminApiResult.NotFound -> {
+                    _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
+                }
+                is AdminApiResult.Error -> {
+                    _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun logoutAdmin() {
+        val baseUrl = _adminState.value.session?.serverBaseUrl ?: adminSessionStore.getServerBaseUrl()
+        val token = adminSessionStore.getToken()
+        adminSessionStore.clearSession(keepServerUrl = true)
+        _adminState.update {
+            it.copy(
+                session = null,
+                allEvents = emptyList(),
+                sources = emptyList(),
+                logs = emptyList(),
+                lastDiscovery = null,
+                statusBanner = null,
+                authError = null,
+                isRefreshing = false,
+                isActionInProgress = false
+            )
+        }
+        if (!token.isNullOrBlank()) {
+            viewModelScope.launch {
+                DhammaAdminApi.logout(baseUrl, token)
+            }
+        }
+    }
+
+    fun refreshAdminDashboard() {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken()
+        if (token.isNullOrBlank()) {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ — ထပ်မံ Login ဝင်ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isRefreshing = true) }
+            val eventsRes = DhammaAdminApi.fetchAdminEvents(session.serverBaseUrl, token)
+            if (eventsRes is AdminApiResult.Unauthorized) {
+                handleAdminUnauthorized(eventsRes.message)
+                return@launch
+            }
+            val sourcesRes = DhammaAdminApi.fetchSources(session.serverBaseUrl, token)
+            if (sourcesRes is AdminApiResult.Unauthorized) {
+                handleAdminUnauthorized(sourcesRes.message)
+                return@launch
+            }
+            val logsRes = DhammaAdminApi.fetchDiscoveryLogs(session.serverBaseUrl, token)
+            if (logsRes is AdminApiResult.Unauthorized) {
+                handleAdminUnauthorized(logsRes.message)
+                return@launch
+            }
+
+            _adminState.update { curr ->
+                curr.copy(
+                    isRefreshing = false,
+                    allEvents = (eventsRes as? AdminApiResult.Success)?.data ?: curr.allEvents,
+                    sources = (sourcesRes as? AdminApiResult.Success)?.data ?: curr.sources,
+                    logs = (logsRes as? AdminApiResult.Success)?.data ?: curr.logs,
+                    statusBanner = when {
+                        eventsRes is AdminApiResult.NotFound -> eventsRes.message
+                        eventsRes is AdminApiResult.Error -> eventsRes.message
+                        sourcesRes is AdminApiResult.Error -> sourcesRes.message
+                        else -> curr.statusBanner
+                    }
+                )
+            }
+        }
+    }
+
+    fun verifyAdminEvent(eventId: String, status: EventVerificationStatus, note: String = "") {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = DhammaAdminApi.verifyEvent(session.serverBaseUrl, token, eventId, status, note)) {
+                is AdminApiResult.Success -> {
+                    val label = when (status) {
+                        EventVerificationStatus.VERIFIED -> "အတည်ပြုပြီး (Public Events တွင် ပြသပါမည်)"
+                        EventVerificationStatus.REJECTED -> "ပယ်ချလိုက်ပါပြီ"
+                        EventVerificationStatus.HIDDEN -> "ဖျောက်ထားလိုက်ပါပြီ"
+                        EventVerificationStatus.PENDING -> "စိစစ်ရန်စာရင်းသို့ ပြန်ပို့ပြီးပါပြီ"
+                    }
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = label) }
+                    refreshAdminDashboard()
+                    repo.syncVerifiedEvents(session.serverBaseUrl)
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun saveAdminEvent(draft: AdminEventDraft) {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = if (draft.id.isNullOrBlank()) {
+                DhammaAdminApi.createEvent(session.serverBaseUrl, token, draft)
+            } else {
+                DhammaAdminApi.updateEvent(session.serverBaseUrl, token, draft)
+            }
+            when (res) {
+                is AdminApiResult.Success -> {
+                    val msg = if (draft.id.isNullOrBlank()) "တရားပွဲအသစ် ထည့်သွင်းပြီးပါပြီ" else "တရားပွဲအချက်အလက် ပြင်ဆင်ပြီးပါပြီ"
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = msg) }
+                    refreshAdminDashboard()
+                    repo.syncVerifiedEvents(session.serverBaseUrl)
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun deleteAdminEvent(eventId: String) {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = DhammaAdminApi.deleteEvent(session.serverBaseUrl, token, eventId)) {
+                is AdminApiResult.Success -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = "တရားပွဲကို ဖျက်လိုက်ပါပြီ") }
+                    refreshAdminDashboard()
+                    repo.syncVerifiedEvents(session.serverBaseUrl)
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun triggerAdminDiscovery() {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true, statusBanner = "ရင်းမြစ်များမှ တရားပွဲသတင်းများ ရှာဖွေနေပါသည်...") }
+            when (val res = DhammaAdminApi.triggerDiscovery(session.serverBaseUrl, token)) {
+                is AdminApiResult.Success -> {
+                    val d = res.data
+                    _adminState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            lastDiscovery = d,
+                            statusBanner = "စစ်ဆေးပြီး ${d.sourcesChecked} ခု · တွေ့ရှိ ${d.fetchedTotal} · အသစ် ${d.insertedTotal} · ထပ်နေ ${d.dedupedTotal}"
+                        )
+                    }
+                    refreshAdminDashboard()
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun addAdminSource(
+        name: String,
+        platform: EventSourcePlatform,
+        channelOrPageId: String,
+        feedOrPageUrl: String,
+        keywordsFilter: String
+    ) {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = DhammaAdminApi.createSource(
+                session.serverBaseUrl, token, name, platform, channelOrPageId, feedOrPageUrl, keywordsFilter
+            )) {
+                is AdminApiResult.Success -> {
+                    _adminState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            statusBanner = "ရင်းမြစ်အသစ် (${res.data.name}) ထည့်သွင်းပြီးပါပြီ"
+                        )
+                    }
+                    refreshAdminDashboard()
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun toggleAdminSourceActive(sourceId: String, active: Boolean) {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = DhammaAdminApi.toggleSourceActive(session.serverBaseUrl, token, sourceId, active)) {
+                is AdminApiResult.Success -> {
+                    _adminState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            statusBanner = if (active) "ရင်းမြစ်ကို ဖွင့်လိုက်ပါပြီ" else "ရင်းမြစ်ကို ခေတ္တပိတ်လိုက်ပါပြီ"
+                        )
+                    }
+                    refreshAdminDashboard()
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    fun deleteAdminSource(sourceId: String) {
+        val session = _adminState.value.session ?: return
+        val token = adminSessionStore.getToken() ?: run {
+            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
+            return
+        }
+        viewModelScope.launch {
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = DhammaAdminApi.deleteSource(session.serverBaseUrl, token, sourceId)) {
+                is AdminApiResult.Success -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = "ရင်းမြစ်ကို ဖျက်လိုက်ပါပြီ") }
+                    refreshAdminDashboard()
+                }
+                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
+                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            }
+        }
+    }
+
+    private fun handleAdminUnauthorized(message: String) {
+        adminSessionStore.clearSession(keepServerUrl = true)
+        _adminState.update {
+            it.copy(
+                session = null,
+                allEvents = emptyList(),
+                sources = emptyList(),
+                logs = emptyList(),
+                isRefreshing = false,
+                isActionInProgress = false,
+                authError = message
+            )
+        }
     }
 
     // ----- Navigation -----
@@ -280,6 +875,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSearchFromHome() {
         _activeTab.value = AppTab.DHAMMA
+        if (_libraryState.value.categoryId == "cat-paritta") {
+            _libraryState.update { it.copy(categoryId = "all", page = 1) }
+        }
         refreshLibraryQuery(resetPage = true)
     }
 
@@ -351,10 +949,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     // ----- Library Filters & Queries -----
 
     fun setLibraryQuery(q: String) {
-        _libraryState.update { it.copy(query = q) }
+        val changed = _libraryState.value.query != q
+        _libraryState.update { curr ->
+            if (changed) curr.copy(query = q, page = 1, isLoading = true) else curr
+        }
         libraryQueryJob?.cancel()
         libraryQueryJob = viewModelScope.launch {
-            delay(260L)
+            if (q.isNotBlank()) delay(70L)
             refreshLibraryQuery(resetPage = true)
         }
     }
@@ -364,11 +965,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         if (clean.isNotEmpty()) {
             viewModelScope.launch { repo.addSearchHistory(clean) }
         }
-        _libraryState.update { it.copy(query = clean) }
+        libraryQueryJob?.cancel()
+        _libraryState.update { it.copy(query = clean, isLoading = true) }
         refreshLibraryQuery(resetPage = true)
     }
 
     fun setLibraryCategory(categoryId: String) {
+        libraryQueryJob?.cancel()
         _libraryState.update { it.copy(categoryId = categoryId, page = 1) }
         if (categoryId == "cat-paritta") {
             loadParittaMatches()
@@ -378,6 +981,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setLibrarySort(sort: AudioSortOption) {
+        libraryQueryJob?.cancel()
         _libraryState.update { it.copy(sortBy = sort, page = 1) }
         refreshLibraryQuery(resetPage = true)
     }
@@ -399,8 +1003,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val page = if (resetPage) 1 else st.page
         val pageSize = 30
 
+        if (resetPage) {
+            activeLibraryFetchJob?.cancel()
+            remoteHydrationJob?.cancel()
+        }
+
         if (st.sortBy == AudioSortOption.OFFLINE) {
-            val qNorm = BilingualSearchMap.normalizeNfc(st.query)
+            val expanded = BilingualSearchMap.expandSearchQuery(st.query)
             val completed = downloads.value.filter { it.status == "completed" }.map { d ->
                 DhammaAudio(
                     id = d.audioId,
@@ -415,11 +1024,25 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     format = d.format,
                     publishedAt = d.downloadedAt
                 )
-            }.filter { a ->
-                qNorm.isEmpty() ||
-                    BilingualSearchMap.normalizeNfc(a.title).contains(qNorm) ||
-                    BilingualSearchMap.normalizeNfc(a.teacherName).contains(qNorm)
-            }
+            }.mapNotNull { a ->
+                if (expanded.normalized.isEmpty()) {
+                    a to 1
+                } else {
+                    val titleNorm = BilingualSearchMap.normalizeForSearch(a.title)
+                    val teacherNorm = BilingualSearchMap.normalizeForSearch(a.teacherName)
+                    val allNorm = BilingualSearchMap.normalizeForSearch("${a.title} ${a.teacherName} ${a.categoryName}")
+                    val score = BilingualSearchMap.scoreAudioMatch(
+                        expanded = expanded,
+                        titleNorm = titleNorm,
+                        titleCompact = BilingualSearchMap.compactForSearch(titleNorm),
+                        teacherNorm = teacherNorm,
+                        teacherCompact = BilingualSearchMap.compactForSearch(teacherNorm),
+                        allNorm = allNorm,
+                        allCompact = BilingualSearchMap.compactForSearch(allNorm)
+                    )
+                    if (score > 0) a to score else null
+                }
+            }.sortedByDescending { it.second }.map { it.first }
             _libraryState.update {
                 it.copy(
                     items = completed.take(page * pageSize),
@@ -431,23 +1054,32 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        viewModelScope.launch {
+        val targetQuery = st.query
+        val targetCat = st.categoryId
+        val targetSort = st.sortBy
+
+        activeLibraryFetchJob = viewModelScope.launch {
             _libraryState.update { curr ->
-                if (resetPage) curr.copy(items = emptyList(), isLoading = true)
+                if (resetPage && curr.items.isEmpty()) curr.copy(isLoading = true)
                 else curr.copy(isLoading = true)
             }
-            val sortKey = when (st.sortBy) {
+            val sortKey = when (targetSort) {
                 AudioSortOption.TITLE -> "title"
                 AudioSortOption.SAYADAW -> "sayadaw"
                 else -> "latest"
             }
             val (fetched, total) = repo.queryAudios(
-                categoryId = st.categoryId,
-                query = st.query,
+                categoryId = targetCat,
+                query = targetQuery,
                 sort = sortKey,
                 limit = pageSize,
                 offset = (page - 1) * pageSize
             )
+            if (!isActive) return@launch
+            val currentState = _libraryState.value
+            if (currentState.query != targetQuery || currentState.categoryId != targetCat || currentState.sortBy != targetSort) {
+                return@launch
+            }
             _libraryState.update { curr ->
                 val combined = if (resetPage) {
                     fetched
@@ -456,6 +1088,32 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     curr.items + fetched.filter { seen.add(it.id) }
                 }
                 curr.copy(items = combined, total = total, page = page, isLoading = false)
+            }
+
+            // Strict offline/local search: never call remote APIs or scrapers when a search query is active
+            if (resetPage && page == 1 && total < 10 && _isOnline.value &&
+                targetQuery.isBlank() && targetCat != "all"
+            ) {
+                remoteHydrationJob = viewModelScope.launch {
+                    val added = repo.hydrateQueryFromRemote(targetCat, "", pageSize)
+                    if (added > 0 && isActive) {
+                        val latestSt = _libraryState.value
+                        if (latestSt.query.isBlank() && latestSt.categoryId == targetCat && latestSt.sortBy == targetSort) {
+                            val (reFetched, reTotal) = repo.queryAudios(
+                                categoryId = targetCat,
+                                query = "",
+                                sort = sortKey,
+                                limit = pageSize,
+                                offset = 0
+                            )
+                            _libraryState.update { curr ->
+                                if (curr.query.isBlank() && curr.categoryId == targetCat && curr.sortBy == targetSort) {
+                                    curr.copy(items = reFetched, total = reTotal, page = 1, isLoading = false)
+                                } else curr
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -518,15 +1176,27 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val newIdx = st.queue.indexOfFirst { it.id == id }
             if (newIdx >= 0 && newIdx != st.currentIndex) {
                 val track = st.queue[newIdx]
-                val isOffline = downloadManager.getVerifiedLocalFile(track.id) != null
+                val cachedOffline = completedOfflineFiles.value.containsKey(track.id)
                 _playerState.update {
                     it.copy(
                         currentIndex = newIdx,
-                        isOfflineSource = isOffline,
+                        isOfflineSource = cachedOffline,
                         positionSec = 0,
                         durationSec = track.durationSec,
                         errorMessage = null
                     )
+                }
+                viewModelScope.launch {
+                    val verified = withContext(Dispatchers.IO) {
+                        downloadManager.getVerifiedLocalFile(track.id) != null
+                    }
+                    _playerState.update { curr ->
+                        if (curr.currentTrack?.id == track.id && curr.isOfflineSource != verified) {
+                            curr.copy(isOfflineSource = verified)
+                        } else {
+                            curr
+                        }
+                    }
                 }
             }
         }
@@ -656,7 +1326,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 durationSec = progress.durationSec,
                 format = progress.format
             )
-            if (audio.audioUrl.isBlank() && downloadManager.getVerifiedLocalFile(audio.id) == null) {
+            val hasLocalFile = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFile(audio.id) != null
+            }
+            if (audio.audioUrl.isBlank() && !hasLocalFile) {
                 showSnackbar("အသံဖိုင် လင့်ခ် မတွေ့ရှိပါ")
                 return@launch
             }
@@ -665,8 +1338,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun buildMediaItem(track: DhammaAudio): MediaItem {
-        val localFile = downloadManager.getVerifiedLocalFile(track.id)
+    private fun buildMediaItem(track: DhammaAudio, localFile: File?): MediaItem {
         val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(track.audioUrl)
         val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
         val ctx = getApplication<Application>()
@@ -699,42 +1371,50 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startTrackAt(audio: DhammaAudio, resumeSec: Int) {
-        val localFile = downloadManager.getVerifiedLocalFile(audio.id)
-        val isOffline = localFile != null
-        if (!isOffline && !_isOnline.value) {
-            pendingPlaybackRequest = null
-            _playerState.update {
-                it.copy(
-                    isOfflineSource = false,
-                    isBuffering = false,
-                    isPlaying = false,
-                    errorMessage = "အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော တရားတော်များကို နာယူနိုင်ပါသည်"
-                )
+        startTrackJob?.cancel()
+        startTrackJob = viewModelScope.launch {
+            val localFilesMap = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFilesMap()
             }
-            return
-        }
+            val localFile = downloadManager.findVerifiedFile(localFilesMap, audio.id)
+            val isOffline = localFile != null
+            if (!isOffline && !_isOnline.value) {
+                pendingPlaybackRequest = null
+                _playerState.update {
+                    it.copy(
+                        isOfflineSource = false,
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော တရားတော်များကို နာယူနိုင်ပါသည်"
+                    )
+                }
+                return@launch
+            }
 
-        _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
-        pendingSeekSec = if (resumeSec > 0) resumeSec else null
+            _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
+            pendingSeekSec = if (resumeSec > 0) resumeSec else null
 
-        val st = _playerState.value
-        val activeQueue = if (st.queue.isNotEmpty()) st.queue else listOf(audio)
-        val startIndex = activeQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
-        val mediaItems = activeQueue.map { buildMediaItem(it) }
-        val startPosMs = if (resumeSec > 0) resumeSec * 1000L else 0L
+            val st = _playerState.value
+            val activeQueue = if (st.queue.isNotEmpty()) st.queue else listOf(audio)
+            val startIndex = activeQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+            val mediaItems = withContext(Dispatchers.Default) {
+                activeQueue.map { track ->
+                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id))
+                }
+            }
+            val startPosMs = if (resumeSec > 0) resumeSec * 1000L else 0L
 
-        val ctrl = mediaController
-        if (ctrl != null) {
-            pendingPlaybackRequest = null
-            ctrl.setMediaItems(mediaItems, startIndex, startPosMs)
-            ctrl.repeatMode = toPlayerRepeatMode(st.repeatMode)
-            ctrl.shuffleModeEnabled = st.shuffle
-            ctrl.setPlaybackSpeed(st.speed)
-            ctrl.prepare()
-            ctrl.play()
-        } else {
-            pendingPlaybackRequest = audio to resumeSec
-            viewModelScope.launch {
+            val ctrl = mediaController
+            if (ctrl != null) {
+                pendingPlaybackRequest = null
+                ctrl.setMediaItems(mediaItems, startIndex, startPosMs)
+                ctrl.repeatMode = toPlayerRepeatMode(st.repeatMode)
+                ctrl.shuffleModeEnabled = st.shuffle
+                ctrl.setPlaybackSpeed(st.speed)
+                ctrl.prepare()
+                ctrl.play()
+            } else {
+                pendingPlaybackRequest = audio to resumeSec
                 repeat(12) {
                     delay(250L)
                     val readyCtrl = mediaController
@@ -745,7 +1425,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                             val latestState = _playerState.value
                             val q = if (latestState.queue.isNotEmpty()) latestState.queue else listOf(audio)
                             val idx = q.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
-                            readyCtrl.setMediaItems(q.map { buildMediaItem(it) }, idx, startPosMs)
+                            val items = withContext(Dispatchers.Default) {
+                                q.map { track ->
+                                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id))
+                                }
+                            }
+                            readyCtrl.setMediaItems(items, idx, startPosMs)
                             readyCtrl.repeatMode = toPlayerRepeatMode(latestState.repeatMode)
                             readyCtrl.shuffleModeEnabled = latestState.shuffle
                             readyCtrl.setPlaybackSpeed(latestState.speed)
@@ -842,11 +1527,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val st = _playerState.value
         val target = st.queue.getOrNull(index) ?: return
         persistCurrentPositionNow()
-        val isOffline = downloadManager.getVerifiedLocalFile(target.id) != null
+        val cachedOffline = completedOfflineFiles.value.containsKey(target.id)
         _playerState.update {
             it.copy(
                 currentIndex = index,
-                isOfflineSource = isOffline,
+                isOfflineSource = cachedOffline,
                 positionSec = 0,
                 durationSec = target.durationSec,
                 errorMessage = null
@@ -857,6 +1542,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             ctrl.seekTo(index, 0L)
             ctrl.prepare()
             ctrl.play()
+            viewModelScope.launch {
+                val verified = withContext(Dispatchers.IO) {
+                    downloadManager.getVerifiedLocalFile(target.id) != null
+                }
+                _playerState.update { curr ->
+                    if (curr.currentTrack?.id == target.id && curr.isOfflineSource != verified) {
+                        curr.copy(isOfflineSource = verified)
+                    } else {
+                        curr
+                    }
+                }
+            }
         } else {
             startTrackAt(target, 0)
         }
@@ -1012,7 +1709,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun startDownload(audio: DhammaAudio) {
         val wifiOnly = settings.value.wifiOnlyDownload
         viewModelScope.launch {
-            val verifiedFile = downloadManager.getVerifiedLocalFile(audio.id)
+            val verifiedFile = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFile(audio.id)
+            }
             if (verifiedFile != null) {
                 val size = verifiedFile.length()
                 val completedRecord = DownloadRecord(
@@ -1056,7 +1755,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     downloadedAt = System.currentTimeMillis()
                 )
             )
-            downloadManager.enqueueSingle(audio.id, audio.audioUrl, wifiOnly = wifiOnly)
+            withContext(Dispatchers.IO) {
+                downloadManager.enqueueSingle(audio.id, audio.audioUrl, wifiOnly = wifiOnly)
+            }
         }
     }
 
@@ -1070,13 +1771,65 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             showSnackbar("အားလုံး Download လုပ်ပြီးသား ဖြစ်ပါသည်")
             return
         }
-        toQueue.forEach { startDownload(it) }
+        val wifiOnly = settings.value.wifiOnlyDownload
         showSnackbar("တရားတော် ${toQueue.size} ပုဒ်ကို Download စီတန်းလိုက်ပါပြီ")
+        viewModelScope.launch {
+            val localFilesMap = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFilesMap()
+            }
+            val now = System.currentTimeMillis()
+            for (audio in toQueue) {
+                val verifiedFile = downloadManager.findVerifiedFile(localFilesMap, audio.id)
+                if (verifiedFile != null) {
+                    val size = verifiedFile.length()
+                    repo.upsertDownload(
+                        DownloadRecord(
+                            audioId = audio.id,
+                            sayadawId = audio.teacherId,
+                            title = audio.title,
+                            teacherName = audio.teacherName,
+                            coverUrl = audio.coverUrl,
+                            audioUrl = audio.audioUrl,
+                            localFilePath = verifiedFile.absolutePath,
+                            format = audio.format,
+                            durationSec = audio.durationSec,
+                            status = "completed",
+                            progress = 100,
+                            bytesDownloaded = size,
+                            totalBytes = size,
+                            downloadedAt = now
+                        )
+                    )
+                } else {
+                    val currentRec = existing[audio.id]
+                    repo.upsertDownload(
+                        DownloadRecord(
+                            audioId = audio.id,
+                            sayadawId = audio.teacherId,
+                            title = audio.title,
+                            teacherName = audio.teacherName,
+                            coverUrl = audio.coverUrl,
+                            audioUrl = audio.audioUrl,
+                            format = audio.format,
+                            durationSec = audio.durationSec,
+                            status = "downloading",
+                            progress = currentRec?.progress ?: 0,
+                            bytesDownloaded = currentRec?.bytesDownloaded ?: 0L,
+                            totalBytes = currentRec?.totalBytes ?: 0L,
+                            downloadedAt = now
+                        )
+                    )
+                    withContext(Dispatchers.IO) {
+                        downloadManager.enqueueSingle(audio.id, audio.audioUrl, wifiOnly = wifiOnly)
+                    }
+                }
+            }
+        }
     }
 
     fun pauseDownload(audioId: String) {
-        downloadManager.pause(audioId)
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.pause(audioId) }
             val rec = downloads.value.firstOrNull { it.audioId == audioId }
             repo.updateDownloadState(
                 audioId = audioId,
@@ -1089,26 +1842,32 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun pauseAllDownloads() {
-        downloadManager.pauseAll()
-        viewModelScope.launch { repo.pauseAllActiveDownloadsInDb() }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.pauseAll() }
+            repo.pauseAllActiveDownloadsInDb()
+        }
     }
 
     fun cancelDownload(audioId: String) {
-        downloadManager.cancel(audioId)
-        viewModelScope.launch { repo.deleteDownloadRecord(audioId) }
-    }
-
-    fun deleteDownload(audioId: String) {
-        downloadManager.deleteOfflineFile(audioId)
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.cancel(audioId) }
             repo.deleteDownloadRecord(audioId)
         }
     }
 
-    fun deleteAllDownloads() {
-        downloadManager.deleteAllOfflineFiles()
+    fun deleteDownload(audioId: String) {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.deleteOfflineFile(audioId) }
+            repo.deleteDownloadRecord(audioId)
+            refreshAvailableStorage()
+        }
+    }
+
+    fun deleteAllDownloads() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.deleteAllOfflineFiles() }
             repo.deleteAllDownloadRecords()
+            refreshAvailableStorage()
         }
     }
 
@@ -1136,7 +1895,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun clearCacheAndHistory() {
         viewModelScope.launch {
             repo.clearSearchHistory()
-            getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            withContext(Dispatchers.IO) {
+                getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            }
+            refreshAvailableStorage()
             showSnackbar("ရှာဖွေမှုမှတ်တမ်းနှင့် ယာယီဖိုင်များကို ရှင်းလင်းပြီးပါပြီ")
         }
     }
@@ -1150,7 +1912,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun getAvailableStorageBytes(): Long = downloadManager.getAvailableBytes()
+    fun refreshAvailableStorage() {
+        viewModelScope.launch {
+            _availableStorageBytes.value = withContext(Dispatchers.IO) {
+                downloadManager.getAvailableBytes()
+            }
+        }
+    }
+
+    fun getAvailableStorageBytes(): Long = _availableStorageBytes.value
 
     fun showSnackbar(msg: String) {
         _snackbarMessage.value = msg
@@ -1172,6 +1942,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 _isOnline.value = true
+                if (!skipAutoSyncForTesting && !hasCompletedInitialSync && !_syncInProgress.value) {
+                    syncLibrary(priorityBatchSize = 10)
+                }
             }
 
             override fun onLost(network: Network) {
@@ -1186,6 +1959,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        startTrackJob?.cancel()
+        sleepTimerJob?.cancel()
         backgroundExpansionJob?.cancel()
         connectivityCallback?.let { cb ->
             try {
@@ -1196,7 +1971,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         mediaController?.removeListener(playerListener)
+        mediaController?.release()
+        mediaController = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
+    }
+
+    companion object {
+        @Volatile
+        internal var skipAutoSyncForTesting: Boolean = false
     }
 }

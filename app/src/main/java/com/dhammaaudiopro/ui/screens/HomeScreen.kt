@@ -1,12 +1,12 @@
 package com.dhammaaudiopro.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
@@ -50,29 +51,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dhammaaudiopro.R
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Teacher
+import com.dhammaaudiopro.ui.theme.ClayPinkAccent
+import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
@@ -86,8 +97,12 @@ import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.components.formatTimeSec
+import com.dhammaaudiopro.ui.components.pagodaDrawableForSayadaw
 import com.dhammaaudiopro.ui.theme.BannerCoolWhite
 import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
+import com.dhammaaudiopro.ui.theme.ClayMidnightLip
+import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
+import com.dhammaaudiopro.ui.theme.ClayMidnightTop
 import com.dhammaaudiopro.ui.theme.DangerCrimson
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
@@ -122,8 +137,11 @@ fun HomeScreen(
     isPlaying: Boolean,
     favoriteAudioIds: Set<String>,
     notificationsEnabled: Boolean,
+    verifiedEventsCount: Int = 0,
+    liveEventsCount: Int = 0,
     bottomPaddingDp: Int,
     onToggleNotifications: () -> Unit,
+    onOpenEvents: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onSelectCategory: (String) -> Unit,
     onSelectTeacher: (Teacher) -> Unit,
@@ -286,7 +304,9 @@ fun HomeScreen(
 
         // 2. Hero Featured Banner with Authentic Shwedagon Pagoda Photograph
         item(key = "hero") {
-            Box(
+            val heroContext = LocalContext.current
+            val heroDensity = LocalDensity.current
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(258.dp)
@@ -294,10 +314,21 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .border(1.dp, HeroBorderTeal, RoundedCornerShape(24.dp))
             ) {
-                Image(
-                    painter = painterResource(R.drawable.bg_shwedagon_pagoda),
+                val heroW = with(heroDensity) { maxWidth.roundToPx() }.coerceIn(480, 960)
+                val heroH = with(heroDensity) { maxHeight.roundToPx() }.coerceIn(240, 560)
+                val heroRequest = remember(heroContext, heroW, heroH) {
+                    ImageRequest.Builder(heroContext)
+                        .data(R.drawable.bg_shwedagon_pagoda)
+                        .size(heroW, heroH)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = heroRequest,
                     contentDescription = "Shwedagon Pagoda in Yangon, Myanmar at sunset",
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
@@ -370,14 +401,14 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(Color(0xFF0A2A35))
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ClayMidnightLip)
                             ) {
                                 Surface(
                                     onClick = { onShareAudio(heroAudio) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF184B5C).copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = ClayMidnightTop.copy(alpha = 0.92f),
+                                    border = BorderStroke(1.dp, HeroBorderTeal),
                                     shadowElevation = 6.dp,
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -388,7 +419,7 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Share,
                                             contentDescription = "တရားတော် မျှဝေရန်",
-                                            tint = SageMintAccent,
+                                            tint = Color.White,
                                             modifier = Modifier.size(19.dp)
                                         )
                                     }
@@ -404,6 +435,81 @@ fun HomeScreen(
                             modifier = Modifier.testTag("hero_browse_button")
                         )
                     }
+                }
+            }
+        }
+
+        // 2b. Compact Dhamma Live & Events Entry Card
+        item(key = "dhamma_events_entry") {
+            DhammaEmbossedCard(
+                shapeRadius = 18.dp,
+                onClick = onOpenEvents,
+                modifier = Modifier.testTag("home_events_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        SacredIconBadge(
+                            icon = Icons.Rounded.LiveTv,
+                            tone = if (liveEventsCount > 0) BadgeTone.SUNSET_GRADIENT else BadgeTone.TEAL,
+                            size = 42.dp,
+                            iconSize = 20.dp
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "တရားပွဲနှင့် တရားတော်အစီအစဉ်",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (liveEventsCount > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ClayPinkAccent
+                                    ) {
+                                        Text(
+                                            text = "LIVE $liveEventsCount",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    liveEventsCount > 0 -> "တိုက်ရိုက်တရားပွဲ $liveEventsCount ခု ဖွင့်လှစ်နေပါသည်"
+                                    verifiedEventsCount > 0 -> "အတည်ပြုပြီး အစီအစဉ် ${formatNumber(verifiedEventsCount)} ခု ကြည့်ရှုနိုင်သည်"
+                                    else -> "YouTube / Facebook / Website တရားပွဲအချိန်စာရင်းများ ကြည့်ရန်"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    DhammaMiniOrbArrow(
+                        icon = Icons.Rounded.ChevronRight,
+                        size = 32.dp,
+                        iconSize = 17.dp,
+                        highlighted = liveEventsCount > 0
+                    )
                 }
             }
         }
@@ -458,90 +564,8 @@ fun HomeScreen(
             }
         }
 
-        // 3. Continue Listening (3D Embossed Card)
-        if (continueItem != null && !continueItem.completed && continueItem.positionSec > 5) {
-            item(key = "continue") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("ဆက်လက်နားထောင်ရန်", style = MaterialTheme.typography.titleLarge)
-                    DhammaEmbossedCard(
-                        onClick = { onResumeProgress(continueItem) },
-                        modifier = Modifier.testTag("continue_listening_card")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DhammaCoverImage(
-                                categoryId = continueItem.categoryId,
-                                customUrl = continueItem.coverUrl,
-                                contentDescription = continueItem.title,
-                                modifier = Modifier
-                                    .size(58.dp)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = continueItem.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = continueItem.teacherName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                val frac = if (continueItem.durationSec > 0) {
-                                    (continueItem.positionSec.toFloat() / continueItem.durationSec).coerceIn(0.04f, 1f)
-                                } else 0.14f
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    LinearProgressIndicator(
-                                        progress = { frac },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(99.dp)),
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = if (continueItem.durationSec > 0) {
-                                            "${formatTimeSec(continueItem.positionSec)} / ${formatTimeSec(continueItem.durationSec)}"
-                                        } else {
-                                            formatTimeSec(continueItem.positionSec)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            DhammaPlayOrb(
-                                onClick = { onResumeProgress(continueItem) },
-                                icon = if (currentAudioId == continueItem.audioId && isPlaying) {
-                                    Icons.Rounded.Pause
-                                } else {
-                                    Icons.Rounded.PlayArrow
-                                },
-                                contentDescription = "ဆက်လက်နားထောင်ရန်",
-                                size = 48.dp,
-                                iconSize = 22.dp,
-                                useEmeraldHighlight = true
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
-        // 4. Featured Sayadaws Horizontal Carousel (3D Sanctuary Portrait Cards)
+        // 4. Featured Sayadaws Horizontal Carousel (Editorial Framed Portrait Cards)
         if (featuredSayadaws.isNotEmpty()) {
             item(key = "featured_sayadaws") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -554,98 +578,16 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
                     ) {
-                        items(featuredSayadaws, key = { it.id }) { teacher ->
-                            DhammaEmbossedCard(
-                                shapeRadius = 20.dp,
-                                onClick = { onSelectTeacher(teacher) },
-                                modifier = Modifier
-                                    .width(162.dp)
-                                    .testTag("featured_teacher_${teacher.id}")
-                            ) {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    // Top sanctuary arch header strip
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(60.dp)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(DeepTealPrimary, ForestGreenDeep)
-                                                )
-                                            )
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(86.dp)
-                                                .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
-                                                .clip(CircleShape)
-                                                .background(if (isDark) Color(0xFF172F38) else Color.White)
-                                                .padding(3.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            TeacherAvatar(
-                                                name = teacher.name,
-                                                photoUrl = teacher.photoUrl,
-                                                size = 80.dp
-                                            )
-                                        }
-                                        Text(
-                                            text = teacher.name,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.height(40.dp)
-                                        )
-                                        // Mini 3D embossed count pill with distinct Icon vs Text colors
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(if (isDark) Color(0xFF071318) else SecondaryBaseLip)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(bottom = 2.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(
-                                                        if (isDark) Color(0xFF1E3944) else SecondaryCapBottom.copy(alpha = 0.72f)
-                                                    )
-                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.GraphicEq,
-                                                    contentDescription = null,
-                                                    tint = if (isDark) SageMintAccent else EmeraldAccent,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(
-                                                    text = if (teacher.audioCount > 0) "${formatNumber(teacher.audioCount)} ပုဒ်" else "ဖွင့်ကြည့်ရန်",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        items(
+                            items = featuredSayadaws,
+                            key = { it.id },
+                            contentType = { "featured_teacher" }
+                        ) { teacher ->
+                            FeaturedSayadawCard(
+                                teacher = teacher,
+                                isDark = isDark,
+                                onClick = { onSelectTeacher(teacher) }
+                            )
                         }
                     }
                 }
@@ -657,29 +599,37 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("တရားတော်အမျိုးအစားများ", style = MaterialTheme.typography.titleLarge)
 
-                val allCards = buildList {
-                    DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
-                        val matchedCount = suttaCounts[s.id] ?: 0
-                        val sub = when {
-                            s.id == "cat-paritta" && matchedCount > 0 -> "၁၁ သုတ် · ${formatNumber(matchedCount)} ပုဒ်"
-                            s.id == "cat-paritta" -> "၁၁ သုတ်"
-                            else -> "${formatNumber(matchedCount)} ပုဒ်"
+                val allCards = remember(suttaCounts, categories) {
+                    buildList {
+                        DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
+                            val matchedCount = suttaCounts[s.id] ?: 0
+                            val sub = when {
+                                s.id == "cat-paritta" && matchedCount > 0 -> "၁၁ သုတ် · ${formatNumber(matchedCount)} ပုဒ်"
+                                s.id == "cat-paritta" -> "၁၁ သုတ်"
+                                else -> "${formatNumber(matchedCount)} ပုဒ်"
+                            }
+                            add(Triple(s.id, s.name, sub))
                         }
-                        add(Triple(s.id, s.name, sub))
-                    }
-                    categories.forEach { c ->
-                        add(Triple(c.id, c.name, "${formatNumber(c.audioCount)} ပုဒ်"))
+                        categories.forEach { c ->
+                            add(Triple(c.id, c.name, "${formatNumber(c.audioCount)} ပုဒ်"))
+                        }
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    allCards.chunked(2).forEach { pair ->
+                    val paletteTones = listOf(
+                        BadgeTone.TEAL,
+                        BadgeTone.SUNSET_GRADIENT,
+                        BadgeTone.EMERALD,
+                        BadgeTone.CREAM_MINT
+                    )
+                    allCards.chunked(2).forEachIndexed { rowIdx, pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             pair.forEachIndexed { idx, (id, title, subtitle) ->
-                                val tone = if (idx % 2 == 0) BadgeTone.CREAM_MINT else BadgeTone.TEAL
+                                val tone = paletteTones[(rowIdx * 2 + idx) % paletteTones.size]
                                 DhammaEmbossedCard(
                                     shapeRadius = 18.dp,
                                     onClick = { onSelectCategory(id) },
@@ -750,7 +700,11 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
                     ) {
-                        items(latestAudios.take(10), key = { it.id }) { audio ->
+                        items(
+                            items = latestAudios.take(10),
+                            key = { it.id },
+                            contentType = { "latest_audio" }
+                        ) { audio ->
                             val active = currentAudioId == audio.id
                             val isFav = favoriteAudioIds.contains(audio.id)
                             HomeLatestTalkCard(
@@ -982,8 +936,8 @@ private fun HomeLatestTalkCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0x28092630),
-                                    Color(0x99092630)
+                                    Color(0x2814192C),
+                                    Color(0xA6121729)
                                 )
                             )
                         )
@@ -992,8 +946,8 @@ private fun HomeLatestTalkCard(
                 if (audio.categoryName.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xCC0A2A35),
-                        border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.40f)),
+                        color = ClayMidnightSurface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
@@ -1020,7 +974,7 @@ private fun HomeLatestTalkCard(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xB80A2A35))
+                            .background(ClayMidnightSurface.copy(alpha = 0.82f))
                             .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1129,15 +1083,15 @@ private fun HomeRankedTalkCard(
     onToggleFavorite: () -> Unit
 ) {
     val topThree = rank <= 3
-    val rankLip = if (topThree) PrimaryBaseShadow else if (isDark) Color(0xFF071318) else SecondaryBaseLip
+    val rankLip = if (topThree) PrimaryBaseShadow else if (isDark) ClayMidnightLip else SecondaryBaseLip
     val rankCap = if (topThree) {
         listOf(PrimaryCapHighlight, DeepTealPrimary)
     } else if (isDark) {
-        listOf(Color(0xFF1F3B47), Color(0xFF142831))
+        listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
         listOf(Color.White, SecondaryCapBottom)
     }
-    val rankTextColor = if (topThree) SageMintAccent else MaterialTheme.colorScheme.onSurface
+    val rankTextColor = if (topThree) Color.White else MaterialTheme.colorScheme.onSurface
 
     DhammaEmbossedCard(
         shapeRadius = 17.dp,
@@ -1243,9 +1197,9 @@ private fun SectionHeader(
     onAction: () -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val lipColor = if (isDark) Color(0xFF071318) else SecondaryBaseLip
+    val lipColor = if (isDark) ClayMidnightLip else SecondaryBaseLip
     val capGrad = if (isDark) {
-        listOf(Color(0xFF1C3540), Color(0xFF13262E))
+        listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
         listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.85f))
     }
@@ -1283,7 +1237,7 @@ private fun SectionHeader(
                             1.dp,
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (isDark) 0.22f else 0.95f),
+                                    Color.White.copy(alpha = if (isDark) 0.16f else 0.95f),
                                     MaterialTheme.colorScheme.outline
                                 )
                             ),
@@ -1302,7 +1256,7 @@ private fun SectionHeader(
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        tint = if (isDark) SageMintAccent else EmeraldAccent,
+                        tint = if (isDark) SageMintAccent else DeepTealPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1310,3 +1264,160 @@ private fun SectionHeader(
         }
     }
 }
+
+@Composable
+private fun FeaturedSayadawCard(
+    teacher: Teacher,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val normalizedUrl = remember(teacher.photoUrl) { DhammaWebsiteApi.resolveWebsiteMediaUrl(teacher.photoUrl) }
+    var loadFailed by remember(normalizedUrl) { mutableStateOf(false) }
+    var loadSucceeded by remember(normalizedUrl) { mutableStateOf(false) }
+    val hasPhoto = normalizedUrl.startsWith("https://") && !loadFailed
+
+    val frameShape = RoundedCornerShape(14.dp)
+    val frameBorder = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (isDark) 0.24f else 0.92f),
+            HeroBorderTeal.copy(alpha = if (isDark) 0.55f else 0.38f)
+        )
+    )
+
+    DhammaEmbossedCard(
+        shapeRadius = 20.dp,
+        onClick = onClick,
+        modifier = Modifier
+            .width(166.dp)
+            .testTag("featured_teacher_${teacher.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Framed rectangular sanctuary portrait on pure white background
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+                    .height(126.dp)
+                    .clip(frameShape)
+                    .background(Color.White)
+                    .border(1.dp, frameBorder, frameShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(180, 480)
+                val reqH = with(density) { maxHeight.roundToPx() }.coerceIn(160, 420)
+                val pagodaRes = remember(teacher.name) { pagodaDrawableForSayadaw(teacher.name) }
+
+                if (!hasPhoto || !loadSucceeded) {
+                    val pagodaRequest = remember(context, pagodaRes, reqW, reqH) {
+                        ImageRequest.Builder(context)
+                            .data(pagodaRes)
+                            .size(reqW, reqH)
+                            .allowRgb565(true)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = pagodaRequest,
+                        contentDescription = teacher.name,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Medium,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (hasPhoto) {
+                    val request = remember(context, normalizedUrl, reqW, reqH) {
+                        ImageRequest.Builder(context)
+                            .data(normalizedUrl)
+                            .size(reqW, reqH)
+                            .allowRgb565(true)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = teacher.name,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        filterQuality = FilterQuality.Medium,
+                        onSuccess = { loadSucceeded = true },
+                        onError = { loadFailed = true },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 11.dp, end = 11.dp, top = 9.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = teacher.name,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 18.sp
+                    ),
+                    textAlign = TextAlign.Start,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.height(38.dp)
+                )
+
+                // Tactile embossed footer bar with distinct icon vs text color
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (isDark) ClayMidnightLip else SecondaryBaseLip)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 2.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isDark) ClayMidnightTop else SecondaryCapBottom.copy(alpha = 0.72f)
+                            )
+                            .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = if (isDark) SageMintAccent else DeepTealPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (teacher.audioCount > 0) "${formatNumber(teacher.audioCount)} ပုဒ်" else "ဖွင့်ကြည့်ရန်",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DhammaMiniOrbArrow(
+                            icon = Icons.Rounded.ChevronRight,
+                            size = 22.dp,
+                            iconSize = 13.dp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
