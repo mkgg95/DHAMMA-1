@@ -129,10 +129,16 @@ import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.DhammaAudioTheme
+import com.dhammaaudiopro.ui.theme.InkCharcoal
+import com.dhammaaudiopro.ui.theme.LightDockBorder
+import com.dhammaaudiopro.ui.theme.LightDockLip
+import com.dhammaaudiopro.ui.theme.LightDockSurface
+import com.dhammaaudiopro.ui.theme.LightDockTop
 import com.dhammaaudiopro.ui.theme.OfflineBannerTeal
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
+import com.dhammaaudiopro.ui.theme.SlateSecondary
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 
 class MainActivity : ComponentActivity() {
@@ -989,15 +995,22 @@ private fun FloatingBottomNavBar(
     activeTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val dockShape = RoundedCornerShape(28.dp)
     val dockCapShape = RoundedCornerShape(27.dp)
-    val dockLip = ClayMidnightLip
-    val dockGrad = listOf(ClayMidnightTop, ClayMidnightSurface)
+    val dockLip = if (isDark) ClayMidnightLip else LightDockLip
+    val dockGrad = if (isDark) {
+        listOf(ClayMidnightTop, ClayMidnightSurface)
+    } else {
+        listOf(LightDockTop, LightDockSurface)
+    }
+    val dockBorderTop = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.98f)
+    val dockBorderBottom = if (isDark) ClayMidnightLip else LightDockBorder
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(elevation = 18.dp, shape = dockShape, clip = false)
+            .shadow(elevation = 14.dp, shape = dockShape, clip = false)
             .clip(dockShape)
             .background(dockLip)
             .testTag("floating_bottom_nav")
@@ -1012,8 +1025,8 @@ private fun FloatingBottomNavBar(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.18f),
-                            Color(0xFF0A0E1A)
+                            dockBorderTop,
+                            dockBorderBottom
                         )
                     ),
                     dockCapShape
@@ -1038,11 +1051,13 @@ private fun FloatingBottomNavBar(
                 }
                 val iconTint = when {
                     selected -> Color.White
-                    else -> Color(0xFF9BA7C7)
+                    isDark -> Color(0xFF9AC5C0)
+                    else -> SlateSecondary
                 }
                 val labelColor = when {
                     selected -> Color.White
-                    else -> Color(0xFFB8C2DF)
+                    isDark -> Color(0xFFC5DFDC)
+                    else -> InkCharcoal
                 }
 
                 val interactionSource = remember { MutableInteractionSource() }

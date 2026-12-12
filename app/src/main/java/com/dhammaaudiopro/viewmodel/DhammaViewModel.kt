@@ -165,6 +165,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val localAuthManager = LocalAdminAuthManager(db, adminSessionStore)
     private val discoveryEngine = LocalDhammaDiscoveryEngine(db)
     private val backupManager = AdminBackupManager(db)
+    private val syncPrefs by lazy {
+        application.getSharedPreferences("dhamma_sync_prefs", android.content.Context.MODE_PRIVATE)
+    }
     private var adminDataJob: Job? = null
 
     // ----- Navigation State -----
@@ -379,7 +382,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 downloadManager.getAvailableBytes()
             }
             if (!skipAutoSyncForTesting) {
-                syncLibrary(priorityBatchSize = 10)
+                val (audioCount, sayadawCount) = repo.getLocalCatalogSnapshotCounts()
+                val lastSyncAt = syncPrefs.getLong(KEY_LAST_CATALOG_SYNC_MS, 0L)
+                val cooldownElapsed = System.currentTimeMillis() - lastSyncAt >= CATALOG_SYNC_COOLDOWN_MS
+                if (audioCount == 0 || sayadawCount == 0 || cooldownElapsed) {
+                    syncLibrary(priorityBatchSize = 10, force = (audioCount == 0 || sayadawCount == 0))
+                } else {
+                    hasCompletedInitialSync = true
+                }
             }
         }
     }
@@ -402,26 +412,37 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun syncLibrary(priorityBatchSize: Int = 10) {
+    fun syncLibrary(priorityBatchSize: Int = 10, force: Boolean = false) {
         if (_syncInProgress.value) return
         viewModelScope.launch {
             _syncInProgress.value = true
             _syncError.value = null
+            val (beforeAudios, _) = repo.getLocalCatalogSnapshotCounts()
             val result = repo.syncDirectoryAndPrioritySayadaws(priorityBatchSize)
+            val newlyAdded = result.getOrDefault(0)
             if (result.isFailure) {
                 _syncError.value = result.exceptionOrNull()?.message ?: "ချိတ်ဆက်၍ မရပါ"
             } else {
                 hasCompletedInitialSync = true
+                syncPrefs.edit().putLong(KEY_LAST_CATALOG_SYNC_MS, System.currentTimeMillis()).apply()
             }
             _syncInProgress.value = false
             launch { repo.syncVerifiedEvents(adminSessionStore.getOptionalSyncEndpointUrl()) }
-            if (_libraryState.value.query.isBlank()) {
+
+            val libState = _libraryState.value
+            val shouldRefreshLibraryList = libState.query.isBlank() &&
+                (libState.items.isEmpty() || (libState.page == 1 && newlyAdded > 0))
+            if (shouldRefreshLibraryList) {
                 refreshLibraryQuery(resetPage = true)
-                if (_libraryState.value.categoryId == "cat-paritta") {
+                if (libState.categoryId == "cat-paritta") {
                     loadParittaMatches()
                 }
             }
-            if (result.isSuccess && backgroundExpansionJob?.isActive != true) {
+
+            val shouldExpandRemaining = result.isSuccess &&
+                (force || beforeAudios < 500 || newlyAdded > 0) &&
+                backgroundExpansionJob?.isActive != true
+            if (shouldExpandRemaining) {
                 backgroundExpansionJob = viewModelScope.launch {
                     val extra = repo.syncRemainingCatalogBatches()
                     if (extra > 0) {
@@ -440,7 +461,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun indexMoreSayadaws() {
-        syncLibrary(priorityBatchSize = 12)
+        syncLibrary(priorityBatchSize = 12, force = true)
     }
 
     // ----- Dhamma Live & Events Actions -----
@@ -1376,8 +1397,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         activeLibraryFetchJob = viewModelScope.launch {
             _libraryState.update { curr ->
-                if (resetPage && curr.items.isEmpty()) curr.copy(isLoading = true)
-                else curr.copy(isLoading = true)
+                if (!resetPage || curr.items.isEmpty()) curr.copy(isLoading = true) else curr
             }
             val sortKey = when (targetSort) {
                 AudioSortOption.TITLE -> "title"
@@ -1466,6 +1486,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     if (pending != null) {
                         pendingPlaybackRequest = null
                         startTrackAt(pending.first, pending.second)
+                    } else if (_playerState.value.currentTrack == null && !ctrl.isPlaying) {
+                        // Startup safety guard: never auto-play on app launch
+                        ctrl.playWhenReady = false
                     }
                 } catch (_: Exception) {
                 }
@@ -1608,16 +1631,30 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playAudio(audio: DhammaAudio, queueList: List<DhammaAudio> = listOf(audio), resumeSec: Int = 0) {
         val current = _playerState.value.currentTrack
-        if (current != null && current.id == audio.id && resumeSec == 0) {
+        if (current != null &&
+            current.id == audio.id &&
+            resumeSec == 0 &&
+            mediaController != null &&
+            _playerState.value.errorMessage == null
+        ) {
             togglePlayPause()
             return
         }
-        val cleanQueue = if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList
-        val idx = cleanQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+        val cleanQueue = (if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList)
+            .distinctBy { it.id }
+        val rawIdx = cleanQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+        val maxQueueSize = 120
+        val boundedQueue = if (cleanQueue.size <= maxQueueSize) {
+            cleanQueue
+        } else {
+            val start = (rawIdx - maxQueueSize / 2).coerceIn(0, cleanQueue.size - maxQueueSize)
+            cleanQueue.subList(start, start + maxQueueSize)
+        }
+        val boundedIdx = boundedQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
         _playerState.update {
             it.copy(
-                queue = cleanQueue.take(120),
-                currentIndex = idx,
+                queue = boundedQueue,
+                currentIndex = boundedIdx,
                 positionSec = resumeSec,
                 durationSec = audio.durationSec,
                 isBuffering = true,
@@ -2295,6 +2332,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
+        private const val KEY_LAST_CATALOG_SYNC_MS = "last_catalog_sync_at_ms"
+        private const val CATALOG_SYNC_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+
         @Volatile
         internal var skipAutoSyncForTesting: Boolean = false
     }

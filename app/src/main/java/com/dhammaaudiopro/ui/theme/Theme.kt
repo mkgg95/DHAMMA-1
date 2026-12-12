@@ -18,67 +18,73 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// 3D Claymorphic Pixar UI Kit Palette (Cloud Porcelain, Midnight Navy, Royal Violet, Coral-Pink, Orange, Teal, Blue)
-val DeepTealPrimary = Color(0xFF7C3AED)       // Royal Violet #7C3AED
-val ForestGreenDeep = Color(0xFF3B82F6)       // Vivid Blue #3B82F6
-val EmeraldAccent = Color(0xFF14B8A6)         // Teal #14B8A6
-val SageMintAccent = Color(0xFFA78BFA)        // Luminous Lavender #A78BFA
-val CreamParchment = Color(0xFFF3F5FA)        // Cloud Porcelain #F3F5FA
+// Clean 3D Clay Sanctuary Palette (Porcelain White, Pure Black Text Ink, Emerald Teal, Ocean Blue, Warm Orange - Zero Purple, Zero Black UI)
+val DeepTealPrimary = Color(0xFF0D9488)       // Vivid Sacred Teal #0D9488
+val ForestGreenDeep = Color(0xFF2563EB)       // Sanctuary Ocean Blue #2563EB
+val EmeraldAccent = Color(0xFF14B8A6)         // Luminous Teal #14B8A6
+val SageMintAccent = Color(0xFF2DD4BF)        // Soft Mint Accent #2DD4BF
+val CreamParchment = Color(0xFFF3F6FA)        // Cloud Porcelain #F3F6FA
 
-// Additional 3D Clay Accent Swatches from Reference UI Kit
-val ClayPinkAccent = Color(0xFFEC4899)        // Pink #EC4899
-val ClayOrangeAccent = Color(0xFFF97316)      // Orange #F97316
-val ClayMidnightSurface = Color(0xFF1B2135)   // Midnight Navy Card #1B2135
-val ClayMidnightTop = Color(0xFF262E48)       // Midnight Navy Top Cap
-val ClayMidnightLip = Color(0xFF0E1220)       // Midnight Navy Extruded Lip
+// Warm Orange & Ocean Teal-Blue Accent Surfaces (Zero Purple, Zero Black)
+val ClayPinkAccent = Color(0xFFF97316)        // Warm Sanctuary Orange #F97316
+val ClayOrangeAccent = Color(0xFFFB923C)      // Luminous Gold-Orange #FB923C
+val ClayMidnightSurface = Color(0xFF1D4E5F)   // Rich Ocean Teal-Blue Surface
+val ClayMidnightTop = Color(0xFF28697E)       // Ocean Teal-Blue Top Cap
+val ClayMidnightLip = Color(0xFF133A47)       // Ocean Teal-Blue Extruded Lip
 
-val CoolWhiteBg = Color(0xFFF3F5FA)
-val MistSurfaceLow = Color(0xFFEDF0F8)
-val MistSurface = Color(0xFFE4E8F4)
-val MistSurfaceHigh = Color(0xFFD7DCEE)
+// Light Mode Porcelain Floating Dock / Search Tokens
+val LightDockTop = Color(0xFFFFFFFF)
+val LightDockSurface = Color(0xFFF0F4F8)
+val LightDockLip = Color(0xFFC8D5E0)
+val LightDockBorder = Color(0x330D9488)
+
+val CoolWhiteBg = Color(0xFFF3F6FA)
+val MistSurfaceLow = Color(0xFFEDF2F7)
+val MistSurface = Color(0xFFE3EAF2)
+val MistSurfaceHigh = Color(0xFFD5E0EC)
 val CardCoolWhite = Color(0xFFFFFFFF)
-val SoftMintContainer = Color(0xFFEDE9FE)
+val SoftMintContainer = Color(0xFFCCFBF1)
 
-// Crisp Charcoal / Midnight Inks strictly separated from accent tints
-val InkCharcoal = Color(0xFF171D30)
-val SlateSecondary = Color(0xFF47516E)
-val SlateMuted = Color(0xFF6B7491)
-val HairlineTeal = Color(0x241B2135)
+// True Black Text Inks inside Light Mode cards/screens as requested
+val InkCharcoal = Color(0xFF111111)
+val SlateSecondary = Color(0xFF334155)
+val SlateMuted = Color(0xFF526071)
+val HairlineTeal = Color(0x220D9488)
 
 // 3D Claymorphic Extruded Depth Tokens
-val PrimaryCapHighlight = Color(0xFF965CFF)
-val PrimaryBaseShadow = Color(0xFF531EB8)
-val SecondaryCapBottom = Color(0xFFF0F3FA)
-val SecondaryBaseLip = Color(0xFFCDD5E8)
+val PrimaryCapHighlight = Color(0xFF14B8A6)
+val PrimaryBaseShadow = Color(0xFF0F766E)
+val SecondaryCapBottom = Color(0xFFEEF3F8)
+val SecondaryBaseLip = Color(0xFFC8D5E0)
 
-val EmeraldDone = Color(0xFF14B8A6)
-val EmeraldDoneBg = Color(0x1F14B8A6)
-val DangerCrimson = Color(0xFFEF4444)
+val EmeraldDone = Color(0xFF0D9488)
+val EmeraldDoneBg = Color(0x1F0D9488)
+val DangerCrimson = Color(0xFFDC2626)
 
-// Atmospheric Overlay, Scrim & Player Tokens harmonized with Midnight Navy + Royal Violet + Pink Glow
-val HeroBorderTeal = Color(0x66A78BFA)
-val ScrimTealTop = Color(0x4514192C)
-val ScrimTealMid = Color(0xB3191F36)
-val ScrimTealBottom = Color(0xF2121729)
-val BannerScrimTop = Color(0x5414192C)
-val BannerScrimMid = Color(0xB3191F36)
-val BannerScrimBottom = Color(0xF0121729)
+// Atmospheric Overlay, Scrim & Player Tokens (Translucent Ocean Teal-Blue, Never Black)
+val HeroBorderTeal = Color(0x662DD4BF)
+val ScrimTealTop = Color(0x280F4C5C)
+val ScrimTealMid = Color(0x78135364)
+val ScrimTealBottom = Color(0xBD0E4252)
+val BannerScrimTop = Color(0x2E0F4C5C)
+val BannerScrimMid = Color(0x80135364)
+val BannerScrimBottom = Color(0xBF0E4252)
 val BannerCoolWhite = Color(0xFFFFFFFF)
-val BannerMintSubtitle = Color(0xFFD9DEFA)
-val PlayerMintHighlight = Color(0xFFA78BFA)
-val PlayerEmeraldThumb = Color(0xFF7C3AED)
+val BannerMintSubtitle = Color(0xFFDDF7F4)
+val PlayerMintHighlight = Color(0xFF2DD4BF)
+val PlayerEmeraldThumb = Color(0xFF0D9488)
 val PlayerDeepInk = Color(0xFFFFFFFF)
-val OfflineBannerTeal = Color(0xFF1B2135)
+val OfflineBannerTeal = Color(0xFF17596B)
 
 private val DhammaLightColors = lightColorScheme(
     primary = DeepTealPrimary,
     onPrimary = CardCoolWhite,
     primaryContainer = SoftMintContainer,
-    onPrimaryContainer = Color(0xFF3B158A),
+    onPrimaryContainer = Color(0xFF084C46),
     secondary = ForestGreenDeep,
     onSecondary = CardCoolWhite,
-    secondaryContainer = Color(0xFFE0ECFF),
-    onSecondaryContainer = Color(0xFF133378),
+    secondaryContainer = Color(0xFFDBEAFE),
+    onSecondaryContainer = Color(0xFF1E3A8A),
     tertiary = EmeraldAccent,
     onTertiary = CardCoolWhite,
     tertiaryContainer = Color(0xFFCCFBF1),
@@ -94,33 +100,33 @@ private val DhammaLightColors = lightColorScheme(
     surfaceContainer = MistSurface,
     surfaceContainerHigh = MistSurfaceHigh,
     outline = HairlineTeal,
-    outlineVariant = Color(0x1A1B2135),
+    outlineVariant = Color(0x1A0D9488),
     error = DangerCrimson,
     onError = CardCoolWhite
 )
 
 private val DhammaDarkColors = darkColorScheme(
     primary = SageMintAccent,
-    onPrimary = Color(0xFF1B0B42),
-    primaryContainer = Color(0xFF382074),
-    onPrimaryContainer = Color(0xFFF3EEFF),
+    onPrimary = Color(0xFF062E2A),
+    primaryContainer = Color(0xFF115E59),
+    onPrimaryContainer = Color(0xFFDDFBF6),
     secondary = Color(0xFF60A5FA),
-    onSecondary = Color(0xFF0D224A),
-    secondaryContainer = Color(0xFF1E2944),
-    onSecondaryContainer = Color(0xFFE0ECFF),
-    tertiary = Color(0xFF2DD4BF),
-    onTertiary = Color(0xFF072926),
-    background = Color(0xFF111524),
-    onBackground = Color(0xFFF4F6FC),
+    onSecondary = Color(0xFF0B2A52),
+    secondaryContainer = Color(0xFF1E4068),
+    onSecondaryContainer = Color(0xFFDBEAFE),
+    tertiary = Color(0xFFFB923C),
+    onTertiary = Color(0xFF3E1C04),
+    background = Color(0xFF123640),
+    onBackground = Color(0xFFF3F8FA),
     surface = ClayMidnightSurface,
-    onSurface = Color(0xFFF4F6FC),
-    surfaceVariant = Color(0xFF252D46),
-    onSurfaceVariant = Color(0xFFB3BBD4),
-    surfaceContainerLowest = Color(0xFF0D111E),
-    surfaceContainerLow = Color(0xFF171C2E),
-    surfaceContainer = Color(0xFF1F263D),
-    surfaceContainerHigh = Color(0xFF2A324E),
-    outline = Color(0x3D94A3B8),
+    onSurface = Color(0xFFF3F8FA),
+    surfaceVariant = Color(0xFF255B6D),
+    onSurfaceVariant = Color(0xFFBBD7E0),
+    surfaceContainerLowest = Color(0xFF0F2D36),
+    surfaceContainerLow = Color(0xFF163D47),
+    surfaceContainer = Color(0xFF1E4C58),
+    surfaceContainerHigh = Color(0xFF265B69),
+    outline = Color(0x3D5EEAD4),
     outlineVariant = Color(0x1EFFFFFF),
     error = Color(0xFFF87171),
     onError = Color(0xFF3A0B0B)

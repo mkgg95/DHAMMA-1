@@ -40,17 +40,24 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -195,15 +202,20 @@ fun pagodaDrawableForSayadaw(seed: String): Int {
 fun categoryIconForKey(key: String): ImageVector {
     val low = key.lowercase()
     return when {
-        low.contains("paritta") || low.contains("mangala") || low.contains("ratana") ||
-            low.contains("dhammacakka") || low.contains("abhidhamma") -> Icons.AutoMirrored.Rounded.MenuBook
+        low.contains("paritta") -> Icons.Rounded.VerifiedUser
+        low.contains("mangala") -> Icons.Rounded.EmojiEvents
+        low.contains("ratana") -> Icons.Rounded.Diamond
         low.contains("metta") -> Icons.Rounded.Spa
-        low.contains("meditation") || low.contains("vipassana") -> Icons.Rounded.SelfImprovement
+        low.contains("dhammacakka") -> Icons.Rounded.TrackChanges
+        low.contains("abhidhamma") -> Icons.Rounded.Psychology
+        low.contains("vipassana") -> Icons.Rounded.Visibility
+        low.contains("meditation") -> Icons.Rounded.SelfImprovement
         low.contains("magga") -> Icons.Rounded.AutoAwesome
         low.contains("satipatthana") -> Icons.Rounded.WbSunny
         low.contains("retreat") -> Icons.Rounded.Landscape
-        low.contains("daily") -> Icons.Rounded.GraphicEq
-        else -> Icons.Rounded.RecordVoiceOver
+        low.contains("daily") -> Icons.Rounded.CalendarToday
+        low.contains("discourse") -> Icons.Rounded.RecordVoiceOver
+        else -> Icons.AutoMirrored.Rounded.MenuBook
     }
 }
 
@@ -307,7 +319,7 @@ private fun SacredBadgeShell(
         BadgeTone.CREAM_MINT -> if (isDark) {
             BadgeColors(
                 lip = ClayMidnightLip,
-                top = Color(0xFF2B3452),
+                top = ClayMidnightTop,
                 bottom = ClayMidnightSurface,
                 borderTop = Color.White.copy(alpha = 0.25f),
                 tint = Color(0xFF60A5FA)
@@ -321,15 +333,25 @@ private fun SacredBadgeShell(
                 tint = ForestGreenDeep
             )
         }
-        BadgeTone.MIDNIGHT_TEAL -> BadgeColors(
-            lip = ClayMidnightLip,
-            top = ClayMidnightTop,
-            bottom = ClayMidnightSurface,
-            borderTop = Color.White.copy(alpha = 0.24f),
-            tint = Color(0xFF94A3B8)
-        )
+        BadgeTone.MIDNIGHT_TEAL -> if (isDark) {
+            BadgeColors(
+                lip = Color(0xFF1D4ED8),
+                top = Color(0xFF3B82F6),
+                bottom = Color(0xFF2563EB),
+                borderTop = Color.White.copy(alpha = 0.35f),
+                tint = Color.White
+            )
+        } else {
+            BadgeColors(
+                lip = Color(0xFF93C5FD),
+                top = Color(0xFFEFF6FF),
+                bottom = Color(0xFFDBEAFE),
+                borderTop = Color.White,
+                tint = Color(0xFF1D4ED8)
+            )
+        }
         BadgeTone.SUNSET_GRADIENT -> BadgeColors(
-            lip = Color(0xFFB81D66),
+            lip = Color(0xFFB45309),
             top = ClayOrangeAccent,
             bottom = ClayPinkAccent,
             borderTop = Color.White.copy(alpha = 0.55f),
@@ -337,11 +359,11 @@ private fun SacredBadgeShell(
         )
         BadgeTone.WARM_CRIMSON -> if (isDark) {
             BadgeColors(
-                lip = Color(0xFF240B0E),
-                top = Color(0xFF4A1D24),
-                bottom = Color(0xFF331116),
-                borderTop = Color(0xFFF87171).copy(alpha = 0.38f),
-                tint = Color(0xFFFCA5A5)
+                lip = Color(0xFF7F1D1D),
+                top = Color(0xFFB91C1C),
+                bottom = Color(0xFF991B1B),
+                borderTop = Color(0xFFFCA5A5).copy(alpha = 0.42f),
+                tint = Color.White
             )
         } else {
             BadgeColors(
@@ -619,7 +641,7 @@ fun DhammaRaisedButton(
 
     val lipColor = when {
         isDestructive -> Color(0xFF991B1B)
-        useWarmGradient -> Color(0xFFB81D66)
+        useWarmGradient -> Color(0xFFB45309)
         else -> PrimaryBaseShadow
     }
     val capBrush = when {
@@ -801,15 +823,34 @@ fun DhammaSearchBar(
     onSubmit: (() -> Unit)? = null,
     testTag: String? = null
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hasQuery = value.isNotEmpty()
-    val lipColor = if (hasQuery) PrimaryBaseShadow else ClayMidnightLip
-    val capGrad = listOf(ClayMidnightTop, ClayMidnightSurface)
+    val lipColor = when {
+        hasQuery -> PrimaryBaseShadow
+        isDark -> ClayMidnightLip
+        else -> SecondaryBaseLip
+    }
+    val capGrad = if (isDark) {
+        listOf(ClayMidnightTop, ClayMidnightSurface)
+    } else {
+        listOf(Color.White, SecondaryCapBottom)
+    }
     val borderBrush = Brush.verticalGradient(
         listOf(
-            if (hasQuery) SageMintAccent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.16f),
-            if (hasQuery) DeepTealPrimary.copy(alpha = 0.65f) else Color(0xFF0A0D18)
+            when {
+                hasQuery -> SageMintAccent.copy(alpha = 0.85f)
+                isDark -> Color.White.copy(alpha = 0.18f)
+                else -> Color.White
+            },
+            when {
+                hasQuery -> DeepTealPrimary.copy(alpha = 0.65f)
+                isDark -> ClayMidnightLip
+                else -> MaterialTheme.colorScheme.outline
+            }
         )
     )
+    val textInk = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val hintInk = if (isDark) Color(0xFFA7C6C2) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
@@ -831,7 +872,7 @@ fun DhammaSearchBar(
         ) {
             SacredIconBadge(
                 icon = Icons.Rounded.Search,
-                tone = if (hasQuery) BadgeTone.TEAL else BadgeTone.MIDNIGHT_TEAL,
+                tone = if (hasQuery) BadgeTone.TEAL else BadgeTone.CREAM_MINT,
                 size = 36.dp,
                 iconSize = 18.dp
             )
@@ -846,7 +887,7 @@ fun DhammaSearchBar(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF99A3C2),
+                        color = hintInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -856,9 +897,9 @@ fun DhammaSearchBar(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color.White
+                        color = textInk
                     ),
-                    cursorBrush = SolidColor(SageMintAccent),
+                    cursorBrush = SolidColor(if (isDark) SageMintAccent else DeepTealPrimary),
                     keyboardOptions = KeyboardOptions(
                         imeAction = if (onSubmit != null) ImeAction.Search else ImeAction.Done
                     ),
@@ -877,15 +918,15 @@ fun DhammaSearchBar(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2D3654))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .background(if (isDark) ClayMidnightTop else MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         .clickable { onValueChange("") },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "ရှင်းရန်",
-                        tint = Color.White,
+                        tint = textInk,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -914,7 +955,7 @@ fun DhammaPlayOrb(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "orbPress"
     )
-    val baseShadow = if (useEmeraldHighlight) Color(0xFFB81D66) else PrimaryBaseShadow
+    val baseShadow = if (useEmeraldHighlight) Color(0xFFB45309) else PrimaryBaseShadow
     val capBrush = if (useEmeraldHighlight) {
         Brush.verticalGradient(listOf(ClayOrangeAccent, ClayPinkAccent))
     } else {
@@ -1339,7 +1380,7 @@ fun AudioTrackRow(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (isActive) 0.52f else 0.30f)),
+                        .background(ClayMidnightLip.copy(alpha = if (isActive) 0.48f else 0.24f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1480,12 +1521,12 @@ fun AddToPlaylistDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = audio.title,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -1493,7 +1534,7 @@ fun AddToPlaylistDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 200.dp),
+                            .heightIn(max = 140.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(playlists, key = { it.id }) { pl ->

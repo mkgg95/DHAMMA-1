@@ -748,20 +748,11 @@ fun SavedScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Offline ဖိုင် ဖျက်မလား?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "“${rec.title}” ဖိုင်$sizeText ကို စက်အတွင်းမှ အပြီးတိုင် ဖျက်ပါမည်။",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "• ဤတရားတော်ကို အင်တာနက်မရှိဘဲ (Offline) ဖွင့်နားထောင်၍ ရတော့မည်မဟုတ်ပါ။\n" +
-                            "• စက်အတွင်းရှိ ဖုန်း Storage နေရာလွတ် ပြန်လည်ရရှိပါမည်။\n" +
-                            "• မူလတရားတော်စာရင်းနှင့် အကြိုက်ဆုံး/Playlist များ မပျက်ဘဲ အင်တာနက်ရှိချိန်တွင် ပြန်လည် Download လုပ်နိုင်ပါသည်။",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Text(
+                    text = "“${rec.title}” ဖိုင်$sizeText ကို စက်အတွင်းမှ ဖျက်ပါမည်။ အင်တာနက်ရှိချိန်တွင် ပြန်လည် Download လုပ်နိုင်ပါသည်။",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             },
             confirmButton = {
                 Row(
@@ -802,30 +793,16 @@ fun SavedScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Offline ဖိုင်အားလုံး ဖျက်မလား?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val summaryText = if (completedDownloads.isNotEmpty()) {
-                        "သိမ်းဆည်းထားသော Offline တရားတော် ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)}) အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
-                    } else {
-                        "Offline စာရင်းထဲရှိ ဖိုင် ${downloads.size} ခု အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
-                    }
-                    val storageBullet = if (totalDownloadedBytes > 0L) {
-                        "• ဖုန်း Storage နေရာလွတ် ${formatBytes(totalDownloadedBytes)} ပြန်လည်ရရှိပါမည်။\n"
-                    } else {
-                        "• ဖုန်း Storage နေရာလွတ် ပြန်လည်ရရှိပါမည်။\n"
-                    }
-                    Text(
-                        text = summaryText,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "• Download လုပ်ထားသည့် တရားတော်အားလုံး အင်တာနက်မရှိဘဲ ဖွင့်နားထောင်၍ ရတော့မည်မဟုတ်ပါ။\n" +
-                            storageBullet +
-                            "• မူလတရားတော်စာရင်းနှင့် အကြိုက်ဆုံး/Playlist များ မပျက်ဘဲ အင်တာနက်ရှိချိန်တွင် ပြန်လည် Download လုပ်နိုင်ပါသည်။",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                val summaryText = if (completedDownloads.isNotEmpty()) {
+                    "Offline တရားတော် ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)}) အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
+                } else {
+                    "Offline စာရင်းထဲရှိ ဖိုင် ${downloads.size} ခု အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
                 }
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             },
             confirmButton = {
                 Row(

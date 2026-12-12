@@ -233,7 +233,7 @@ object DhammaWebsiteApi {
             format = obj.optString("format", "MP3").ifBlank { "MP3" },
             sourceId = obj.optString("sourceId", "dhammadownload-mm").ifBlank { "dhammadownload-mm" },
             sourceName = obj.optString("sourceName", "Dhamma Download").ifBlank { "Dhamma Download" },
-            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+            createdAt = obj.optLong("createdAt", 0L).coerceAtLeast(0L)
         )
     }
 

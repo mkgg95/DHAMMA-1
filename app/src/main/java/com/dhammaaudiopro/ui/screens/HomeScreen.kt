@@ -24,14 +24,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -240,7 +241,7 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 SacredIconBadge(
-                                    icon = Icons.Rounded.GraphicEq,
+                                    icon = Icons.Rounded.LibraryMusic,
                                     tone = BadgeTone.TEAL,
                                     size = 42.dp,
                                     iconSize = 20.dp
@@ -402,12 +403,12 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(ClayMidnightLip)
+                                    .background(PrimaryBaseShadow)
                             ) {
                                 Surface(
                                     onClick = { onShareAudio(heroAudio) },
                                     shape = RoundedCornerShape(15.dp),
-                                    color = ClayMidnightTop.copy(alpha = 0.92f),
+                                    color = DeepTealPrimary.copy(alpha = 0.90f),
                                     border = BorderStroke(1.dp, HeroBorderTeal),
                                     shadowElevation = 6.dp,
                                     modifier = Modifier
@@ -792,7 +793,7 @@ fun HomeScreen(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.GraphicEq,
+                                                imageVector = Icons.Rounded.Headphones,
                                                 contentDescription = null,
                                                 tint = if (isDark) SageMintAccent else EmeraldAccent,
                                                 modifier = Modifier.size(13.dp)
@@ -936,8 +937,8 @@ private fun HomeLatestTalkCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0x2814192C),
-                                    Color(0xA6121729)
+                                    ScrimTealTop,
+                                    ScrimTealBottom
                                 )
                             )
                         )
@@ -946,8 +947,8 @@ private fun HomeLatestTalkCard(
                 if (audio.categoryName.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ClayMidnightSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.45f)),
+                        color = DeepTealPrimary.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.50f)),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
@@ -974,8 +975,8 @@ private fun HomeLatestTalkCard(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(ClayMidnightSurface.copy(alpha = 0.82f))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
+                            .background(DeepTealPrimary.copy(alpha = 0.85f))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1396,7 +1397,7 @@ private fun FeaturedSayadawCard(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
+                                imageVector = Icons.Rounded.Audiotrack,
                                 contentDescription = null,
                                 tint = if (isDark) SageMintAccent else DeepTealPrimary,
                                 modifier = Modifier.size(13.dp)

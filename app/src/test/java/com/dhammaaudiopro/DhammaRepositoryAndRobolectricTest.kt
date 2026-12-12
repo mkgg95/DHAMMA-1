@@ -16,11 +16,21 @@ import com.dhammaaudiopro.data.local.DhammaDatabase
 import com.dhammaaudiopro.data.local.DownloadEntity
 import com.dhammaaudiopro.data.local.SayadawEntity
 import com.dhammaaudiopro.data.model.AudioSortOption
+import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.ui.components.categoryIconForKey
+import com.dhammaaudiopro.ui.theme.ClayMidnightLip
+import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
+import com.dhammaaudiopro.ui.theme.ClayPinkAccent
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
+import com.dhammaaudiopro.ui.theme.InkCharcoal
+import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
+import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
+import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.loadPaOhMyanmarFontFamily
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 import com.dhammaaudiopro.worker.DhammaDownloadManager
@@ -867,5 +877,128 @@ class DhammaRepositoryAndRobolectricTest {
             prodDb.downloadDao().deleteById("vm-dl-1")
             svcController?.destroy()
         }
+    }
+
+    @Test
+    fun coldStartup_doesNotAutoPlayOrReload_andPlayAudioInLongListSelectsExactTrack() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val prodDb = DhammaDatabase.getInstance(app)
+        val syncPrefs = app.getSharedPreferences("dhamma_sync_prefs", Context.MODE_PRIVATE)
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+
+        fun awaitState(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(15L)
+            }
+            mainLooper.idle()
+            assertTrue("Timed out waiting for expected ViewModel state", predicate())
+        }
+
+        var svcController: org.robolectric.android.controller.ServiceController<DhammaPlaybackService>? = null
+        try {
+            // Seed populated local Room catalog & mark recent sync within cooldown
+            prodDb.catalogDao().insertSayadawsIgnore(
+                listOf(
+                    SayadawEntity(
+                        id = "s-startup-1",
+                        name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                        englishSlug = "Mahasi Sayadaw"
+                    )
+                )
+            )
+            val longQueue = (1..160).map { i ->
+                DhammaAudio(
+                    id = "bulk-play-$i",
+                    title = "ဝိပဿနာ တရားတော် ($i)",
+                    teacherId = "s-startup-1",
+                    teacherName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    categoryId = "cat-vipassana",
+                    categoryName = "ဝိပဿနာတရား",
+                    audioUrl = "https://www.dhammadownload.com/mp3/bulk-play-$i.mp3",
+                    publishedAt = 1_650_000_000_000L + i
+                )
+            }
+            prodDb.catalogDao().insertAudiosIgnoreDuplicates(
+                longQueue.take(5).map { a ->
+                    DhammaAudioEntity(
+                        id = a.id,
+                        canonicalUrl = "dhammadownload.com/mp3/${a.id}.mp3",
+                        title = a.title,
+                        sayadawId = a.teacherId,
+                        sayadawName = a.teacherName,
+                        audioUrl = a.audioUrl,
+                        categoryId = a.categoryId,
+                        categoryName = a.categoryName,
+                        publishedDate = a.publishedAt,
+                        searchBlob = a.title
+                    )
+                }
+            )
+            syncPrefs.edit().putLong("last_catalog_sync_at_ms", System.currentTimeMillis()).commit()
+
+            svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+            val svc = svcController.get()
+            val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+            val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+            val binder = svc.onBind(svcIntent)
+            Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+            // Do NOT set skipAutoSyncForTesting — verify normal startup behavior respects cooldown & zero autoplay
+            DhammaViewModel.skipAutoSyncForTesting = false
+            val vm = DhammaViewModel(app)
+            awaitState { vm.libraryState.value.items.isNotEmpty() && !vm.libraryState.value.isLoading }
+
+            // 1. Cold startup must NEVER auto-play any audio or spin sync
+            val initialPlayer = vm.playerState.value
+            assertNull(initialPlayer.currentTrack)
+            assertFalse(initialPlayer.isPlaying)
+            assertFalse(initialPlayer.isBuffering)
+            assertFalse(vm.stats.value.syncInProgress)
+
+            // 2. Tapping track #135 in a 160-item list must select & queue track #135 explicitly
+            val target135 = longQueue[134]
+            vm.playAudio(target135, longQueue)
+            val selectedPlayer = vm.playerState.value
+            assertEquals(target135.id, selectedPlayer.currentTrack?.id)
+            assertTrue(selectedPlayer.queue.any { it.id == target135.id })
+            assertEquals(target135.id, selectedPlayer.queue[selectedPlayer.currentIndex].id)
+        } finally {
+            syncPrefs.edit().remove("last_catalog_sync_at_ms").commit()
+            svcController?.destroy()
+        }
+    }
+
+    @Test
+    fun sanctuaryThemePalette_containsNoPurpleOrPureBlackTokens() {
+        val forbiddenColors = setOf(
+            androidx.compose.ui.graphics.Color(0xFF7C3AED),
+            androidx.compose.ui.graphics.Color(0xFFA78BFA),
+            androidx.compose.ui.graphics.Color(0xFFEC4899),
+            androidx.compose.ui.graphics.Color(0xFF965CFF),
+            androidx.compose.ui.graphics.Color(0xFF531EB8),
+            androidx.compose.ui.graphics.Color(0xFF0E1220),
+            androidx.compose.ui.graphics.Color(0xFF1B2135),
+            androidx.compose.ui.graphics.Color.Black
+        )
+        val activePalette = listOf(
+            DeepTealPrimary,
+            PrimaryCapHighlight,
+            PrimaryBaseShadow,
+            SageMintAccent,
+            ClayPinkAccent,
+            ClayMidnightSurface,
+            ClayMidnightLip
+        )
+        activePalette.forEach { color ->
+            assertFalse("Palette color $color must not use purple or pure black/midnight", color in forbiddenColors)
+        }
+        // Interior text remains crisp black as requested
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF111111), InkCharcoal)
+
+        // All canonical + sutta category icons must be distinct (no duplicate icons)
+        val canonicalIcons = DhammaCatalogConstants.CANONICAL_CATEGORIES.map { categoryIconForKey(it.id) }
+        assertEquals(canonicalIcons.size, canonicalIcons.toSet().size)
     }
 }

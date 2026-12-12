@@ -202,6 +202,17 @@ class DhammaRepository(
 
     // ----- Initial Seed & Live Sync -----
 
+    suspend fun getLocalCatalogSnapshotCounts(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val audios = catalogDao.countQueryAudios("all", "")
+        val sayadaws = catalogDao.observeSayadawCount().first()
+        audios to sayadaws
+    }
+
+    private fun stableFallbackPublishedDate(key: String, idx: Int): Long {
+        val hashOffset = (key.hashCode().toLong() and 0x00FF_FFFFL)
+        return 1_600_000_000_000L + hashOffset - idx.coerceAtLeast(0) * 1000L
+    }
+
     suspend fun ensureCanonicalCategories() = withContext(Dispatchers.IO) {
         catalogDao.insertCategoriesIgnore(
             DhammaCatalogConstants.CANONICAL_CATEGORIES.map {
@@ -385,14 +396,16 @@ class DhammaRepository(
                     }
                 }
 
-                catalogDao.refreshSayadawCountsFromAudios()
+                if (totalInserted > 0) {
+                    catalogDao.refreshSayadawCountsFromAudios()
+                }
 
                 val existingAudios = catalogDao.countQueryAudios("all", "")
                 val pendingUnindexed = catalogDao.getTopUnindexedSayadaws(1).size
                 if (totalInserted == 0 && pendingUnindexed == 0 && existingAudios == 0) {
                     Result.failure(IllegalStateException("Directory ချိတ်ဆက်၍ မရပါ"))
                 } else {
-                    Result.success(maxOf(totalInserted, apiTotalPages))
+                    Result.success(totalInserted)
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -517,7 +530,6 @@ class DhammaRepository(
             englishSlug = entity.englishSlug,
             sourceIdHint = entity.sourceId
         )
-        val now = System.currentTimeMillis()
         val audioEntities = parsed.links.mapIndexed { idx, link ->
             val blob = BilingualSearchMap.normalizeNfc(
                 "${link.title} ${entity.name} ${entity.englishSlug} ${link.section.orEmpty()} ${link.category.name}"
@@ -537,23 +549,23 @@ class DhammaRepository(
                 sourceId = entity.sourceId,
                 sourceName = entity.sourceName,
                 format = link.format,
-                publishedDate = now - idx * 1000L,
+                publishedDate = stableFallbackPublishedDate(link.canonicalKey.ifBlank { link.id }, idx),
                 downloadable = true,
                 searchBlob = blob
             )
         }
-        if (audioEntities.isNotEmpty()) {
-            catalogDao.insertAudiosIgnoreDuplicates(audioEntities)
-        }
+        val insertedCount = if (audioEntities.isNotEmpty()) {
+            catalogDao.insertAudiosIgnoreDuplicates(audioEntities).count { it != -1L }
+        } else 0
         val count = catalogDao.countAudiosForSayadaw(entity.id)
         catalogDao.markSayadawIndexed(
             id = entity.id,
             photoUrl = parsed.portraitUrl,
             audioCount = count,
             featured = entity.featured || (parsed.portraitUrl.isNotBlank() && count >= 15),
-            syncedAt = now
+            syncedAt = System.currentTimeMillis()
         )
-        return audioEntities.size
+        return insertedCount
     }
 
     private suspend fun persistWebsiteAudios(dtos: List<WebsiteAudioDto>): Int {
@@ -570,7 +582,6 @@ class DhammaRepository(
             )
         }
 
-        val now = System.currentTimeMillis()
         val entities = playableDtos.mapIndexed { idx, dto ->
             val canonical = DhammaDownloadScraper.canonicalizeUrl(dto.audioUrl)
             val blob = BilingualSearchMap.normalizeNfc(
@@ -591,7 +602,7 @@ class DhammaRepository(
                 sourceId = dto.sourceId,
                 sourceName = dto.sourceName,
                 format = dto.format,
-                publishedDate = if (dto.createdAt > 0L) dto.createdAt else now - idx * 1000L,
+                publishedDate = if (dto.createdAt > 0L) dto.createdAt else stableFallbackPublishedDate(canonical.ifBlank { dto.id }, idx),
                 downloadable = true,
                 searchBlob = blob
             )
