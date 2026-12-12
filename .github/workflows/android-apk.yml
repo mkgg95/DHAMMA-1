@@ -90,7 +90,7 @@ jobs:
       - name: Resolve monotonic versionCode
         id: version
         run: |
-          BASE_CODE=3
+          BASE_CODE=4
           RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
           INPUT_CODE="${{ github.event.inputs.version_code }}"
           INPUT_NAME="${{ github.event.inputs.version_name }}"

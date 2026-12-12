@@ -5,8 +5,10 @@ import com.dhammaaudiopro.data.model.EventLifecycleStatus
 import com.dhammaaudiopro.data.model.EventSourcePlatform
 import com.dhammaaudiopro.data.model.EventVerificationStatus
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.time.Instant
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -15,24 +17,40 @@ import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
 /**
- * Sync client for published Dhamma Live & Events from the backend API
- * (`https://dhamma-audio-pro.ai.studio/api/events?status=verified`).
+ * Standalone-ready Dhamma Live & Events feed parser & optional custom sync client.
  *
- * Zero YouTube/Facebook API keys are ever stored in the Android APK; all third-party
- * source discovery & API credentials stay exclusively server-side.
+ * By default (`defaultEventsSyncUrl() == ""`), DHAMMA AUDIO operates 100% standalone
+ * using the local Room database inside the APK with zero dependency on any website
+ * or external events server. Only if an Admin explicitly configures a custom JSON feed
+ * URL in Admin Settings will `fetchVerifiedEventsResult(customUrl)` pull external events.
  */
 object DhammaEventsApi {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
     private const val USER_AGENT = "DhammaAudioPro/1.0 (Android Events Sync)"
 
-    suspend fun fetchVerifiedEvents(baseUrl: String = DhammaWebsiteApi.BASE_URL): List<DhammaEvent> =
+    fun defaultEventsSyncUrl(): String = ""
+
+    suspend fun fetchVerifiedEvents(baseUrl: String = defaultEventsSyncUrl()): List<DhammaEvent> =
         fetchVerifiedEventsResult(baseUrl).getOrDefault(emptyList())
 
-    suspend fun fetchVerifiedEventsResult(baseUrl: String = DhammaWebsiteApi.BASE_URL): Result<List<DhammaEvent>> =
+    suspend fun fetchVerifiedEventsResult(baseUrl: String = defaultEventsSyncUrl()): Result<List<DhammaEvent>> =
         withContext(Dispatchers.IO) {
-            val body = getText("$baseUrl/api/events?status=verified")
-                ?: return@withContext Result.failure(IllegalStateException("Events API unavailable"))
+            val cleanBase = baseUrl.trim().trimEnd('/')
+            if (cleanBase.isEmpty()) {
+                return@withContext Result.success(emptyList())
+            }
+            val uri = runCatching { URI(cleanBase) }.getOrNull()
+                ?: return@withContext Result.failure(IllegalArgumentException("Sync URL Format မမှန်ကန်ပါ"))
+            val scheme = (uri.scheme ?: "").lowercase(Locale.ROOT)
+            val host = (uri.host ?: "").lowercase(Locale.ROOT)
+            val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+            if (scheme != "https" && !(scheme == "http" && isLoopback)) {
+                return@withContext Result.failure(IllegalArgumentException("Sync URL သည် HTTPS လိပ်စာ ဖြစ်ရပါမည်"))
+            }
+
+            val body = getText(cleanBase)
+                ?: return@withContext Result.failure(IllegalStateException("Custom Sync Feed unavailable"))
             val parsed = parseEventsPayload(body)
             val verifiedOnly = DhammaEventProcessor.filterPublishedForUsers(parsed)
             Result.success(DhammaEventProcessor.deduplicateEvents(verifiedOnly))
@@ -84,6 +102,10 @@ object DhammaEventsApi {
                 obj.optString("posterUrl").ifBlank { obj.optString("imageUrl") }
             )
         )
+        val sayadawPhotoUrl = sanitizeHttpsUrl(
+            DhammaWebsiteApi.resolveWebsiteMediaUrl(obj.optString("sayadawPhotoUrl"))
+        )
+        val categoryName = obj.optString("categoryName").trim().ifBlank { "ဓမ္မသဘင်" }
 
         val dedupKey = obj.optString("dedupKey").trim().ifBlank {
             DhammaEventProcessor.generateDedupKey(
@@ -106,6 +128,8 @@ object DhammaEventsApi {
             dedupKey = dedupKey,
             title = title,
             sayadawName = sayadawName,
+            sayadawPhotoUrl = sayadawPhotoUrl,
+            categoryName = categoryName,
             eventDateText = eventDateText,
             startTimeEpochMs = startMs,
             endTimeEpochMs = endMs,
@@ -128,7 +152,7 @@ object DhammaEventsApi {
 
     /**
      * Parses a public YouTube Atom/RSS feed returned by a configured channel source.
-     * Results always default to VerificationStatus = PENDING until backend/admin approves.
+     * Results always default to VerificationStatus = PENDING until Admin approves.
      */
     fun parsePublicYouTubeFeedXml(xml: String, channelTitle: String): List<DhammaEvent> {
         if (xml.isBlank()) return emptyList()
@@ -228,6 +252,8 @@ object DhammaEventsApi {
         if (clean.isEmpty()) return ""
         return when {
             clean.startsWith("https://", ignoreCase = true) -> clean
+            clean.startsWith("http://127.0.0.1", ignoreCase = true) ||
+                clean.startsWith("http://localhost", ignoreCase = true) -> clean
             clean.startsWith("http://", ignoreCase = true) -> "https://" + clean.substringAfter("://")
             else -> ""
         }

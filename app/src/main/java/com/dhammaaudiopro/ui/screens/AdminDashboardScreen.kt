@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,15 +28,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RssFeed
@@ -50,14 +46,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,17 +67,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.data.model.AdminEventDraft
 import com.dhammaaudiopro.data.model.AdminSession
 import com.dhammaaudiopro.data.model.AdminTab
 import com.dhammaaudiopro.data.model.DhammaEvent
-import com.dhammaaudiopro.data.model.DiscoveryLogEntry
+import com.dhammaaudiopro.data.model.DiscoveryDateFilter
 import com.dhammaaudiopro.data.model.EventLifecycleStatus
-import com.dhammaaudiopro.data.model.EventSourceConfig
 import com.dhammaaudiopro.data.model.EventSourcePlatform
 import com.dhammaaudiopro.data.model.EventVerificationStatus
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
@@ -98,26 +90,47 @@ import com.dhammaaudiopro.ui.theme.ClayOrangeAccent
 import com.dhammaaudiopro.ui.theme.DangerCrimson
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
-import com.dhammaaudiopro.ui.theme.ForestGreenDeep
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.viewmodel.AdminUiState
+import java.time.Instant
+import java.time.ZonedDateTime
 
 @Composable
 fun AdminDashboardScreen(
     state: AdminUiState,
     onClose: () -> Unit,
-    onLogin: (email: String, password: String, serverBaseUrl: String) -> Unit,
+    onCreatePrimaryAdmin: (username: String, password: String, timeoutMinutes: Int) -> Unit,
+    onLogin: (username: String, password: String) -> Unit,
+    onRecoverPassword: (username: String, recoveryCode: String, newPassword: String) -> Unit,
+    onDismissRecoveryCode: () -> Unit,
     onLogout: () -> Unit,
     onSelectTab: (AdminTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onDiscover: () -> Unit,
+    onDiscoverFiltersChange: (query: String, sayadaw: String, platform: EventSourcePlatform?, dateFilter: DiscoveryDateFilter) -> Unit,
+    onSubmitDiscoverQuery: (String) -> Unit,
     onVerifyEvent: (eventId: String, status: EventVerificationStatus, note: String) -> Unit,
+    onToggleEventPin: (DhammaEvent) -> Unit,
     onSaveEvent: (AdminEventDraft) -> Unit,
     onDeleteEvent: (eventId: String) -> Unit,
     onAddSource: (name: String, platform: EventSourcePlatform, channelOrPageId: String, feedOrPageUrl: String, keywordsFilter: String) -> Unit,
+    onRetrySource: (sourceId: String) -> Unit,
     onToggleSourceActive: (sourceId: String, active: Boolean) -> Unit,
     onDeleteSource: (sourceId: String) -> Unit,
+    onSaveSayadaw: (id: String?, name: String, englishSlug: String, photoUrl: String, bio: String, featured: Boolean) -> Unit,
+    onDeleteSayadaw: (sayadawId: String) -> Unit,
+    onSaveAudio: (id: String?, title: String, sayadawId: String, categoryId: String, audioUrl: String, coverUrl: String, durationSec: Int, format: String) -> Unit,
+    onDeleteAudio: (audioId: String) -> Unit,
+    onSaveCategory: (id: String?, name: String, description: String, sortOrder: Int) -> Unit,
+    onDeleteCategory: (categoryId: String) -> Unit,
+    onExportBackupFile: () -> Unit,
+    onImportBackupFile: () -> Unit,
+    onGenerateBackupPreview: () -> Unit,
+    onValidateBackupJson: (String) -> Unit,
+    onRestoreBackupJson: (String) -> Unit,
+    onChangePassword: (currentPassword: String, newPassword: String) -> Unit,
+    onUpdatePreferences: (timeoutMinutes: Int, optionalSyncUrl: String) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     BackHandler { onClose() }
@@ -126,6 +139,10 @@ fun AdminDashboardScreen(
     var editingDraft by remember { mutableStateOf<AdminEventDraft?>(null) }
     var deleteCandidate by remember { mutableStateOf<DhammaEvent?>(null) }
     var addSourceOpen by remember { mutableStateOf(false) }
+    var sayadawDraft by remember { mutableStateOf<SayadawEditDraft?>(null) }
+    var audioDraft by remember { mutableStateOf<AudioEditDraft?>(null) }
+    var categoryDraft by remember { mutableStateOf<CategoryEditDraft?>(null) }
+    var showAuditHistory by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -162,17 +179,17 @@ fun AdminDashboardScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "DHAMMA ADMIN PORTAL",
+                        text = "DHAMMA STANDALONE ADMIN",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (session != null) {
-                            "${session.email} (${session.role})"
-                        } else {
-                            "Server အတည်ပြု ဝင်ရောက်ရန်"
+                        text = when {
+                            session != null -> "${session.username} (${session.role}) · Local Room DB"
+                            state.needsInitialSetup -> "ပထမဆုံး Admin Account သတ်မှတ်ရန်"
+                            else -> "Offline Standalone Admin Login"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (session != null) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -219,58 +236,340 @@ fun AdminDashboardScreen(
         }
 
         if (session == null) {
-            AdminLoginGate(
-                defaultServerUrl = state.serverBaseUrl,
-                isLoading = state.isAuthLoading,
-                errorMessage = state.authError,
-                onLogin = onLogin
+            AdminAuthGate(
+                state = state,
+                onCreatePrimaryAdmin = onCreatePrimaryAdmin,
+                onLogin = onLogin,
+                onRecoverPassword = onRecoverPassword
             )
         } else {
-            AdminAuthenticatedBody(
-                state = state,
-                session = session,
-                onSelectTab = onSelectTab,
-                onSearchQueryChange = onSearchQueryChange,
-                onDiscover = onDiscover,
-                onCreateNewEvent = { editingDraft = AdminEventDraft(verificationStatus = EventVerificationStatus.VERIFIED) },
-                onOpenAddSource = { addSourceOpen = true },
-                onVerifyEvent = onVerifyEvent,
-                onEditEvent = { evt ->
-                    editingDraft = AdminEventDraft(
-                        id = evt.id,
-                        title = evt.title,
-                        sayadawName = evt.sayadawName,
-                        eventDateText = evt.eventDateText,
-                        startTimeEpochMs = evt.startTimeEpochMs,
-                        endTimeEpochMs = evt.endTimeEpochMs,
-                        location = evt.location,
-                        organizer = evt.organizer,
-                        description = evt.description,
-                        posterUrl = evt.posterUrl,
-                        sourcePlatform = evt.sourcePlatform,
-                        sourcePageName = evt.sourcePageName,
-                        sourceUrl = evt.sourceUrl,
-                        liveUrl = evt.liveUrl,
-                        verificationStatus = evt.verificationStatus,
-                        lifecycleStatus = evt.lifecycleStatus,
-                        pinned = evt.pinned
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "admin_actions_bar") {
+                    DhammaEmbossedCard(shapeRadius = 18.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DhammaRaisedButton(
+                                    text = "တရားပွဲသစ် ရှာဖွေရန်",
+                                    icon = Icons.Rounded.Search,
+                                    enabled = !state.isActionInProgress,
+                                    useWarmGradient = true,
+                                    onClick = onDiscover,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("admin_discover_button")
+                                )
+                                DhammaEmbossedSecondaryButton(
+                                    text = "ပွဲအသစ်",
+                                    icon = Icons.Rounded.Add,
+                                    enabled = !state.isActionInProgress,
+                                    onClick = { editingDraft = AdminEventDraft(verificationStatus = EventVerificationStatus.VERIFIED) },
+                                    modifier = Modifier.testTag("admin_create_event_button")
+                                )
+                            }
+
+                            if (!state.statusBanner.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = DeepTealPrimary.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, DeepTealPrimary.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("admin_status_banner")
+                                ) {
+                                    Text(
+                                        text = state.statusBanner,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "admin_tabs_14") {
+                    val counts = mapOf(
+                        AdminTab.OVERVIEW to state.totalEventsCount,
+                        AdminTab.ALL_EVENTS to state.totalEventsCount,
+                        AdminTab.PENDING to state.pendingEvents.size,
+                        AdminTab.VERIFIED to state.verifiedEvents.size,
+                        AdminTab.REJECTED to state.rejectedEvents.size,
+                        AdminTab.HIDDEN to state.hiddenEvents.size,
+                        AdminTab.DISCOVER to state.pendingEvents.size,
+                        AdminTab.SAYADAWS to state.sayadaws.size,
+                        AdminTab.AUDIOS to state.audios.size,
+                        AdminTab.CATEGORIES to state.categories.size,
+                        AdminTab.SOURCES to state.sources.size,
+                        AdminTab.HISTORY to (state.logs.size + state.auditLogs.size)
                     )
-                },
-                onRequestDeleteEvent = { deleteCandidate = it },
-                onToggleSourceActive = onToggleSourceActive,
-                onDeleteSource = onDeleteSource,
-                onOpenUrl = onOpenUrl
-            )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(AdminTab.entries, key = { it.name }) { tab ->
+                            val selected = tab == state.activeTab
+                            val count = counts[tab]
+                            val shape = RoundedCornerShape(14.dp)
+                            Surface(
+                                shape = shape,
+                                color = if (selected) DeepTealPrimary else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(shape)
+                                    .clickable { onSelectTab(tab) }
+                                    .testTag("admin_tab_${tab.name.lowercase()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (count != null) "${tab.label} ($count)" else tab.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                when (state.activeTab) {
+                    AdminTab.OVERVIEW -> {
+                        item(key = "admin_overview_kpis") {
+                            AdminOverviewPanel(
+                                state = state,
+                                onSelectTab = onSelectTab,
+                                onCreateNewEvent = { editingDraft = AdminEventDraft(verificationStatus = EventVerificationStatus.VERIFIED) }
+                            )
+                        }
+                    }
+
+                    AdminTab.ALL_EVENTS, AdminTab.PENDING, AdminTab.VERIFIED, AdminTab.REJECTED, AdminTab.HIDDEN -> {
+                        item(key = "admin_event_search") {
+                            DhammaSearchBar(
+                                value = state.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = "တရားပွဲအမည်၊ ဆရာတော် သို့မဟုတ် နေရာ စစ်ထုတ်ရန်...",
+                                testTag = "admin_event_search_input"
+                            )
+                        }
+
+                        val rawList = when (state.activeTab) {
+                            AdminTab.ALL_EVENTS -> state.allEvents
+                            AdminTab.PENDING -> state.pendingEvents
+                            AdminTab.VERIFIED -> state.verifiedEvents
+                            AdminTab.REJECTED -> state.rejectedEvents
+                            AdminTab.HIDDEN -> state.hiddenEvents
+                            else -> emptyList()
+                        }
+                        val q = BilingualSearchMap.expandSearchQuery(state.searchQuery)
+                        val list = if (q.normalized.isEmpty()) rawList else rawList.filter { e ->
+                            val hay = BilingualSearchMap.normalizeForSearch(
+                                "${e.title} ${e.sayadawName} ${e.location} ${e.sourcePageName} ${e.categoryName}"
+                            )
+                            BilingualSearchMap.matchesNormalized(q, hay, BilingualSearchMap.compactForSearch(hay))
+                        }
+
+                        if (list.isEmpty()) {
+                            item(key = "admin_events_empty") {
+                                AdminEmptyCard(
+                                    title = "${state.activeTab.label} တရားပွဲ မရှိသေးပါ",
+                                    subtitle = "\"တရားပွဲသစ် ရှာဖွေရန်\" သို့မဟုတ် \"ပွဲအသစ်\" ဖြင့် ထည့်သွင်းနိုင်ပါသည်။"
+                                )
+                            }
+                        } else {
+                            items(list, key = { it.id }) { evt ->
+                                AdminEventCard(
+                                    event = evt,
+                                    isDark = isDark,
+                                    enabled = !state.isActionInProgress,
+                                    onApprove = { onVerifyEvent(evt.id, EventVerificationStatus.VERIFIED, "Verified in Android Admin") },
+                                    onReject = { onVerifyEvent(evt.id, EventVerificationStatus.REJECTED, "Rejected in Android Admin") },
+                                    onHide = { onVerifyEvent(evt.id, EventVerificationStatus.HIDDEN, "Hidden in Android Admin") },
+                                    onTogglePin = { onToggleEventPin(evt) },
+                                    onEdit = { editingDraft = evt.toDraft() },
+                                    onDelete = { deleteCandidate = evt },
+                                    onOpenUrl = onOpenUrl
+                                )
+                            }
+                        }
+                    }
+
+                    AdminTab.DISCOVER -> adminDiscoverTabItems(
+                        state = state,
+                        isDark = isDark,
+                        onDiscoverAll = onDiscover,
+                        onFiltersChange = onDiscoverFiltersChange,
+                        onSubmitQuery = onSubmitDiscoverQuery,
+                        onVerifyEvent = onVerifyEvent,
+                        onTogglePin = onToggleEventPin,
+                        onEditEvent = { evt -> editingDraft = evt.toDraft() },
+                        onDeleteEvent = { evt -> deleteCandidate = evt },
+                        onOpenUrl = onOpenUrl
+                    )
+
+                    AdminTab.SAYADAWS -> adminSayadawsTabItems(
+                        state = state,
+                        onCreateNew = { sayadawDraft = SayadawEditDraft() },
+                        onEditSayadaw = { t ->
+                            sayadawDraft = SayadawEditDraft(
+                                id = t.id,
+                                name = t.name,
+                                englishSlug = t.englishSlug,
+                                photoUrl = t.photoUrl,
+                                bio = t.bio,
+                                featured = t.featured
+                            )
+                        },
+                        onDeleteSayadaw = { t -> onDeleteSayadaw(t.id) },
+                        onSearchChange = onSearchQueryChange
+                    )
+
+                    AdminTab.AUDIOS -> adminAudiosTabItems(
+                        state = state,
+                        onCreateNew = { audioDraft = AudioEditDraft(sayadawId = state.sayadaws.firstOrNull()?.id.orEmpty()) },
+                        onEditAudio = { a ->
+                            audioDraft = AudioEditDraft(
+                                id = a.id,
+                                title = a.title,
+                                sayadawId = a.teacherId,
+                                categoryId = a.categoryId,
+                                audioUrl = a.audioUrl,
+                                coverUrl = a.coverUrl,
+                                durationSecText = a.durationSec.takeIf { it > 0 }?.toString().orEmpty(),
+                                format = a.format
+                            )
+                        },
+                        onDeleteAudio = { a -> onDeleteAudio(a.id) },
+                        onSearchChange = onSearchQueryChange
+                    )
+
+                    AdminTab.CATEGORIES -> adminCategoriesTabItems(
+                        state = state,
+                        onCreateNew = { categoryDraft = CategoryEditDraft(sortOrderText = "${state.categories.size + 1}") },
+                        onEditCategory = { c ->
+                            categoryDraft = CategoryEditDraft(
+                                id = c.id,
+                                name = c.name,
+                                description = c.description,
+                                sortOrderText = c.sortOrder.toString()
+                            )
+                        },
+                        onDeleteCategory = { c -> onDeleteCategory(c.id) }
+                    )
+
+                    AdminTab.SOURCES -> adminSourcesTabItems(
+                        state = state,
+                        onOpenAddSource = { addSourceOpen = true },
+                        onRetrySource = onRetrySource,
+                        onToggleSourceActive = onToggleSourceActive,
+                        onDeleteSource = onDeleteSource
+                    )
+
+                    AdminTab.HISTORY -> adminHistoryTabItems(
+                        state = state,
+                        showAudits = showAuditHistory,
+                        onToggleView = { showAuditHistory = it },
+                        onRetrySource = onRetrySource
+                    )
+
+                    AdminTab.BACKUP -> adminBackupTabItems(
+                        state = state,
+                        onExportFile = onExportBackupFile,
+                        onImportFile = onImportBackupFile,
+                        onGeneratePreview = onGenerateBackupPreview,
+                        onValidateJson = onValidateBackupJson,
+                        onRestoreJson = onRestoreBackupJson
+                    )
+
+                    AdminTab.SETTINGS -> adminSettingsTabItems(
+                        state = state,
+                        onChangePassword = onChangePassword,
+                        onUpdatePreferences = onUpdatePreferences,
+                        onLogout = onLogout
+                    )
+                }
+            }
         }
+    }
+
+    state.oneTimeRecoveryCode?.let { code ->
+        AdminRecoveryCodeRevealDialog(
+            recoveryCode = code,
+            onDismiss = onDismissRecoveryCode
+        )
     }
 
     editingDraft?.let { initialDraft ->
         AdminEventEditorDialog(
             initial = initialDraft,
             onDismiss = { editingDraft = null },
-            onSave = { updatedDraft ->
+            onSave = { updated ->
                 editingDraft = null
-                onSaveEvent(updatedDraft)
+                onSaveEvent(updated)
+            }
+        )
+    }
+
+    sayadawDraft?.let { sd ->
+        AdminSayadawEditorDialog(
+            initial = sd,
+            onDismiss = { sayadawDraft = null },
+            onSave = { updated ->
+                sayadawDraft = null
+                onSaveSayadaw(updated.id, updated.name, updated.englishSlug, updated.photoUrl, updated.bio, updated.featured)
+            }
+        )
+    }
+
+    audioDraft?.let { ad ->
+        AdminAudioEditorDialog(
+            initial = ad,
+            sayadaws = state.sayadaws,
+            categories = state.categories,
+            onDismiss = { audioDraft = null },
+            onSave = { updated ->
+                audioDraft = null
+                onSaveAudio(
+                    updated.id,
+                    updated.title,
+                    updated.sayadawId,
+                    updated.categoryId,
+                    updated.audioUrl,
+                    updated.coverUrl,
+                    updated.durationSecText.toIntOrNull() ?: 0,
+                    updated.format
+                )
+            }
+        )
+    }
+
+    categoryDraft?.let { cd ->
+        AdminCategoryEditorDialog(
+            initial = cd,
+            onDismiss = { categoryDraft = null },
+            onSave = { updated ->
+                categoryDraft = null
+                onSaveCategory(updated.id, updated.name, updated.description, updated.sortOrderText.toIntOrNull() ?: 99)
             }
         )
     }
@@ -298,9 +597,7 @@ fun AdminDashboardScreen(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) {
-                    Text("မလုပ်တော့ပါ")
-                }
+                TextButton(onClick = { deleteCandidate = null }) { Text("မလုပ်တော့ပါ") }
             }
         )
     }
@@ -317,354 +614,117 @@ fun AdminDashboardScreen(
 }
 
 @Composable
-private fun AdminLoginGate(
-    defaultServerUrl: String,
-    isLoading: Boolean,
-    errorMessage: String?,
-    onLogin: (String, String, String) -> Unit
+private fun AdminOverviewPanel(
+    state: AdminUiState,
+    onSelectTab: (AdminTab) -> Unit,
+    onCreateNewEvent: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var serverUrl by remember(defaultServerUrl) { mutableStateOf(defaultServerUrl) }
-    var showServerField by remember { mutableStateOf(false) }
+    val todayDate = ZonedDateTime.now(DhammaEventProcessor.YANGON_ZONE).toLocalDate()
+    val discoveredToday = state.allEvents.count {
+        it.discoveredAt > 0L && Instant.ofEpochMilli(it.discoveredAt).atZone(DhammaEventProcessor.YANGON_ZONE).toLocalDate() == todayDate
+    }
+    val activeSources = state.sources.count { it.active }
+    val latestPoll = state.sources.maxOfOrNull { it.lastPolledAt } ?: 0L
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        DhammaEmbossedCard(shapeRadius = 22.dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        DhammaEmbossedCard(shapeRadius = 20.dp) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SacredIconBadge(
-                        icon = Icons.Rounded.AdminPanelSettings,
+                        icon = Icons.Rounded.Dashboard,
                         tone = BadgeTone.TEAL,
-                        size = 48.dp,
-                        iconSize = 24.dp
+                        size = 42.dp,
+                        iconSize = 20.dp
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column {
                         Text(
-                            text = "Admin Account ဖြင့် ဝင်ရောက်ပါ",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            text = "Dashboard Overview (Standalone APK)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Server-Side Bearer Token ဖြင့်သာ အတည်ပြုပေးပါသည်",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (latestPoll > 0L) {
+                                "Last Discovery: ${DhammaEventProcessor.formatMyanmarDateTime(latestPoll)}"
+                            } else {
+                                "Local Room DB v6 Ready (Website API ချိတ်ဆက်မှု မပါဝင်ပါ)"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Admin Email") },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_email_input")
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password") },
-                    singleLine = true,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                    trailingIcon = {
-                        TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(if (showPassword) "ဝှက်ရန်" else "ကြည့်ရန်")
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_password_input")
-                )
-
-                TextButton(onClick = { showServerField = !showServerField }) {
-                    Text(
-                        text = if (showServerField) "Backend URL ဝှက်ရန်" else "Backend Server URL ပြင်ဆင်ရန် (${serverUrl})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                if (showServerField) {
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("HTTPS Backend Base URL") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_server_url_input")
-                    )
-                }
-
-                if (!errorMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = DangerCrimson.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, DangerCrimson.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_auth_error_box")
-                    ) {
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = DangerCrimson,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
-                DhammaRaisedButton(
-                    text = if (isLoading) "စစ်ဆေးနေပါသည်..." else "Admin ဝင်ရောက်မည်",
-                    icon = Icons.Rounded.Lock,
-                    enabled = !isLoading,
-                    onClick = { onLogin(email, password, serverUrl) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_login_button")
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminAuthenticatedBody(
-    state: AdminUiState,
-    session: AdminSession,
-    onSelectTab: (AdminTab) -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    onDiscover: () -> Unit,
-    onCreateNewEvent: () -> Unit,
-    onOpenAddSource: () -> Unit,
-    onVerifyEvent: (String, EventVerificationStatus, String) -> Unit,
-    onEditEvent: (DhammaEvent) -> Unit,
-    onRequestDeleteEvent: (DhammaEvent) -> Unit,
-    onToggleSourceActive: (String, Boolean) -> Unit,
-    onDeleteSource: (String) -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "admin_actions_bar") {
-            DhammaEmbossedCard(shapeRadius = 18.dp) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Server: ${session.serverBaseUrl}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    AdminKpiTile(
+                        label = "စုစုပေါင်း",
+                        value = "${state.totalEventsCount}",
+                        accent = DeepTealPrimary,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.ALL_EVENTS) }
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DhammaRaisedButton(
-                            text = "တရားပွဲသစ် ရှာဖွေရန်",
-                            icon = Icons.Rounded.Search,
-                            enabled = !state.isActionInProgress,
-                            useWarmGradient = true,
-                            onClick = onDiscover,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("admin_discover_button")
-                        )
-                        DhammaEmbossedSecondaryButton(
-                            text = "ပွဲအသစ်",
-                            icon = Icons.Rounded.Add,
-                            enabled = !state.isActionInProgress,
-                            onClick = onCreateNewEvent,
-                            modifier = Modifier.testTag("admin_create_event_button")
-                        )
-                    }
-
-                    if (!state.statusBanner.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = DeepTealPrimary.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, DeepTealPrimary.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_status_banner")
-                        ) {
-                            Text(
-                                text = state.statusBanner,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item(key = "admin_tabs") {
-            val counts = mapOf(
-                AdminTab.PENDING to state.pendingEvents.size,
-                AdminTab.VERIFIED to state.verifiedEvents.size,
-                AdminTab.REJECTED to state.rejectedEvents.size,
-                AdminTab.HIDDEN to state.hiddenEvents.size,
-                AdminTab.SOURCES to state.sources.size,
-                AdminTab.LOGS to state.logs.size
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(AdminTab.entries, key = { it.name }) { tab ->
-                    val selected = tab == state.activeTab
-                    val count = counts[tab] ?: 0
-                    val shape = RoundedCornerShape(14.dp)
-                    Surface(
-                        shape = shape,
-                        color = if (selected) DeepTealPrimary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(shape)
-                            .clickable { onSelectTab(tab) }
-                            .testTag("admin_tab_${tab.name.lowercase()}")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${tab.label} ($count)",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        when (state.activeTab) {
-            AdminTab.PENDING, AdminTab.VERIFIED, AdminTab.REJECTED, AdminTab.HIDDEN -> {
-                item(key = "admin_event_search") {
-                    DhammaSearchBar(
-                        value = state.searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = "တရားပွဲအမည်၊ ဆရာတော် သို့မဟုတ် နေရာ စစ်ထုတ်ရန်...",
-                        testTag = "admin_event_search_input"
+                    AdminKpiTile(
+                        label = "စိစစ်ရန် (Pending)",
+                        value = "${state.pendingEvents.size}",
+                        accent = ClayOrangeAccent,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.PENDING) }
+                    )
+                    AdminKpiTile(
+                        label = "အတည်ပြု (Verified)",
+                        value = "${state.verifiedEvents.size}",
+                        accent = EmeraldAccent,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.VERIFIED) }
                     )
                 }
 
-                val list = when (state.activeTab) {
-                    AdminTab.PENDING -> state.pendingEvents
-                    AdminTab.VERIFIED -> state.verifiedEvents
-                    AdminTab.REJECTED -> state.rejectedEvents
-                    AdminTab.HIDDEN -> state.hiddenEvents
-                    else -> emptyList()
-                }.let { raw ->
-                    val q = BilingualSearchMap.expandSearchQuery(state.searchQuery)
-                    if (q.normalized.isEmpty()) raw
-                    else raw.filter { e ->
-                        val hay = BilingualSearchMap.normalizeForSearch("${e.title} ${e.sayadawName} ${e.location} ${e.sourcePageName}")
-                        BilingualSearchMap.matchesNormalized(q, hay, BilingualSearchMap.compactForSearch(hay))
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AdminKpiTile(
+                        label = "ပယ်ချ / ဖျောက်",
+                        value = "${state.rejectedEvents.size + state.hiddenEvents.size}",
+                        accent = DangerCrimson,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.REJECTED) }
+                    )
+                    AdminKpiTile(
+                        label = "ယနေ့ တွေ့ရှိ",
+                        value = "$discoveredToday",
+                        accent = DeepTealPrimary,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.DISCOVER) }
+                    )
+                    AdminKpiTile(
+                        label = "Active Sources",
+                        value = "$activeSources/${state.sources.size}",
+                        accent = EmeraldAccent,
+                        modifier = Modifier.weight(1f).clickable { onSelectTab(AdminTab.SOURCES) }
+                    )
                 }
 
-                if (list.isEmpty()) {
-                    item(key = "admin_events_empty") {
-                        AdminEmptyCard(
-                            title = "${state.activeTab.label} တရားပွဲ မရှိသေးပါ",
-                            subtitle = "အပေါ်ရှိ \"တရားပွဲသစ် ရှာဖွေရန်\" သို့မဟုတ် \"ပွဲအသစ်\" ဖြင့် စတင်နိုင်ပါသည်။"
-                        )
-                    }
-                } else {
-                    items(list, key = { it.id }) { event ->
-                        AdminEventCard(
-                            event = event,
-                            isDark = isDark,
-                            enabled = !state.isActionInProgress,
-                            onApprove = { onVerifyEvent(event.id, EventVerificationStatus.VERIFIED, "Verified in Android Admin") },
-                            onReject = { onVerifyEvent(event.id, EventVerificationStatus.REJECTED, "Rejected in Android Admin") },
-                            onHide = { onVerifyEvent(event.id, EventVerificationStatus.HIDDEN, "Hidden in Android Admin") },
-                            onEdit = { onEditEvent(event) },
-                            onDelete = { onRequestDeleteEvent(event) },
-                            onOpenUrl = onOpenUrl
-                        )
-                    }
-                }
-            }
-
-            AdminTab.SOURCES -> {
-                item(key = "admin_add_source_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     DhammaRaisedButton(
-                        text = "YouTube / Facebook / Website ရင်းမြစ်အသစ် ထည့်ရန်",
-                        icon = Icons.Rounded.RssFeed,
-                        onClick = onOpenAddSource,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_add_source_button")
+                        text = "တရားပွဲသစ် ထည့်ရန်",
+                        icon = Icons.Rounded.Event,
+                        onClick = onCreateNewEvent,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-                if (state.sources.isEmpty()) {
-                    item(key = "admin_sources_empty") {
-                        AdminEmptyCard(
-                            title = "Event Source ရင်းမြစ်များ မရှိသေးပါ",
-                            subtitle = "တရားဝင် YouTube Channel၊ Facebook Page သို့မဟုတ် Website Feed URL များကို ထည့်သွင်းပါ။"
-                        )
-                    }
-                } else {
-                    items(state.sources, key = { it.id }) { source ->
-                        AdminSourceCard(
-                            source = source,
-                            enabled = !state.isActionInProgress,
-                            onToggleActive = { active -> onToggleSourceActive(source.id, active) },
-                            onDelete = { onDeleteSource(source.id) }
-                        )
-                    }
-                }
-            }
-
-            AdminTab.LOGS -> {
-                if (state.logs.isEmpty()) {
-                    item(key = "admin_logs_empty") {
-                        AdminEmptyCard(
-                            title = "Discovery မှတ်တမ်း မရှိသေးပါ",
-                            subtitle = "\"တရားပွဲသစ် ရှာဖွေရန်\" ခလုတ်ကို နှိပ်ပြီး ရင်းမြစ်များမှ စတင်ရှာဖွေကြည့်ပါ။"
-                        )
-                    }
-                } else {
-                    items(state.logs, key = { it.id }) { log ->
-                        AdminDiscoveryLogCard(log = log)
-                    }
+                    DhammaEmbossedSecondaryButton(
+                        text = "Sources (${state.sources.size})",
+                        icon = Icons.Rounded.RssFeed,
+                        onClick = { onSelectTab(AdminTab.SOURCES) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -672,7 +732,40 @@ private fun AdminAuthenticatedBody(
 }
 
 @Composable
-private fun AdminEmptyCard(title: String, subtitle: String) {
+private fun AdminKpiTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = accent
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AdminEmptyCard(title: String, subtitle: String) {
     DhammaEmbossedCard(shapeRadius = 18.dp) {
         Column(
             modifier = Modifier
@@ -688,13 +781,14 @@ private fun AdminEmptyCard(title: String, subtitle: String) {
 }
 
 @Composable
-private fun AdminEventCard(
+internal fun AdminEventCard(
     event: DhammaEvent,
     isDark: Boolean,
     enabled: Boolean,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     onHide: () -> Unit,
+    onTogglePin: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenUrl: (String) -> Unit
@@ -737,22 +831,25 @@ private fun AdminEventCard(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Text(
-                            text = event.lifecycleStatus.label,
+                            text = "${event.verificationStatus.name} · ${event.lifecycleStatus.label}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    if (event.pinned) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Pinned",
-                            tint = ClayOrangeAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
                 Row {
+                    IconButton(
+                        onClick = onTogglePin,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("admin_pin_${event.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = "Pin Event",
+                            tint = if (event.pinned) ClayOrangeAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(
                         onClick = onEdit,
                         enabled = enabled,
@@ -777,7 +874,7 @@ private fun AdminEventCard(
             )
 
             Text(
-                text = "${event.sayadawName} · ${
+                text = "${event.sayadawName} · ${event.categoryName} · ${
                     DhammaEventProcessor.formatMyanmarDateTime(
                         event.startTimeEpochMs,
                         event.eventDateText,
@@ -854,131 +951,27 @@ private fun AdminEventCard(
     }
 }
 
-@Composable
-private fun AdminSourceCard(
-    source: EventSourceConfig,
-    enabled: Boolean,
-    onToggleActive: (Boolean) -> Unit,
-    onDelete: () -> Unit
-) {
-    DhammaEmbossedCard(
-        shapeRadius = 18.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("admin_source_card_${source.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SacredIconBadge(
-                icon = Icons.Rounded.RssFeed,
-                tone = if (source.active) BadgeTone.EMERALD else BadgeTone.CREAM_MINT,
-                size = 42.dp,
-                iconSize = 20.dp
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "${source.name} (${source.platform.label})",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (source.channelOrPageId.isNotBlank()) {
-                    Text(
-                        text = "ID: ${source.channelOrPageId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = source.feedOrPageUrl,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Switch(
-                checked = source.active,
-                enabled = enabled,
-                onCheckedChange = onToggleActive,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = DeepTealPrimary
-                ),
-                modifier = Modifier.testTag("admin_source_toggle_${source.id}")
-            )
-            IconButton(
-                onClick = onDelete,
-                enabled = enabled,
-                modifier = Modifier.testTag("admin_source_delete_${source.id}")
-            ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "ရင်းမြစ် ဖျက်ရန်", tint = DangerCrimson)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminDiscoveryLogCard(log: DiscoveryLogEntry) {
-    val isErr = !log.status.equals("SUCCESS", ignoreCase = true)
-    DhammaEmbossedCard(shapeRadius = 16.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SacredIconBadge(
-                icon = Icons.Rounded.History,
-                tone = if (isErr) BadgeTone.WARM_CRIMSON else BadgeTone.TEAL,
-                size = 38.dp,
-                iconSize = 18.dp
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = log.sourceName.ifBlank { log.sourceId },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                )
-                Text(
-                    text = "တွေ့ရှိ ${log.fetchedCount} · အသစ် ${log.insertedCount} · ထပ်နေ ${log.dedupedCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (log.ranAt > 0L) {
-                    Text(
-                        text = DhammaEventProcessor.formatMyanmarDateTime(log.ranAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                if (log.errorMessage.isNotBlank()) {
-                    Text(
-                        text = log.errorMessage,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = DangerCrimson
-                    )
-                }
-            }
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (isErr) DangerCrimson.copy(alpha = 0.14f) else EmeraldAccent.copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = log.status,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isErr) DangerCrimson else ForestGreenDeep,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-        }
-    }
-}
+private fun DhammaEvent.toDraft() = AdminEventDraft(
+    id = id,
+    title = title,
+    sayadawName = sayadawName,
+    sayadawPhotoUrl = sayadawPhotoUrl,
+    categoryName = categoryName,
+    eventDateText = eventDateText,
+    startTimeEpochMs = startTimeEpochMs,
+    endTimeEpochMs = endTimeEpochMs,
+    location = location,
+    organizer = organizer,
+    description = description,
+    posterUrl = posterUrl,
+    sourcePlatform = sourcePlatform,
+    sourcePageName = sourcePageName,
+    sourceUrl = sourceUrl,
+    liveUrl = liveUrl,
+    verificationStatus = verificationStatus,
+    lifecycleStatus = lifecycleStatus,
+    pinned = pinned
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -989,10 +982,13 @@ private fun AdminEventEditorDialog(
 ) {
     var title by remember(initial) { mutableStateOf(initial.title) }
     var sayadawName by remember(initial) { mutableStateOf(initial.sayadawName) }
+    var sayadawPhotoUrl by remember(initial) { mutableStateOf(initial.sayadawPhotoUrl) }
+    var categoryName by remember(initial) { mutableStateOf(initial.categoryName) }
     var eventDateText by remember(initial) { mutableStateOf(initial.eventDateText) }
     var location by remember(initial) { mutableStateOf(initial.location) }
     var organizer by remember(initial) { mutableStateOf(initial.organizer) }
     var description by remember(initial) { mutableStateOf(initial.description) }
+    var posterUrl by remember(initial) { mutableStateOf(initial.posterUrl) }
     var liveUrl by remember(initial) { mutableStateOf(initial.liveUrl) }
     var sourceUrl by remember(initial) { mutableStateOf(initial.sourceUrl) }
     var platform by remember(initial) { mutableStateOf(initial.sourcePlatform) }
@@ -1030,6 +1026,12 @@ private fun AdminEventEditorDialog(
                     modifier = Modifier.fillMaxWidth().testTag("admin_editor_sayadaw")
                 )
                 OutlinedTextField(
+                    value = categoryName,
+                    onValueChange = { categoryName = it },
+                    label = { Text("တရားအမျိုးအစား (ဥပမာ ဓမ္မသဘင် / ဝိပဿနာ)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = eventDateText,
                     onValueChange = { eventDateText = it },
                     label = { Text("ရက်စွဲနှင့် အချိန် (ဥပမာ 2026-12-20 7:30 PM)") },
@@ -1057,6 +1059,18 @@ private fun AdminEventEditorDialog(
                     value = sourceUrl,
                     onValueChange = { sourceUrl = it },
                     label = { Text("Source URL (HTTPS)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = posterUrl,
+                    onValueChange = { posterUrl = it },
+                    label = { Text("Poster / Banner Photo URL (HTTPS)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = sayadawPhotoUrl,
+                    onValueChange = { sayadawPhotoUrl = it },
+                    label = { Text("Sayadaw Portrait URL (HTTPS)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1096,7 +1110,7 @@ private fun AdminEventEditorDialog(
                         readOnly = true,
                         label = { Text("အခြေအနေ (Lifecycle)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = lifecycleMenu) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                     )
                     ExposedDropdownMenu(expanded = lifecycleMenu, onDismissRequest = { lifecycleMenu = false }) {
                         EventLifecycleStatus.entries.forEach { st ->
@@ -1140,14 +1154,20 @@ private fun AdminEventEditorDialog(
                 text = "သိမ်းဆည်းမည်",
                 enabled = title.isNotBlank() && sayadawName.isNotBlank(),
                 onClick = {
+                    val parsedEpoch = initial.startTimeEpochMs.takeIf { it > 0L }
+                        ?: parseDateTextToEpoch(eventDateText)
                     onSave(
                         initial.copy(
                             title = title.trim(),
                             sayadawName = sayadawName.trim(),
+                            sayadawPhotoUrl = sayadawPhotoUrl.trim(),
+                            categoryName = categoryName.trim().ifBlank { "ဓမ္မသဘင်" },
                             eventDateText = eventDateText.trim(),
+                            startTimeEpochMs = parsedEpoch,
                             location = location.trim(),
                             organizer = organizer.trim(),
                             description = description.trim(),
+                            posterUrl = posterUrl.trim(),
                             liveUrl = liveUrl.trim(),
                             sourceUrl = sourceUrl.trim().ifBlank { liveUrl.trim() },
                             sourcePlatform = platform,
@@ -1161,11 +1181,34 @@ private fun AdminEventEditorDialog(
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("ပိတ်ရန်")
-            }
+            TextButton(onClick = onDismiss) { Text("ပိတ်ရန်") }
         }
     )
+}
+
+private fun parseDateTextToEpoch(raw: String): Long {
+    val clean = raw.trim()
+    if (clean.isEmpty()) return 0L
+    val formats = listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd h:mm a", "yyyy-MM-dd")
+    for (pattern in formats) {
+        try {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US)
+            return if (pattern == "yyyy-MM-dd") {
+                java.time.LocalDate.parse(clean, fmt)
+                    .atTime(19, 0)
+                    .atZone(DhammaEventProcessor.YANGON_ZONE)
+                    .toInstant()
+                    .toEpochMilli()
+            } else {
+                java.time.LocalDateTime.parse(clean, fmt)
+                    .atZone(DhammaEventProcessor.YANGON_ZONE)
+                    .toInstant()
+                    .toEpochMilli()
+            }
+        } catch (_: Exception) {
+        }
+    }
+    return 0L
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1197,7 +1240,7 @@ private fun AdminAddSourceDialog(
                         readOnly = true,
                         label = { Text("Platform") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                     )
                     ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         EventSourcePlatform.entries.forEach { p ->
@@ -1220,13 +1263,13 @@ private fun AdminAddSourceDialog(
                 OutlinedTextField(
                     value = channelOrPageId,
                     onValueChange = { channelOrPageId = it },
-                    label = { Text("Channel ID / Page ID") },
+                    label = { Text("YouTube Channel ID (UC...) သို့မဟုတ် Page ID") },
                     modifier = Modifier.fillMaxWidth().testTag("admin_source_id_input")
                 )
                 OutlinedTextField(
                     value = feedOrPageUrl,
                     onValueChange = { feedOrPageUrl = it },
-                    label = { Text("HTTPS Feed / Page URL *") },
+                    label = { Text("HTTPS Feed / Page URL (YouTube UC.. ပါလျှင် အလွတ်ထားနိုင်)") },
                     modifier = Modifier.fillMaxWidth().testTag("admin_source_url_input")
                 )
                 OutlinedTextField(
@@ -1238,17 +1281,19 @@ private fun AdminAddSourceDialog(
             }
         },
         confirmButton = {
+            val validInput = name.isNotBlank() && (
+                feedOrPageUrl.isNotBlank() ||
+                    (platform == EventSourcePlatform.YOUTUBE && channelOrPageId.trim().startsWith("UC"))
+                )
             DhammaRaisedButton(
                 text = "ထည့်သွင်းမည်",
-                enabled = name.isNotBlank() && feedOrPageUrl.isNotBlank(),
+                enabled = validInput,
                 onClick = { onSubmit(name, platform, channelOrPageId, feedOrPageUrl, keywordsFilter) },
                 modifier = Modifier.testTag("admin_source_submit_button")
             )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("မလုပ်တော့ပါ")
-            }
+            TextButton(onClick = onDismiss) { Text("မလုပ်တော့ပါ") }
         }
     )
 }

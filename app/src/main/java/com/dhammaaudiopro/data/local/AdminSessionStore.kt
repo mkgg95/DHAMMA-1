@@ -5,7 +5,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.dhammaaudiopro.data.model.AdminSession
-import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -13,10 +12,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores only short-lived server-issued Admin Bearer session metadata.
- * Passwords are NEVER persisted on device. The Bearer token is AES-GCM encrypted
- * via AndroidKeyStore when hardware/keystore is available and kept in memory only
- * if KeyStore is unavailable (e.g., headless Robolectric JVM tests).
+ * Stores short-lived local Admin session metadata and an AES-GCM encrypted session token
+ * (encrypted via AndroidKeyStore when hardware/KeyStore is available, or held in-memory in
+ * headless JVM unit tests). Passwords and recovery codes are NEVER stored here, and NO
+ * website server base URL is referenced or defaulted.
  */
 class AdminSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -27,10 +26,16 @@ class AdminSessionStore(context: Context) {
     fun saveSession(token: String, session: AdminSession) {
         memoryToken = token
         val editor = prefs.edit()
-            .putString(KEY_EMAIL, session.email)
+            .putString(KEY_USERNAME, session.username)
             .putString(KEY_ROLE, session.role)
             .putLong(KEY_EXPIRES_AT, session.expiresAtEpochMs)
-            .putString(KEY_BASE_URL, session.serverBaseUrl.ifBlank { DhammaWebsiteApi.BASE_URL })
+            .putInt(KEY_TIMEOUT_MINUTES, session.sessionTimeoutMinutes)
+
+        if (session.optionalSyncEndpointUrl.isNotBlank()) {
+            editor.putString(KEY_OPTIONAL_SYNC_URL, session.optionalSyncEndpointUrl.trim().trimEnd('/'))
+        } else {
+            editor.remove(KEY_OPTIONAL_SYNC_URL)
+        }
 
         val encrypted = encryptTokenWithKeystore(token)
         if (encrypted != null) {
@@ -41,67 +46,80 @@ class AdminSessionStore(context: Context) {
         editor.apply()
     }
 
-    fun getToken(): String? {
+    fun getToken(nowEpochMs: Long = System.currentTimeMillis()): String? {
+        val expires = getExpiresAt()
+        if (expires > 0L && nowEpochMs > expires) {
+            clearSession(keepSyncUrl = true)
+            return null
+        }
         memoryToken?.takeIf { it.isNotBlank() }?.let { return it }
         val enc = prefs.getString(KEY_ENC_TOKEN, null) ?: return null
         val decrypted = decryptTokenWithKeystore(enc)
         if (decrypted.isNullOrBlank()) {
-            clearSession(keepServerUrl = true)
-            return null
-        }
-        if (System.currentTimeMillis() > getExpiresAt() && getExpiresAt() > 0L) {
-            clearSession(keepServerUrl = true)
+            clearSession(keepSyncUrl = true)
             return null
         }
         memoryToken = decrypted
         return decrypted
     }
 
-    fun getSavedSessionMetadata(): AdminSession? {
-        val email = prefs.getString(KEY_EMAIL, null)?.takeIf { it.isNotBlank() } ?: return null
-        val token = getToken() ?: return null
-        if (token.isBlank()) return null
+    fun getSavedSessionMetadata(nowEpochMs: Long = System.currentTimeMillis()): AdminSession? {
+        val username = prefs.getString(KEY_USERNAME, null)?.takeIf { it.isNotBlank() } ?: return null
         val expires = getExpiresAt()
-        if (expires > 0L && System.currentTimeMillis() > expires) {
-            clearSession(keepServerUrl = true)
+        if (expires > 0L && nowEpochMs > expires) {
+            clearSession(keepSyncUrl = true)
             return null
         }
+        val token = getToken(nowEpochMs) ?: return null
+        if (token.isBlank()) return null
         return AdminSession(
-            email = email,
+            username = username,
+            email = username,
             role = prefs.getString(KEY_ROLE, "ADMIN").orEmpty().ifBlank { "ADMIN" },
             expiresAtEpochMs = expires,
-            serverBaseUrl = getServerBaseUrl()
+            sessionTimeoutMinutes = prefs.getInt(KEY_TIMEOUT_MINUTES, 30).coerceIn(5, 1440),
+            optionalSyncEndpointUrl = getOptionalSyncEndpointUrl()
         )
     }
 
     fun getExpiresAt(): Long = prefs.getLong(KEY_EXPIRES_AT, 0L)
 
-    fun getServerBaseUrl(): String =
-        prefs.getString(KEY_BASE_URL, DhammaWebsiteApi.BASE_URL)
+    fun getOptionalSyncEndpointUrl(): String =
+        prefs.getString(KEY_OPTIONAL_SYNC_URL, "")
             ?.trim()
             ?.trimEnd('/')
-            ?.ifBlank { DhammaWebsiteApi.BASE_URL }
-            ?: DhammaWebsiteApi.BASE_URL
+            .orEmpty()
 
-    fun saveServerBaseUrl(url: String) {
-        val clean = url.trim().trimEnd('/').ifBlank { DhammaWebsiteApi.BASE_URL }
-        prefs.edit().putString(KEY_BASE_URL, clean).apply()
+    fun saveOptionalSyncEndpointUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        prefs.edit().apply {
+            if (clean.isBlank()) remove(KEY_OPTIONAL_SYNC_URL)
+            else putString(KEY_OPTIONAL_SYNC_URL, clean)
+        }.apply()
     }
 
-    fun clearSession(keepServerUrl: Boolean = true) {
+    fun clearSession(keepSyncUrl: Boolean = true) {
         memoryToken = null
-        val savedUrl = if (keepServerUrl) getServerBaseUrl() else DhammaWebsiteApi.BASE_URL
+        val syncUrl = if (keepSyncUrl) getOptionalSyncEndpointUrl() else ""
         prefs.edit()
             .remove(KEY_ENC_TOKEN)
-            .remove(KEY_EMAIL)
+            .remove(KEY_USERNAME)
             .remove(KEY_ROLE)
             .remove(KEY_EXPIRES_AT)
+            .remove(KEY_TIMEOUT_MINUTES)
+            .apply {
+                if (keepSyncUrl && syncUrl.isNotBlank()) {
+                    putString(KEY_OPTIONAL_SYNC_URL, syncUrl)
+                } else {
+                    remove(KEY_OPTIONAL_SYNC_URL)
+                }
+            }
             .apply()
-        if (keepServerUrl) {
-            saveServerBaseUrl(savedUrl)
-        } else {
-            prefs.edit().remove(KEY_BASE_URL).apply()
-        }
+    }
+
+    fun clearAll() {
+        memoryToken = null
+        prefs.edit().clear().apply()
     }
 
     private fun getOrCreateAesKey(): SecretKey? = runCatching {
@@ -148,12 +166,13 @@ class AdminSessionStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "dhamma_admin_session_store"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "dhamma_admin_session_aes_key"
+        private const val KEY_ALIAS = "dhamma_admin_standalone_aes_key"
         private const val AES_GCM_TRANSFORM = "AES/GCM/NoPadding"
         private const val KEY_ENC_TOKEN = "enc_token"
-        private const val KEY_EMAIL = "admin_email"
+        private const val KEY_USERNAME = "admin_username"
         private const val KEY_ROLE = "admin_role"
         private const val KEY_EXPIRES_AT = "expires_at"
-        private const val KEY_BASE_URL = "server_base_url"
+        private const val KEY_TIMEOUT_MINUTES = "session_timeout_minutes"
+        private const val KEY_OPTIONAL_SYNC_URL = "optional_sync_endpoint_url"
     }
 }

@@ -77,6 +77,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -316,10 +320,56 @@ private fun DhammaAppShell(
         viewModel.clearSnackbar()
     }
 
+    val coroutineScope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.updateSettings { it.copy(notificationsEnabled = granted) }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val json = viewModel.buildAdminBackupJson()
+                if (json != null) {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                                it.write(json)
+                            }
+                            true
+                        }.getOrDefault(false)
+                    }
+                    viewModel.showSnackbar(
+                        if (ok) "Backup ဖိုင် (.json) သိမ်းဆည်းပြီးပါပြီ"
+                        else "Backup ဖိုင် ရေးသား၍ မရပါ"
+                    )
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            it.readText()
+                        }
+                    }.getOrNull()
+                }
+                if (!raw.isNullOrBlank()) {
+                    viewModel.validateAdminBackupJson(raw)
+                } else {
+                    viewModel.showSnackbar("Backup ဖိုင် ဖတ်ရှု၍ မရပါ")
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -747,7 +797,7 @@ private fun DhammaAppShell(
             )
         }
 
-        // Protected Admin Dashboard Overlay (Invisible unless unlocked + Server Authenticated)
+        // Protected Admin Dashboard Overlay (Hidden Entry + Standalone Local Auth)
         AnimatedVisibility(
             visible = adminState.isOpen,
             enter = slideInVertically { it },
@@ -756,20 +806,57 @@ private fun DhammaAppShell(
             AdminDashboardScreen(
                 state = adminState,
                 onClose = { viewModel.closeAdminDashboard() },
-                onLogin = { email, pass, url -> viewModel.loginAdmin(email, pass, url) },
+                onCreatePrimaryAdmin = { user, pass, timeout ->
+                    viewModel.createPrimaryAdminAccount(user, pass, timeout)
+                },
+                onLogin = { user, pass -> viewModel.loginAdmin(user, pass) },
+                onRecoverPassword = { user, code, newPass ->
+                    viewModel.recoverAdminPassword(user, code, newPass)
+                },
+                onDismissRecoveryCode = { viewModel.dismissRecoveryCodeBanner() },
                 onLogout = { viewModel.logoutAdmin() },
                 onSelectTab = { viewModel.selectAdminTab(it) },
                 onSearchQueryChange = { viewModel.setAdminSearchQuery(it) },
                 onRefresh = { viewModel.refreshAdminDashboard() },
                 onDiscover = { viewModel.triggerAdminDiscovery() },
+                onDiscoverFiltersChange = { q, sayadaw, platform, dateFilter ->
+                    viewModel.setDiscoverFilters(q, sayadaw, platform, dateFilter)
+                },
+                onSubmitDiscoverQuery = { q -> viewModel.submitDiscoverQuery(q) },
                 onVerifyEvent = { id, status, note -> viewModel.verifyAdminEvent(id, status, note) },
+                onToggleEventPin = { evt -> viewModel.toggleAdminEventPin(evt) },
                 onSaveEvent = { draft -> viewModel.saveAdminEvent(draft) },
                 onDeleteEvent = { id -> viewModel.deleteAdminEvent(id) },
                 onAddSource = { name, platform, cid, url, kws ->
                     viewModel.addAdminSource(name, platform, cid, url, kws)
                 },
+                onRetrySource = { id -> viewModel.retryAdminSource(id) },
                 onToggleSourceActive = { id, active -> viewModel.toggleAdminSourceActive(id, active) },
                 onDeleteSource = { id -> viewModel.deleteAdminSource(id) },
+                onSaveSayadaw = { id, name, slug, photo, bio, featured ->
+                    viewModel.saveAdminSayadaw(id, name, slug, photo, bio, featured)
+                },
+                onDeleteSayadaw = { id -> viewModel.deleteAdminSayadaw(id) },
+                onSaveAudio = { id, title, sid, cid, url, cover, dur, fmt ->
+                    viewModel.saveAdminAudio(id, title, sid, cid, url, cover, dur, fmt)
+                },
+                onDeleteAudio = { id -> viewModel.deleteAdminAudio(id) },
+                onSaveCategory = { id, name, desc, order ->
+                    viewModel.saveAdminCategory(id, name, desc, order)
+                },
+                onDeleteCategory = { id -> viewModel.deleteAdminCategory(id) },
+                onExportBackupFile = {
+                    val fileName = "dhamma-admin-backup-${System.currentTimeMillis() / 1000}.json"
+                    exportBackupLauncher.launch(fileName)
+                },
+                onImportBackupFile = {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onGenerateBackupPreview = { viewModel.generateAdminBackupPreview() },
+                onValidateBackupJson = { raw -> viewModel.validateAdminBackupJson(raw) },
+                onRestoreBackupJson = { raw -> viewModel.restoreAdminBackupJson(raw) },
+                onChangePassword = { curr, next -> viewModel.changeAdminPassword(curr, next) },
+                onUpdatePreferences = { timeout, syncUrl -> viewModel.updateAdminPreferences(timeout, syncUrl) },
                 onOpenUrl = onOpenExternalUrl
             )
         }

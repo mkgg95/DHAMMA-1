@@ -7,20 +7,27 @@ import com.dhammaaudiopro.data.local.CategoryEntity
 import com.dhammaaudiopro.data.local.DhammaAudioEntity
 import com.dhammaaudiopro.data.local.DhammaDatabase
 import com.dhammaaudiopro.data.local.DhammaEventEntity
+import com.dhammaaudiopro.data.local.DiscoveryLogEntity
 import com.dhammaaudiopro.data.local.DownloadEntity
 import com.dhammaaudiopro.data.local.EventReminderEntity
+import com.dhammaaudiopro.data.local.EventSourceEntity
+import com.dhammaaudiopro.data.local.EventVerificationEntity
 import com.dhammaaudiopro.data.local.FavoriteEntity
 import com.dhammaaudiopro.data.local.PlaybackProgressEntity
 import com.dhammaaudiopro.data.local.PlaylistEntity
 import com.dhammaaudiopro.data.local.SayadawEntity
 import com.dhammaaudiopro.data.local.SearchHistoryEntity
+import com.dhammaaudiopro.data.model.AdminEventDraft
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DiscoveryLogEntry
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.EventLifecycleStatus
+import com.dhammaaudiopro.data.model.EventSourceConfig
 import com.dhammaaudiopro.data.model.EventSourcePlatform
+import com.dhammaaudiopro.data.model.EventVerificationAuditEntry
 import com.dhammaaudiopro.data.model.EventVerificationStatus
 import com.dhammaaudiopro.data.model.FavoriteItem
 import com.dhammaaudiopro.data.model.PlaybackProgress
@@ -40,6 +47,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -168,10 +176,34 @@ class DhammaRepository(
         )
     }.distinctUntilChanged()
 
+    val allAdminEventsFlow: Flow<List<DhammaEvent>> = combine(
+        dhammaEventDao.observeAllEvents(),
+        dhammaEventDao.observeReminders()
+    ) { rows, reminders ->
+        val reminderIds = reminders.mapTo(hashSetOf()) { it.eventId }
+        val nowMs = System.currentTimeMillis()
+        rows.map { entity ->
+            val base = entity.toModel(reminderEnabled = entity.id in reminderIds)
+            base.copy(lifecycleStatus = DhammaEventProcessor.computeLifecycleStatus(base, nowMs))
+        }
+    }.distinctUntilChanged()
+
+    val eventSourcesFlow: Flow<List<EventSourceConfig>> =
+        dhammaEventDao.observeSources().map { list -> list.map { it.toModel() } }.distinctUntilChanged()
+
+    val discoveryLogsFlow: Flow<List<DiscoveryLogEntry>> =
+        dhammaEventDao.observeDiscoveryLogs().map { list -> list.map { it.toModel() } }.distinctUntilChanged()
+
+    val verificationAuditsFlow: Flow<List<EventVerificationAuditEntry>> =
+        dhammaEventDao.observeVerifications().map { list -> list.map { it.toModel() } }.distinctUntilChanged()
+
+    val allAudiosAdminFlow: Flow<List<DhammaAudio>> =
+        catalogDao.observeAllAudiosAdmin(limit = 500).map { list -> list.map { it.toModel() } }.distinctUntilChanged()
+
     // ----- Initial Seed & Live Sync -----
 
     suspend fun ensureCanonicalCategories() = withContext(Dispatchers.IO) {
-        catalogDao.upsertCategories(
+        catalogDao.insertCategoriesIgnore(
             DhammaCatalogConstants.CANONICAL_CATEGORIES.map {
                 CategoryEntity(
                     id = it.id,
@@ -1015,17 +1047,26 @@ class DhammaRepository(
         completed = completed, updatedAt = updatedAt
     )
 
-    // ----- Dhamma Live & Events -----
+    // ----- Dhamma Live & Events + Standalone Admin CRUD -----
 
-    suspend fun syncVerifiedEvents(baseUrl: String = DhammaWebsiteApi.BASE_URL): Result<Int> = withContext(Dispatchers.IO) {
-        val remoteResult = DhammaEventsApi.fetchVerifiedEventsResult(baseUrl)
+    suspend fun syncVerifiedEvents(syncEndpointUrl: String = ""): Result<Int> = withContext(Dispatchers.IO) {
+        val cleanUrl = syncEndpointUrl.trim().trimEnd('/')
+        if (cleanUrl.isEmpty()) {
+            val localCount = dhammaEventDao.observeVerifiedEvents().first().size
+            return@withContext Result.success(localCount)
+        }
+        val remoteResult = DhammaEventsApi.fetchVerifiedEventsResult(cleanUrl)
         if (remoteResult.isFailure) {
             return@withContext Result.failure(
-                remoteResult.exceptionOrNull() ?: IllegalStateException("Events API unavailable")
+                remoteResult.exceptionOrNull() ?: IllegalStateException("Optional sync feed unavailable")
             )
         }
-        val remoteEvents = remoteResult.getOrDefault(emptyList())
-        saveVerifiedRemoteSnapshot(remoteEvents)
+        val remoteEvents = DhammaEventProcessor.deduplicateEvents(
+            DhammaEventProcessor.filterPublishedForUsers(remoteResult.getOrDefault(emptyList()))
+        )
+        if (remoteEvents.isNotEmpty()) {
+            dhammaEventDao.upsertEvents(remoteEvents.map { it.toEntity() })
+        }
         Result.success(remoteEvents.size)
     }
 
@@ -1036,19 +1077,338 @@ class DhammaRepository(
         }
     }
 
-    private suspend fun saveVerifiedRemoteSnapshot(remoteVerified: List<DhammaEvent>) {
-        val clean = DhammaEventProcessor.deduplicateEvents(
-            DhammaEventProcessor.filterPublishedForUsers(remoteVerified)
+    suspend fun saveAdminEvent(draft: AdminEventDraft, adminActor: String): Result<DhammaEvent> =
+        withContext(Dispatchers.IO) {
+            val cleanTitle = draft.title.trim()
+            val cleanSayadaw = draft.sayadawName.trim()
+            if (cleanTitle.isEmpty() || cleanSayadaw.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("ခေါင်းစဉ်နှင့် ဆရာတော်အမည် ဖြည့်သွင်းပါ"))
+            }
+
+            val now = System.currentTimeMillis()
+            val existing = draft.id?.takeIf { it.isNotBlank() }?.let { dhammaEventDao.getById(it) }
+            val safeLiveUrl = sanitizeOptionalHttpsUrl(draft.liveUrl)
+            val safeSourceUrl = sanitizeOptionalHttpsUrl(draft.sourceUrl).ifBlank { safeLiveUrl }
+            val safePosterUrl = sanitizeOptionalHttpsUrl(draft.posterUrl)
+            val safeSayadawPhoto = sanitizeOptionalHttpsUrl(draft.sayadawPhotoUrl)
+            val dedupKey = DhammaEventProcessor.generateDedupKey(
+                liveUrl = safeLiveUrl,
+                sourceUrl = safeSourceUrl,
+                title = cleanTitle,
+                sayadawName = cleanSayadaw,
+                startTimeEpochMs = draft.startTimeEpochMs,
+                eventDateText = draft.eventDateText.trim()
+            )
+            val id = existing?.id ?: "adm_${UUID.randomUUID().toString().take(12)}"
+            val previousStatus = existing?.verificationStatus ?: "NONE"
+            val actionType = if (existing == null) "CREATE" else "EDIT"
+
+            val entity = DhammaEventEntity(
+                id = id,
+                dedupKey = dedupKey,
+                title = cleanTitle,
+                sayadawName = cleanSayadaw,
+                sayadawPhotoUrl = safeSayadawPhoto,
+                categoryName = draft.categoryName.trim().ifBlank { "ဓမ္မသဘင်" },
+                eventDateText = draft.eventDateText.trim(),
+                startTimeEpochMs = draft.startTimeEpochMs,
+                endTimeEpochMs = draft.endTimeEpochMs,
+                timezoneId = existing?.timezoneId ?: "Asia/Yangon",
+                location = draft.location.trim(),
+                organizer = draft.organizer.trim(),
+                description = draft.description.trim(),
+                posterUrl = safePosterUrl,
+                sourcePlatform = draft.sourcePlatform.name,
+                sourcePageName = draft.sourcePageName.trim().ifBlank { existing?.sourcePageName.orEmpty() },
+                sourceUrl = safeSourceUrl,
+                liveUrl = safeLiveUrl,
+                verificationStatus = draft.verificationStatus.name,
+                lifecycleStatus = draft.lifecycleStatus.name,
+                pinned = draft.pinned,
+                discoveredAt = existing?.discoveredAt?.takeIf { it > 0L } ?: now,
+                updatedAt = now
+            )
+
+            db.withTransaction {
+                dhammaEventDao.upsertEvent(entity)
+                dhammaEventDao.insertVerification(
+                    EventVerificationEntity(
+                        id = "ver_${UUID.randomUUID().toString().take(12)}",
+                        eventId = entity.id,
+                        actionType = actionType,
+                        adminActor = adminActor,
+                        previousStatus = previousStatus,
+                        newStatus = entity.verificationStatus,
+                        note = if (existing == null) "Created in Admin" else "Edited in Admin",
+                        verifiedAt = now
+                    )
+                )
+            }
+            Result.success(entity.toModel(reminderEnabled = false))
+        }
+
+    suspend fun verifyAdminEvent(
+        eventId: String,
+        newStatus: EventVerificationStatus,
+        adminActor: String,
+        note: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = dhammaEventDao.getById(eventId)
+            ?: return@withContext Result.failure(IllegalArgumentException("တရားပွဲ မှတ်တမ်း မတွေ့ရှိပါ"))
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            dhammaEventDao.upsertEvent(
+                existing.copy(
+                    verificationStatus = newStatus.name,
+                    updatedAt = now
+                )
+            )
+            dhammaEventDao.insertVerification(
+                EventVerificationEntity(
+                    id = "ver_${UUID.randomUUID().toString().take(12)}",
+                    eventId = eventId,
+                    actionType = "MODERATE",
+                    adminActor = adminActor,
+                    previousStatus = existing.verificationStatus,
+                    newStatus = newStatus.name,
+                    note = note.trim(),
+                    verifiedAt = now
+                )
+            )
+        }
+        Result.success(Unit)
+    }
+
+    suspend fun toggleAdminEventPin(eventId: String, adminActor: String): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            val existing = dhammaEventDao.getById(eventId)
+                ?: return@withContext Result.failure(IllegalArgumentException("တရားပွဲ မှတ်တမ်း မတွေ့ရှိပါ"))
+            val nextPinned = !existing.pinned
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                dhammaEventDao.upsertEvent(existing.copy(pinned = nextPinned, updatedAt = now))
+                dhammaEventDao.insertVerification(
+                    EventVerificationEntity(
+                        id = "ver_${UUID.randomUUID().toString().take(12)}",
+                        eventId = eventId,
+                        actionType = if (nextPinned) "PIN" else "UNPIN",
+                        adminActor = adminActor,
+                        previousStatus = existing.verificationStatus,
+                        newStatus = existing.verificationStatus,
+                        note = if (nextPinned) "Pinned by Admin" else "Unpinned by Admin",
+                        verifiedAt = now
+                    )
+                )
+            }
+            Result.success(nextPinned)
+        }
+
+    suspend fun deleteAdminEvent(eventId: String, adminActor: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val existing = dhammaEventDao.getById(eventId)
+                ?: return@withContext Result.failure(IllegalArgumentException("တရားပွဲ မှတ်တမ်း မတွေ့ရှိပါ"))
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                dhammaEventDao.deleteById(eventId)
+                dhammaEventDao.deleteReminder(eventId)
+                dhammaEventDao.insertVerification(
+                    EventVerificationEntity(
+                        id = "ver_${UUID.randomUUID().toString().take(12)}",
+                        eventId = eventId,
+                        actionType = "DELETE",
+                        adminActor = adminActor,
+                        previousStatus = existing.verificationStatus,
+                        newStatus = "DELETED",
+                        note = existing.title,
+                        verifiedAt = now
+                    )
+                )
+            }
+            Result.success(Unit)
+        }
+
+    suspend fun addEventSource(
+        name: String,
+        platform: EventSourcePlatform,
+        channelOrPageId: String,
+        feedOrPageUrl: String,
+        keywordsFilter: String
+    ): Result<EventSourceConfig> = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        val cleanId = channelOrPageId.trim()
+        val cleanUrl = feedOrPageUrl.trim()
+        if (cleanName.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Source အမည် ဖြည့်သွင်းပါ"))
+        }
+        val effectiveUrl = when {
+            cleanUrl.isNotBlank() -> cleanUrl
+            platform == EventSourcePlatform.YOUTUBE && cleanId.startsWith("UC", ignoreCase = true) ->
+                "https://www.youtube.com/feeds/videos.xml?channel_id=$cleanId"
+            else -> ""
+        }
+        if (effectiveUrl.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("HTTPS Feed URL သို့မဟုတ် YouTube Channel ID (UC...) ထည့်သွင်းပါ"))
+        }
+        val lower = effectiveUrl.lowercase()
+        val isLoopback = lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost")
+        if (!lower.startsWith("https://") && !isLoopback) {
+            return@withContext Result.failure(IllegalArgumentException("Source URL သည် HTTPS လိပ်စာ ဖြစ်ရပါမည်"))
+        }
+
+        val now = System.currentTimeMillis()
+        val entity = EventSourceEntity(
+            id = "src_${UUID.randomUUID().toString().take(12)}",
+            name = cleanName,
+            platform = platform.name,
+            channelOrPageId = cleanId,
+            feedOrPageUrl = effectiveUrl,
+            keywordsFilter = keywordsFilter.trim(),
+            active = true,
+            lastPolledAt = 0L,
+            lastStatus = "READY",
+            lastErrorMessage = "",
+            createdAt = now
+        )
+        dhammaEventDao.upsertSource(entity)
+        Result.success(entity.toModel())
+    }
+
+    suspend fun toggleEventSourceActive(sourceId: String, active: Boolean) = withContext(Dispatchers.IO) {
+        dhammaEventDao.setSourceActive(sourceId, active)
+    }
+
+    suspend fun deleteEventSource(sourceId: String) = withContext(Dispatchers.IO) {
+        dhammaEventDao.deleteSourceById(sourceId)
+    }
+
+    // ----- Standalone Catalog Admin CRUD (Sayadaws, Audios, Categories) -----
+
+    suspend fun saveAdminSayadaw(
+        id: String?,
+        name: String,
+        englishSlug: String,
+        photoUrl: String,
+        bio: String,
+        featured: Boolean
+    ): Result<Teacher> = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("ဆရာတော်အမည် ဖြည့်သွင်းပါ"))
+        }
+        val existing = id?.takeIf { it.isNotBlank() }?.let { catalogDao.getSayadawById(it) }
+        val resolvedId = existing?.id ?: "say_${UUID.randomUUID().toString().take(10)}"
+        val now = System.currentTimeMillis()
+        val entity = SayadawEntity(
+            id = resolvedId,
+            name = cleanName,
+            englishSlug = englishSlug.trim().ifBlank { existing?.englishSlug.orEmpty() },
+            pageUrl = existing?.pageUrl.orEmpty(),
+            photoUrl = sanitizeOptionalHttpsUrl(photoUrl),
+            biography = bio.trim(),
+            verified = true,
+            indexed = true,
+            featured = featured,
+            totalAudioCount = existing?.totalAudioCount ?: 0,
+            priorityScore = existing?.priorityScore ?: if (featured) 120 else 60,
+            sourceId = existing?.sourceId ?: "admin-local",
+            sourceName = existing?.sourceName ?: "Admin Standalone",
+            language = existing?.language ?: "my",
+            lastSyncedAt = now
+        )
+        catalogDao.upsertSayadaw(entity)
+        Result.success(entity.toModel())
+    }
+
+    suspend fun deleteAdminSayadaw(sayadawId: String) = withContext(Dispatchers.IO) {
+        catalogDao.deleteSayadawById(sayadawId)
+    }
+
+    suspend fun saveAdminAudio(
+        id: String?,
+        title: String,
+        sayadawId: String,
+        categoryId: String,
+        audioUrl: String,
+        coverUrl: String,
+        durationSec: Int,
+        format: String
+    ): Result<DhammaAudio> = withContext(Dispatchers.IO) {
+        val cleanTitle = title.trim()
+        val cleanAudioUrl = sanitizeOptionalHttpsUrl(audioUrl)
+        if (cleanTitle.isEmpty() || cleanAudioUrl.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("တရားခေါင်းစဉ်နှင့် HTTPS Audio URL ဖြည့်သွင်းပါ"))
+        }
+        val sayadaw = catalogDao.getSayadawById(sayadawId)
+            ?: return@withContext Result.failure(IllegalArgumentException("ဆရာတော် ရွေးချယ်ပါ"))
+        val existing = id?.takeIf { it.isNotBlank() }?.let { catalogDao.getAudioById(it) }
+        val cats = catalogDao.observeCategories().first()
+        val category = cats.firstOrNull { it.id == categoryId }?.toModel()
+            ?: DhammaCatalogConstants.CANONICAL_CATEGORIES.firstOrNull { it.id == categoryId }
+            ?: DhammaCatalogConstants.CANONICAL_CATEGORIES.last()
+
+        val resolvedId = existing?.id ?: "aud_${UUID.randomUUID().toString().take(12)}"
+        val now = System.currentTimeMillis()
+        val searchBlob = BilingualSearchMap.normalizeForSearch(
+            "$cleanTitle ${sayadaw.name} ${sayadaw.englishSlug} ${category.name}"
+        )
+        val entity = DhammaAudioEntity(
+            id = resolvedId,
+            canonicalUrl = DhammaDownloadScraper.canonicalizeUrl(cleanAudioUrl).ifBlank { "admin/$resolvedId" },
+            title = cleanTitle,
+            sayadawId = sayadaw.id,
+            sayadawName = sayadaw.name,
+            section = existing?.section,
+            audioUrl = cleanAudioUrl,
+            durationSec = durationSec.coerceAtLeast(0),
+            categoryId = category.id,
+            categoryName = category.name,
+            thumbnailUrl = sanitizeOptionalHttpsUrl(coverUrl),
+            sourceId = existing?.sourceId ?: "admin-local",
+            sourceName = existing?.sourceName ?: "Admin Standalone",
+            format = format.trim().ifBlank { "MP3" }.uppercase(),
+            publishedDate = existing?.publishedDate?.takeIf { it > 0L } ?: now,
+            downloadable = true,
+            searchBlob = searchBlob
         )
         db.withTransaction {
-            if (clean.isEmpty()) {
-                // Only clear verified cache if backend explicitly confirmed 0 published events
-                dhammaEventDao.deleteVerifiedNotIn(listOf("__empty__"))
-            } else {
-                dhammaEventDao.upsertEvents(clean.map { it.toEntity() })
-                dhammaEventDao.deleteVerifiedNotIn(clean.map { it.id })
-            }
+            catalogDao.upsertAudio(entity)
+            catalogDao.refreshSayadawCountsFromAudios()
         }
+        Result.success(entity.toModel())
+    }
+
+    suspend fun deleteAdminAudio(audioId: String) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            catalogDao.deleteAudioById(audioId)
+            catalogDao.refreshSayadawCountsFromAudios()
+        }
+    }
+
+    suspend fun saveAdminCategory(
+        id: String?,
+        name: String,
+        description: String,
+        sortOrder: Int
+    ): Result<DhammaCategory> = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("ကဏ္ဍအမည် ဖြည့်သွင်းပါ"))
+        }
+        val resolvedId = id?.takeIf { it.isNotBlank() } ?: "cat_${UUID.randomUUID().toString().take(10)}"
+        val slug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { resolvedId }
+        val entity = CategoryEntity(
+            id = resolvedId,
+            name = cleanName,
+            slug = slug,
+            description = description.trim(),
+            sortOrder = sortOrder.coerceIn(0, 999)
+        )
+        catalogDao.upsertCategory(entity)
+        Result.success(entity.toModel())
+    }
+
+    suspend fun deleteAdminCategory(categoryId: String) = withContext(Dispatchers.IO) {
+        catalogDao.deleteCategoryById(categoryId)
     }
 
     suspend fun setEventReminder(
@@ -1075,6 +1435,18 @@ class DhammaRepository(
         dhammaEventDao.pruneUnverifiedOlderThan(cutoff)
     }
 
+    private fun sanitizeOptionalHttpsUrl(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return ""
+        val lower = clean.lowercase()
+        return when {
+            lower.startsWith("https://") -> clean
+            lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost") -> clean
+            lower.startsWith("http://") -> "https://" + clean.substringAfter("://")
+            else -> ""
+        }
+    }
+
     private fun AppSettingsEntity.toModel() = UserAppSettings(
         darkTheme = darkTheme, audioQuality = audioQuality, defaultSpeed = defaultSpeed,
         wifiOnlyDownload = wifiOnlyDownload, notificationsEnabled = notificationsEnabled,
@@ -1086,6 +1458,8 @@ class DhammaRepository(
         dedupKey = dedupKey,
         title = title,
         sayadawName = sayadawName,
+        sayadawPhotoUrl = sayadawPhotoUrl,
+        categoryName = categoryName,
         eventDateText = eventDateText,
         startTimeEpochMs = startTimeEpochMs,
         endTimeEpochMs = endTimeEpochMs,
@@ -1120,6 +1494,8 @@ class DhammaRepository(
         },
         title = title,
         sayadawName = sayadawName,
+        sayadawPhotoUrl = sayadawPhotoUrl,
+        categoryName = categoryName.ifBlank { "ဓမ္မသဘင်" },
         eventDateText = eventDateText,
         startTimeEpochMs = startTimeEpochMs,
         endTimeEpochMs = endTimeEpochMs,
@@ -1137,5 +1513,42 @@ class DhammaRepository(
         pinned = pinned,
         discoveredAt = discoveredAt,
         updatedAt = updatedAt
+    )
+
+    private fun EventSourceEntity.toModel() = EventSourceConfig(
+        id = id,
+        name = name,
+        platform = runCatching { EventSourcePlatform.valueOf(platform) }.getOrDefault(EventSourcePlatform.YOUTUBE),
+        channelOrPageId = channelOrPageId,
+        feedOrPageUrl = feedOrPageUrl,
+        keywordsFilter = keywordsFilter,
+        active = active,
+        lastPolledAt = lastPolledAt,
+        lastStatus = lastStatus,
+        lastErrorMessage = lastErrorMessage,
+        createdAt = createdAt
+    )
+
+    private fun DiscoveryLogEntity.toModel() = DiscoveryLogEntry(
+        id = id,
+        sourceId = sourceId,
+        sourceName = sourceName,
+        ranAt = ranAt,
+        fetchedCount = fetchedCount,
+        insertedCount = insertedCount,
+        dedupedCount = dedupedCount,
+        status = status,
+        errorMessage = errorMessage
+    )
+
+    private fun EventVerificationEntity.toModel() = EventVerificationAuditEntry(
+        id = id,
+        eventId = eventId,
+        actionType = actionType,
+        adminActor = adminActor,
+        previousStatus = previousStatus,
+        newStatus = newStatus,
+        note = note,
+        verifiedAt = verifiedAt
     )
 }

@@ -464,6 +464,8 @@ data class DhammaEvent(
     val dedupKey: String,
     val title: String,
     val sayadawName: String,
+    val sayadawPhotoUrl: String = "",
+    val categoryName: String = "ဓမ္မသဘင်",
     val eventDateText: String = "",
     val startTimeEpochMs: Long = 0L,
     val endTimeEpochMs: Long = 0L,
@@ -485,19 +487,45 @@ data class DhammaEvent(
 )
 
 enum class AdminTab(val label: String) {
+    OVERVIEW("Overview"),
+    ALL_EVENTS("တရားပွဲအားလုံး"),
     PENDING("စိစစ်ရန်"),
     VERIFIED("အတည်ပြုပြီး"),
     REJECTED("ပယ်ချထား"),
     HIDDEN("ဖျောက်ထား"),
-    SOURCES("ရင်းမြစ်များ"),
-    LOGS("မှတ်တမ်း")
+    DISCOVER("Discover"),
+    SAYADAWS("ဆရာတော်များ"),
+    AUDIOS("တရားအသံများ"),
+    CATEGORIES("အမျိုးအစား"),
+    SOURCES("Sources"),
+    HISTORY("မှတ်တမ်း"),
+    BACKUP("Backup"),
+    SETTINGS("Settings")
+}
+
+enum class DiscoveryDateFilter(val label: String) {
+    ALL("အားလုံး"),
+    TODAY("ယနေ့"),
+    THIS_WEEK("၇ ရက်အတွင်း"),
+    UPCOMING("လာမည့်ပွဲများ")
 }
 
 data class AdminSession(
-    val email: String,
+    val username: String,
+    val email: String = username,
     val role: String = "ADMIN",
     val expiresAtEpochMs: Long = 0L,
-    val serverBaseUrl: String
+    val sessionTimeoutMinutes: Int = 30,
+    val optionalSyncEndpointUrl: String = ""
+)
+
+data class AdminAccountSummary(
+    val username: String,
+    val role: String = "ADMIN",
+    val sessionTimeoutMinutes: Int = 30,
+    val optionalSyncEndpointUrl: String = "",
+    val createdAt: Long = 0L,
+    val lastLoginAt: Long = 0L
 )
 
 data class EventSourceConfig(
@@ -509,6 +537,8 @@ data class EventSourceConfig(
     val keywordsFilter: String = "",
     val active: Boolean = true,
     val lastPolledAt: Long = 0L,
+    val lastStatus: String = "READY",
+    val lastErrorMessage: String = "",
     val createdAt: Long = 0L
 )
 
@@ -524,18 +554,43 @@ data class DiscoveryLogEntry(
     val errorMessage: String = ""
 )
 
+data class EventVerificationAuditEntry(
+    val id: String,
+    val eventId: String,
+    val actionType: String,
+    val adminActor: String,
+    val previousStatus: String,
+    val newStatus: String,
+    val note: String = "",
+    val verifiedAt: Long = 0L
+)
+
 data class AdminDiscoveryResult(
     val sourcesChecked: Int,
     val fetchedTotal: Int,
     val insertedTotal: Int,
     val dedupedTotal: Int,
+    val failedSources: Int = 0,
     val logs: List<DiscoveryLogEntry>
+)
+
+data class AdminBackupSummary(
+    val valid: Boolean,
+    val schemaVersion: String = "",
+    val exportedAt: Long = 0L,
+    val eventCount: Int = 0,
+    val sourceCount: Int = 0,
+    val logCount: Int = 0,
+    val auditCount: Int = 0,
+    val errorMessage: String = ""
 )
 
 data class AdminEventDraft(
     val id: String? = null,
     val title: String = "",
     val sayadawName: String = "",
+    val sayadawPhotoUrl: String = "",
+    val categoryName: String = "ဓမ္မသဘင်",
     val eventDateText: String = "",
     val startTimeEpochMs: Long = 0L,
     val endTimeEpochMs: Long = 0L,

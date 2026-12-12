@@ -192,6 +192,8 @@ data class DhammaEventEntity(
     val dedupKey: String,
     val title: String,
     val sayadawName: String,
+    val sayadawPhotoUrl: String = "",
+    val categoryName: String = "ဓမ္မသဘင်",
     val eventDateText: String = "",
     val startTimeEpochMs: Long = 0L,
     val endTimeEpochMs: Long = 0L,
@@ -217,6 +219,74 @@ data class EventReminderEntity(
     val scheduledAtMs: Long,
     val leadMinutes: Int = 30,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "admin_accounts",
+    indices = [Index(value = ["username"], unique = true)]
+)
+data class AdminAccountEntity(
+    @PrimaryKey val id: String = "primary_admin",
+    val username: String,
+    val passwordHash: String,
+    val recoveryCodeHash: String,
+    val role: String = "ADMIN",
+    val failedAttempts: Int = 0,
+    val lockedUntilEpochMs: Long = 0L,
+    val sessionTimeoutMinutes: Int = 30,
+    val optionalSyncEndpointUrl: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val lastLoginAt: Long = 0L
+)
+
+@Entity(
+    tableName = "event_sources",
+    indices = [Index(value = ["active"]), Index(value = ["platform"])]
+)
+data class EventSourceEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val platform: String = "YOUTUBE",
+    val channelOrPageId: String = "",
+    val feedOrPageUrl: String = "",
+    val keywordsFilter: String = "",
+    val active: Boolean = true,
+    val lastPolledAt: Long = 0L,
+    val lastStatus: String = "READY",
+    val lastErrorMessage: String = "",
+    val createdAt: Long = 0L
+)
+
+@Entity(
+    tableName = "event_verifications",
+    indices = [Index(value = ["eventId"]), Index(value = ["verifiedAt"])]
+)
+data class EventVerificationEntity(
+    @PrimaryKey val id: String,
+    val eventId: String,
+    val actionType: String,
+    val adminActor: String,
+    val previousStatus: String,
+    val newStatus: String,
+    val note: String = "",
+    val verifiedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "discovery_logs",
+    indices = [Index(value = ["sourceId"]), Index(value = ["ranAt"])]
+)
+data class DiscoveryLogEntity(
+    @PrimaryKey val id: String,
+    val sourceId: String,
+    val sourceName: String = "",
+    val ranAt: Long = 0L,
+    val fetchedCount: Int = 0,
+    val insertedCount: Int = 0,
+    val dedupedCount: Int = 0,
+    val status: String = "SUCCESS",
+    val errorMessage: String = ""
 )
 
 data class CategoryCountRow(
@@ -255,6 +325,15 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategories(categories: List<CategoryEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCategoriesIgnore(categories: List<CategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCategory(category: CategoryEntity)
+
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun deleteCategoryById(id: String)
+
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
 
@@ -266,6 +345,9 @@ interface CatalogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSayadaw(sayadaw: SayadawEntity)
+
+    @Query("DELETE FROM sayadaws WHERE id = :id")
+    suspend fun deleteSayadawById(id: String)
 
     @Query("SELECT * FROM sayadaws WHERE id = :id LIMIT 1")
     suspend fun getSayadawById(id: String): SayadawEntity?
@@ -320,6 +402,12 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAudiosIgnoreDuplicates(audios: List<DhammaAudioEntity>): List<Long>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAudio(audio: DhammaAudioEntity)
+
+    @Query("DELETE FROM dhamma_audios WHERE id = :id")
+    suspend fun deleteAudioById(id: String)
+
     @Query("SELECT COUNT(*) FROM dhamma_audios")
     fun observeAudioCount(): Flow<Int>
 
@@ -328,6 +416,9 @@ interface CatalogDao {
 
     @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
     fun observeLatestAudios(limit: Int = 12): Flow<List<DhammaAudioEntity>>
+
+    @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
+    fun observeAllAudiosAdmin(limit: Int = 500): Flow<List<DhammaAudioEntity>>
 
     @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId ORDER BY publishedDate DESC, title ASC")
     suspend fun getAudiosBySayadaw(sayadawId: String): List<DhammaAudioEntity>
@@ -427,6 +518,9 @@ interface FavoriteDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: FavoriteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: FavoriteEntity)
 
     @Query("DELETE FROM favorites WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -541,11 +635,23 @@ interface DhammaEventDao {
     )
     fun observeVerifiedEvents(): Flow<List<DhammaEventEntity>>
 
+    @Query("SELECT * FROM dhamma_events ORDER BY pinned DESC, updatedAt DESC")
+    fun observeAllEvents(): Flow<List<DhammaEventEntity>>
+
     @Query("SELECT * FROM dhamma_events ORDER BY updatedAt DESC")
     suspend fun getAllOnce(): List<DhammaEventEntity>
 
+    @Query("SELECT * FROM dhamma_events WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DhammaEventEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEvent(event: DhammaEventEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvents(events: List<DhammaEventEntity>)
+
+    @Query("DELETE FROM dhamma_events WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM dhamma_events WHERE id NOT IN (:keepIds) AND verificationStatus = 'VERIFIED'")
     suspend fun deleteVerifiedNotIn(keepIds: List<String>)
@@ -564,6 +670,98 @@ interface DhammaEventDao {
 
     @Query("DELETE FROM event_reminders WHERE eventId = :eventId")
     suspend fun deleteReminder(eventId: String)
+
+    @Query("SELECT * FROM event_sources ORDER BY createdAt DESC, name ASC")
+    fun observeSources(): Flow<List<EventSourceEntity>>
+
+    @Query("SELECT * FROM event_sources ORDER BY createdAt DESC, name ASC")
+    suspend fun getAllSourcesOnce(): List<EventSourceEntity>
+
+    @Query("SELECT * FROM event_sources WHERE id = :id LIMIT 1")
+    suspend fun getSourceById(id: String): EventSourceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSource(source: EventSourceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSources(sources: List<EventSourceEntity>)
+
+    @Query("UPDATE event_sources SET active = :active WHERE id = :id")
+    suspend fun setSourceActive(id: String, active: Boolean)
+
+    @Query("DELETE FROM event_sources WHERE id = :id")
+    suspend fun deleteSourceById(id: String)
+
+    @Query("SELECT * FROM discovery_logs ORDER BY ranAt DESC LIMIT :limit")
+    fun observeDiscoveryLogs(limit: Int = 200): Flow<List<DiscoveryLogEntity>>
+
+    @Query("SELECT * FROM discovery_logs ORDER BY ranAt DESC")
+    suspend fun getDiscoveryLogsOnce(): List<DiscoveryLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDiscoveryLog(log: DiscoveryLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDiscoveryLogs(logs: List<DiscoveryLogEntity>)
+
+    @Query("SELECT * FROM event_verifications ORDER BY verifiedAt DESC LIMIT :limit")
+    fun observeVerifications(limit: Int = 200): Flow<List<EventVerificationEntity>>
+
+    @Query("SELECT * FROM event_verifications ORDER BY verifiedAt DESC")
+    suspend fun getVerificationsOnce(): List<EventVerificationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVerification(entry: EventVerificationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVerifications(entries: List<EventVerificationEntity>)
+}
+
+@Dao
+interface AdminAccountDao {
+    @Query("SELECT COUNT(*) FROM admin_accounts")
+    fun observeAccountCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM admin_accounts")
+    suspend fun countAccounts(): Int
+
+    @Query("SELECT * FROM admin_accounts WHERE id = 'primary_admin' LIMIT 1")
+    suspend fun getPrimaryAccount(): AdminAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccount(account: AdminAccountEntity)
+
+    @Query(
+        "UPDATE admin_accounts SET failedAttempts = :failedAttempts, lockedUntilEpochMs = :lockedUntilEpochMs, " +
+            "updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateRateLimit(id: String, failedAttempts: Int, lockedUntilEpochMs: Long, updatedAt: Long)
+
+    @Query(
+        "UPDATE admin_accounts SET failedAttempts = 0, lockedUntilEpochMs = 0, lastLoginAt = :lastLoginAt, " +
+            "updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun markLoginSuccess(id: String, lastLoginAt: Long, updatedAt: Long)
+
+    @Query(
+        "UPDATE admin_accounts SET passwordHash = :passwordHash, recoveryCodeHash = :recoveryCodeHash, " +
+            "failedAttempts = 0, lockedUntilEpochMs = 0, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateCredentials(id: String, passwordHash: String, recoveryCodeHash: String, updatedAt: Long)
+
+    @Query(
+        "UPDATE admin_accounts SET sessionTimeoutMinutes = :timeoutMinutes, " +
+            "optionalSyncEndpointUrl = :optionalSyncEndpointUrl, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updatePreferences(
+        id: String,
+        timeoutMinutes: Int,
+        optionalSyncEndpointUrl: String,
+        updatedAt: Long
+    )
+
+    @Query("DELETE FROM admin_accounts")
+    suspend fun deleteAllAccountsForTest()
 }
 
 @Database(
@@ -578,9 +776,13 @@ interface DhammaEventDao {
         SearchHistoryEntity::class,
         AppSettingsEntity::class,
         DhammaEventEntity::class,
-        EventReminderEntity::class
+        EventReminderEntity::class,
+        AdminAccountEntity::class,
+        EventSourceEntity::class,
+        EventVerificationEntity::class,
+        DiscoveryLogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class DhammaDatabase : RoomDatabase() {
@@ -592,6 +794,7 @@ abstract class DhammaDatabase : RoomDatabase() {
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun appSettingsDao(): AppSettingsDao
     abstract fun dhammaEventDao(): DhammaEventDao
+    abstract fun adminAccountDao(): AdminAccountDao
 
     companion object {
         @Volatile
@@ -650,6 +853,143 @@ abstract class DhammaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runCatching {
+                    db.execSQL(
+                        "ALTER TABLE `dhamma_events` ADD COLUMN `sayadawPhotoUrl` TEXT NOT NULL DEFAULT ''"
+                    )
+                }
+                runCatching {
+                    db.execSQL(
+                        "ALTER TABLE `dhamma_events` ADD COLUMN `categoryName` TEXT NOT NULL DEFAULT 'ဓမ္မသဘင်'"
+                    )
+                }
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_dhamma_events_lifecycleStatus` ON `dhamma_events` (`lifecycleStatus`)"
+                )
+                val reminderCols = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`event_reminders`)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) reminderCols.add(cursor.getString(nameIdx))
+                    }
+                }
+                if (reminderCols.isEmpty() || "createdAt" !in reminderCols || "enabled" in reminderCols) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `event_reminders_new` (
+                            `eventId` TEXT NOT NULL,
+                            `scheduledAtMs` INTEGER NOT NULL,
+                            `leadMinutes` INTEGER NOT NULL,
+                            `createdAt` INTEGER NOT NULL,
+                            PRIMARY KEY(`eventId`)
+                        )
+                        """.trimIndent()
+                    )
+                    if (reminderCols.isNotEmpty()) {
+                        val whereClause = if ("enabled" in reminderCols) " WHERE `enabled` = 1" else ""
+                        val createdExpr = if ("createdAt" in reminderCols) "`createdAt`" else "0"
+                        db.execSQL(
+                            "INSERT OR REPLACE INTO `event_reminders_new` (`eventId`, `scheduledAtMs`, `leadMinutes`, `createdAt`) " +
+                                "SELECT `eventId`, `scheduledAtMs`, `leadMinutes`, $createdExpr FROM `event_reminders`$whereClause"
+                        )
+                    }
+                    db.execSQL("DROP TABLE IF EXISTS `event_reminders`")
+                    db.execSQL("ALTER TABLE `event_reminders_new` RENAME TO `event_reminders`")
+                }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `admin_accounts` (
+                        `id` TEXT NOT NULL,
+                        `username` TEXT NOT NULL,
+                        `passwordHash` TEXT NOT NULL,
+                        `recoveryCodeHash` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `failedAttempts` INTEGER NOT NULL,
+                        `lockedUntilEpochMs` INTEGER NOT NULL,
+                        `sessionTimeoutMinutes` INTEGER NOT NULL,
+                        `optionalSyncEndpointUrl` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `lastLoginAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_admin_accounts_username` ON `admin_accounts` (`username`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `event_sources` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `channelOrPageId` TEXT NOT NULL,
+                        `feedOrPageUrl` TEXT NOT NULL,
+                        `keywordsFilter` TEXT NOT NULL,
+                        `active` INTEGER NOT NULL,
+                        `lastPolledAt` INTEGER NOT NULL,
+                        `lastStatus` TEXT NOT NULL,
+                        `lastErrorMessage` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_event_sources_active` ON `event_sources` (`active`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_event_sources_platform` ON `event_sources` (`platform`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `event_verifications` (
+                        `id` TEXT NOT NULL,
+                        `eventId` TEXT NOT NULL,
+                        `actionType` TEXT NOT NULL,
+                        `adminActor` TEXT NOT NULL,
+                        `previousStatus` TEXT NOT NULL,
+                        `newStatus` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `verifiedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_event_verifications_eventId` ON `event_verifications` (`eventId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_event_verifications_verifiedAt` ON `event_verifications` (`verifiedAt`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `discovery_logs` (
+                        `id` TEXT NOT NULL,
+                        `sourceId` TEXT NOT NULL,
+                        `sourceName` TEXT NOT NULL,
+                        `ranAt` INTEGER NOT NULL,
+                        `fetchedCount` INTEGER NOT NULL,
+                        `insertedCount` INTEGER NOT NULL,
+                        `dedupedCount` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `errorMessage` TEXT NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_logs_sourceId` ON `discovery_logs` (`sourceId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_discovery_logs_ranAt` ON `discovery_logs` (`ranAt`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): DhammaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -658,7 +998,7 @@ abstract class DhammaDatabase : RoomDatabase() {
                     "dhamma_audio_pro.db"
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

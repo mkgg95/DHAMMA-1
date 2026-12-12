@@ -16,8 +16,13 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudiopro.data.local.AdminBackupManager
 import com.dhammaaudiopro.data.local.AdminSessionStore
 import com.dhammaaudiopro.data.local.DhammaDatabase
+import com.dhammaaudiopro.data.local.LocalAdminAuthManager
+import com.dhammaaudiopro.data.local.LocalAuthResult
+import com.dhammaaudiopro.data.model.AdminAccountSummary
+import com.dhammaaudiopro.data.model.AdminBackupSummary
 import com.dhammaaudiopro.data.model.AdminDiscoveryResult
 import com.dhammaaudiopro.data.model.AdminEventDraft
 import com.dhammaaudiopro.data.model.AdminSession
@@ -27,11 +32,13 @@ import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DiscoveryDateFilter
 import com.dhammaaudiopro.data.model.DiscoveryLogEntry
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.EventFilterTab
 import com.dhammaaudiopro.data.model.EventSourceConfig
 import com.dhammaaudiopro.data.model.EventSourcePlatform
+import com.dhammaaudiopro.data.model.EventVerificationAuditEntry
 import com.dhammaaudiopro.data.model.EventVerificationStatus
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
@@ -41,11 +48,9 @@ import com.dhammaaudiopro.data.model.SayadawSortOption
 import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
-import com.dhammaaudiopro.data.remote.AdminApiResult
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
-import com.dhammaaudiopro.data.remote.DhammaAdminApi
 import com.dhammaaudiopro.data.remote.DhammaEventProcessor
-import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
+import com.dhammaaudiopro.data.remote.LocalDhammaDiscoveryEngine
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
 import com.dhammaaudiopro.worker.DhammaDownloadManager
@@ -113,20 +118,35 @@ data class TeacherDetailUiState(
 
 data class AdminUiState(
     val isOpen: Boolean = false,
+    val needsInitialSetup: Boolean = false,
     val session: AdminSession? = null,
-    val activeTab: AdminTab = AdminTab.PENDING,
-    val serverBaseUrl: String = DhammaWebsiteApi.BASE_URL,
+    val accountSummary: AdminAccountSummary? = null,
+    val oneTimeRecoveryCode: String? = null,
+    val activeTab: AdminTab = AdminTab.OVERVIEW,
     val allEvents: List<DhammaEvent> = emptyList(),
+    val sayadaws: List<Teacher> = emptyList(),
+    val audios: List<DhammaAudio> = emptyList(),
+    val categories: List<DhammaCategory> = emptyList(),
     val sources: List<EventSourceConfig> = emptyList(),
     val logs: List<DiscoveryLogEntry> = emptyList(),
+    val auditLogs: List<EventVerificationAuditEntry> = emptyList(),
     val lastDiscovery: AdminDiscoveryResult? = null,
     val searchQuery: String = "",
+    val discoverQuery: String = "",
+    val discoverSayadawFilter: String = "",
+    val discoverPlatformFilter: EventSourcePlatform? = null,
+    val discoverDateFilter: DiscoveryDateFilter = DiscoveryDateFilter.ALL,
+    val discoverSearchHistory: List<String> = emptyList(),
+    val backupJsonPreview: String = "",
+    val lastBackupSummary: AdminBackupSummary? = null,
     val isAuthLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isActionInProgress: Boolean = false,
     val authError: String? = null,
     val statusBanner: String? = null
 ) {
+    val totalEventsCount: Int
+        get() = allEvents.size
     val pendingEvents: List<DhammaEvent>
         get() = allEvents.filter { it.verificationStatus == EventVerificationStatus.PENDING }
     val verifiedEvents: List<DhammaEvent>
@@ -142,6 +162,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val repo = DhammaRepository(db)
     private val downloadManager = DhammaDownloadManager(application)
     private val adminSessionStore = AdminSessionStore(application)
+    private val localAuthManager = LocalAdminAuthManager(db, adminSessionStore)
+    private val discoveryEngine = LocalDhammaDiscoveryEngine(db)
+    private val backupManager = AdminBackupManager(db)
+    private var adminDataJob: Job? = null
 
     // ----- Navigation State -----
     private val _activeTab = MutableStateFlow(AppTab.HOME)
@@ -266,10 +290,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val _eventsFilterTab = MutableStateFlow(EventFilterTab.ALL)
     val eventsFilterTab: StateFlow<EventFilterTab> = _eventsFilterTab.asStateFlow()
 
-    // ----- Protected Admin Dashboard State -----
-    private val _adminState = MutableStateFlow(
-        AdminUiState(serverBaseUrl = adminSessionStore.getServerBaseUrl())
-    )
+    // ----- Protected Standalone Admin Dashboard State -----
+    private val _adminState = MutableStateFlow(AdminUiState())
     val adminState: StateFlow<AdminUiState> = _adminState.asStateFlow()
 
     val verifiedEvents: StateFlow<List<DhammaEvent>> = repo.verifiedEventsFlow
@@ -392,7 +414,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 hasCompletedInitialSync = true
             }
             _syncInProgress.value = false
-            launch { repo.syncVerifiedEvents() }
+            launch { repo.syncVerifiedEvents(adminSessionStore.getOptionalSyncEndpointUrl()) }
             if (_libraryState.value.query.isBlank()) {
                 refreshLibraryQuery(resetPage = true)
                 if (_libraryState.value.categoryId == "cat-paritta") {
@@ -446,7 +468,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         if (_eventsSyncInProgress.value) return
         viewModelScope.launch {
             _eventsSyncInProgress.value = true
-            val res = repo.syncVerifiedEvents()
+            val res = repo.syncVerifiedEvents(adminSessionStore.getOptionalSyncEndpointUrl())
             _eventsSyncInProgress.value = false
             if (res.isSuccess) {
                 val count = res.getOrDefault(0)
@@ -479,71 +501,44 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ----- Protected Admin Dashboard Actions (Server-Authenticated) -----
+    // ----- Protected Standalone Admin Dashboard Actions (On-Device Room + PBKDF2) -----
 
     fun openAdminDashboard() {
-        val savedBaseUrl = adminSessionStore.getServerBaseUrl()
-        val savedSession = adminSessionStore.getSavedSessionMetadata()
-        val token = adminSessionStore.getToken()
-
         _adminState.update {
             it.copy(
                 isOpen = true,
-                serverBaseUrl = savedBaseUrl,
+                isAuthLoading = true,
                 authError = null,
                 statusBanner = null
             )
         }
-
-        if (savedSession != null && !token.isNullOrBlank()) {
-            _adminState.update { it.copy(isAuthLoading = true) }
-            viewModelScope.launch {
-                when (val check = DhammaAdminApi.verifySession(savedBaseUrl, token)) {
-                    is AdminApiResult.Success -> {
-                        _adminState.update {
-                            it.copy(
-                                isAuthLoading = false,
-                                session = check.data,
-                                authError = null
-                            )
-                        }
-                        refreshAdminDashboard()
-                    }
-                    is AdminApiResult.Unauthorized -> {
-                        adminSessionStore.clearSession(keepServerUrl = true)
-                        _adminState.update {
-                            it.copy(
-                                isAuthLoading = false,
-                                session = null,
-                                authError = check.message
-                            )
-                        }
-                    }
-                    is AdminApiResult.NotFound -> {
-                        adminSessionStore.clearSession(keepServerUrl = true)
-                        _adminState.update {
-                            it.copy(
-                                isAuthLoading = false,
-                                session = null,
-                                authError = check.message
-                            )
-                        }
-                    }
-                    is AdminApiResult.Error -> {
-                        adminSessionStore.clearSession(keepServerUrl = true)
-                        _adminState.update {
-                            it.copy(
-                                isAuthLoading = false,
-                                session = null,
-                                authError = check.message
-                            )
-                        }
-                    }
+        viewModelScope.launch {
+            val needsSetup = localAuthManager.needsInitialSetup()
+            val summary = localAuthManager.getAccountSummary()
+            val activeSession = if (needsSetup) null else localAuthManager.verifyActiveSession()
+            if (activeSession != null) {
+                _adminState.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        needsInitialSetup = false,
+                        session = activeSession,
+                        accountSummary = summary,
+                        authError = null
+                    )
+                }
+                startObservingAdminStreams()
+            } else {
+                adminDataJob?.cancel()
+                adminDataJob = null
+                _adminState.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        needsInitialSetup = needsSetup,
+                        session = null,
+                        accountSummary = summary
+                    )
                 }
             }
-        } else {
-            adminSessionStore.clearSession(keepServerUrl = true)
-            _adminState.update { it.copy(session = null, isAuthLoading = false) }
         }
     }
 
@@ -559,215 +554,392 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         _adminState.update { it.copy(searchQuery = q) }
     }
 
-    fun loginAdmin(email: String, password: String, serverBaseUrl: String) {
-        val cleanEmail = email.trim()
-        val cleanBase = serverBaseUrl.trim().trimEnd('/').ifBlank { DhammaWebsiteApi.BASE_URL }
-        if (cleanEmail.isEmpty() || password.isEmpty()) {
-            _adminState.update { it.copy(authError = "Admin Email နှင့် Password ကို ဖြည့်သွင်းပါ") }
-            return
-        }
-        val validatedBase = DhammaAdminApi.validateServerBaseUrl(cleanBase)
-        if (validatedBase == null) {
-            _adminState.update { it.copy(authError = "Server URL သည် မှန်ကန်သော HTTPS လိပ်စာ ဖြစ်ရပါမည်") }
-            return
-        }
-        adminSessionStore.saveServerBaseUrl(validatedBase)
-        _adminState.update {
-            it.copy(isAuthLoading = true, authError = null, serverBaseUrl = validatedBase)
-        }
+    fun createPrimaryAdminAccount(username: String, password: String, timeoutMinutes: Int) {
+        _adminState.update { it.copy(isAuthLoading = true, authError = null) }
         viewModelScope.launch {
-            when (val res = DhammaAdminApi.login(validatedBase, cleanEmail, password)) {
-                is AdminApiResult.Success -> {
-                    val (token, session) = res.data
-                    adminSessionStore.saveSession(token, session)
+            when (val res = localAuthManager.createPrimaryAdmin(username, password, timeoutMinutes)) {
+                is LocalAuthResult.Success -> {
+                    val (session, recoveryCode) = res.data
+                    val summary = localAuthManager.getAccountSummary()
                     _adminState.update {
                         it.copy(
                             isAuthLoading = false,
+                            needsInitialSetup = false,
                             session = session,
+                            accountSummary = summary,
+                            oneTimeRecoveryCode = recoveryCode,
                             authError = null,
-                            statusBanner = "${session.email} ဖြင့် Admin ဝင်ရောက်ပြီးပါပြီ"
+                            statusBanner = "Standalone Admin Account (${session.username}) ဖန်တီးပြီးပါပြီ"
                         )
                     }
-                    refreshAdminDashboard()
+                    startObservingAdminStreams()
                 }
-                is AdminApiResult.Unauthorized -> {
+                is LocalAuthResult.Locked -> {
                     _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
                 }
-                is AdminApiResult.NotFound -> {
+                is LocalAuthResult.Error -> {
                     _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
                 }
-                is AdminApiResult.Error -> {
+            }
+        }
+    }
+
+    fun loginAdmin(username: String, password: String) {
+        _adminState.update { it.copy(isAuthLoading = true, authError = null) }
+        viewModelScope.launch {
+            when (val res = localAuthManager.login(username, password)) {
+                is LocalAuthResult.Success -> {
+                    val session = res.data
+                    val summary = localAuthManager.getAccountSummary()
+                    _adminState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            needsInitialSetup = false,
+                            session = session,
+                            accountSummary = summary,
+                            authError = null,
+                            statusBanner = "${session.username} ဖြင့် Standalone Admin ဝင်ရောက်ပြီးပါပြီ"
+                        )
+                    }
+                    startObservingAdminStreams()
+                }
+                is LocalAuthResult.Locked -> {
                     _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
+                }
+                is LocalAuthResult.Error -> {
+                    _adminState.update { it.copy(isAuthLoading = false, session = null, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun recoverAdminPassword(username: String, recoveryCode: String, newPassword: String) {
+        _adminState.update { it.copy(isAuthLoading = true, authError = null) }
+        viewModelScope.launch {
+            when (val res = localAuthManager.recoverPasswordWithCode(username, recoveryCode, newPassword)) {
+                is LocalAuthResult.Success -> {
+                    val (session, rotatedCode) = res.data
+                    val summary = localAuthManager.getAccountSummary()
+                    _adminState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            needsInitialSetup = false,
+                            session = session,
+                            accountSummary = summary,
+                            oneTimeRecoveryCode = rotatedCode,
+                            authError = null,
+                            statusBanner = "Password အသစ် ပြန်လည်သတ်မှတ်ပြီးပါပြီ"
+                        )
+                    }
+                    startObservingAdminStreams()
+                }
+                is LocalAuthResult.Locked -> {
+                    _adminState.update { it.copy(isAuthLoading = false, authError = res.message) }
+                }
+                is LocalAuthResult.Error -> {
+                    _adminState.update { it.copy(isAuthLoading = false, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun dismissRecoveryCodeBanner() {
+        _adminState.update { it.copy(oneTimeRecoveryCode = null) }
+    }
+
+    fun changeAdminPassword(currentPassword: String, newPassword: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = localAuthManager.changePassword(currentPassword, newPassword)) {
+                is LocalAuthResult.Success -> {
+                    _adminState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            oneTimeRecoveryCode = res.data,
+                            statusBanner = "Password ပြောင်းလဲပြီး Recovery Code အသစ် ထုတ်ပေးပြီးပါပြီ"
+                        )
+                    }
+                }
+                is LocalAuthResult.Locked -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                }
+                is LocalAuthResult.Error -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                }
+            }
+        }
+    }
+
+    fun updateAdminPreferences(timeoutMinutes: Int, optionalSyncUrl: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            when (val res = localAuthManager.updateAdminPreferences(timeoutMinutes, optionalSyncUrl)) {
+                is LocalAuthResult.Success -> {
+                    val summary = localAuthManager.getAccountSummary()
+                    _adminState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            session = res.data,
+                            accountSummary = summary,
+                            statusBanner = "Admin Settings သိမ်းဆည်းပြီးပါပြီ"
+                        )
+                    }
+                }
+                is LocalAuthResult.Locked -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+                }
+                is LocalAuthResult.Error -> {
+                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
                 }
             }
         }
     }
 
     fun logoutAdmin() {
-        val baseUrl = _adminState.value.session?.serverBaseUrl ?: adminSessionStore.getServerBaseUrl()
-        val token = adminSessionStore.getToken()
-        adminSessionStore.clearSession(keepServerUrl = true)
+        adminDataJob?.cancel()
+        adminDataJob = null
+        localAuthManager.logout()
         _adminState.update {
             it.copy(
                 session = null,
+                oneTimeRecoveryCode = null,
                 allEvents = emptyList(),
+                sayadaws = emptyList(),
+                audios = emptyList(),
+                categories = emptyList(),
                 sources = emptyList(),
                 logs = emptyList(),
+                auditLogs = emptyList(),
                 lastDiscovery = null,
+                backupJsonPreview = "",
+                lastBackupSummary = null,
                 statusBanner = null,
                 authError = null,
                 isRefreshing = false,
                 isActionInProgress = false
             )
         }
-        if (!token.isNullOrBlank()) {
-            viewModelScope.launch {
-                DhammaAdminApi.logout(baseUrl, token)
+    }
+
+    private fun startObservingAdminStreams() {
+        adminDataJob?.cancel()
+        adminDataJob = viewModelScope.launch {
+            launch {
+                repo.allAdminEventsFlow.collect { events ->
+                    _adminState.update { it.copy(allEvents = events) }
+                }
+            }
+            launch {
+                repo.eventSourcesFlow.collect { sources ->
+                    _adminState.update { it.copy(sources = sources) }
+                }
+            }
+            launch {
+                repo.discoveryLogsFlow.collect { logs ->
+                    _adminState.update { it.copy(logs = logs) }
+                }
+            }
+            launch {
+                repo.verificationAuditsFlow.collect { audits ->
+                    _adminState.update { it.copy(auditLogs = audits) }
+                }
+            }
+            launch {
+                repo.allSayadawsFlow.collect { sayadaws ->
+                    _adminState.update { it.copy(sayadaws = sayadaws) }
+                }
+            }
+            launch {
+                repo.allAudiosAdminFlow.collect { audios ->
+                    _adminState.update { it.copy(audios = audios) }
+                }
+            }
+            launch {
+                repo.categoriesFlow.collect { cats ->
+                    _adminState.update { it.copy(categories = cats) }
+                }
             }
         }
     }
 
-    fun refreshAdminDashboard() {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken()
-        if (token.isNullOrBlank()) {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ — ထပ်မံ Login ဝင်ပါ")
-            return
+    private suspend fun ensureActiveAdminSession(): AdminSession? {
+        val active = localAuthManager.touchSessionActivity()
+        if (active == null) {
+            handleAdminUnauthorized("Admin Session သက်တမ်းကုန်ဆုံးသွားပါပြီ — ထပ်မံ Login ဝင်ပါ")
+            return null
         }
-        viewModelScope.launch {
-            _adminState.update { it.copy(isRefreshing = true) }
-            val eventsRes = DhammaAdminApi.fetchAdminEvents(session.serverBaseUrl, token)
-            if (eventsRes is AdminApiResult.Unauthorized) {
-                handleAdminUnauthorized(eventsRes.message)
-                return@launch
-            }
-            val sourcesRes = DhammaAdminApi.fetchSources(session.serverBaseUrl, token)
-            if (sourcesRes is AdminApiResult.Unauthorized) {
-                handleAdminUnauthorized(sourcesRes.message)
-                return@launch
-            }
-            val logsRes = DhammaAdminApi.fetchDiscoveryLogs(session.serverBaseUrl, token)
-            if (logsRes is AdminApiResult.Unauthorized) {
-                handleAdminUnauthorized(logsRes.message)
-                return@launch
-            }
+        _adminState.update { curr ->
+            if (curr.session != active) curr.copy(session = active) else curr
+        }
+        return active
+    }
 
+    fun refreshAdminDashboard() {
+        viewModelScope.launch {
+            val active = ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isRefreshing = true) }
+            if (adminDataJob?.isActive != true) {
+                startObservingAdminStreams()
+            }
+            val summary = localAuthManager.getAccountSummary()
+            val syncUrl = active.optionalSyncEndpointUrl
+            val syncNote = if (syncUrl.isNotBlank()) {
+                val res = repo.syncVerifiedEvents(syncUrl)
+                if (res.isSuccess) " · Optional Feed မှ ${res.getOrDefault(0)} ခု Sync ပြီး"
+                else " · Optional Feed Error: ${res.exceptionOrNull()?.message.orEmpty()}"
+            } else {
+                ""
+            }
             _adminState.update { curr ->
                 curr.copy(
                     isRefreshing = false,
-                    allEvents = (eventsRes as? AdminApiResult.Success)?.data ?: curr.allEvents,
-                    sources = (sourcesRes as? AdminApiResult.Success)?.data ?: curr.sources,
-                    logs = (logsRes as? AdminApiResult.Success)?.data ?: curr.logs,
-                    statusBanner = when {
-                        eventsRes is AdminApiResult.NotFound -> eventsRes.message
-                        eventsRes is AdminApiResult.Error -> eventsRes.message
-                        sourcesRes is AdminApiResult.Error -> sourcesRes.message
-                        else -> curr.statusBanner
-                    }
+                    accountSummary = summary,
+                    statusBanner = if (syncNote.isNotBlank()) "Local Database ပြန်လည်စစ်ဆေးပြီး$syncNote" else curr.statusBanner
                 )
             }
         }
     }
 
     fun verifyAdminEvent(eventId: String, status: EventVerificationStatus, note: String = "") {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            val session = ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            when (val res = DhammaAdminApi.verifyEvent(session.serverBaseUrl, token, eventId, status, note)) {
-                is AdminApiResult.Success -> {
-                    val label = when (status) {
-                        EventVerificationStatus.VERIFIED -> "အတည်ပြုပြီး (Public Events တွင် ပြသပါမည်)"
-                        EventVerificationStatus.REJECTED -> "ပယ်ချလိုက်ပါပြီ"
-                        EventVerificationStatus.HIDDEN -> "ဖျောက်ထားလိုက်ပါပြီ"
-                        EventVerificationStatus.PENDING -> "စိစစ်ရန်စာရင်းသို့ ပြန်ပို့ပြီးပါပြီ"
-                    }
-                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = label) }
-                    refreshAdminDashboard()
-                    repo.syncVerifiedEvents(session.serverBaseUrl)
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            val res = repo.verifyAdminEvent(eventId, status, session.username, note)
+            val label = when (status) {
+                EventVerificationStatus.VERIFIED -> "အတည်ပြုပြီး (Public Events တွင် ချက်ချင်းပြသပါမည်)"
+                EventVerificationStatus.REJECTED -> "ပယ်ချလိုက်ပါပြီ"
+                EventVerificationStatus.HIDDEN -> "ဖျောက်ထားလိုက်ပါပြီ"
+                EventVerificationStatus.PENDING -> "စိစစ်ရန်စာရင်းသို့ ပြန်ပို့ပြီးပါပြီ"
+            }
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { label },
+                        onFailure = { err -> err.message ?: "ပြင်ဆင်၍ မရပါ" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleAdminEventPin(event: DhammaEvent) {
+        viewModelScope.launch {
+            val session = ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = repo.toggleAdminEventPin(event.id, session.username)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { pinned -> if (pinned) "ထိပ်ဆုံးတွင် Pin တင်ပြီးပါပြီ" else "Pin ဖြုတ်လိုက်ပါပြီ" },
+                        onFailure = { err -> err.message ?: "Pin ပြင်ဆင်၍ မရပါ" }
+                    )
+                )
             }
         }
     }
 
     fun saveAdminEvent(draft: AdminEventDraft) {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            val session = ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            val res = if (draft.id.isNullOrBlank()) {
-                DhammaAdminApi.createEvent(session.serverBaseUrl, token, draft)
-            } else {
-                DhammaAdminApi.updateEvent(session.serverBaseUrl, token, draft)
-            }
-            when (res) {
-                is AdminApiResult.Success -> {
-                    val msg = if (draft.id.isNullOrBlank()) "တရားပွဲအသစ် ထည့်သွင်းပြီးပါပြီ" else "တရားပွဲအချက်အလက် ပြင်ဆင်ပြီးပါပြီ"
-                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = msg) }
-                    refreshAdminDashboard()
-                    repo.syncVerifiedEvents(session.serverBaseUrl)
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            val res = repo.saveAdminEvent(draft, session.username)
+            val msg = if (draft.id.isNullOrBlank()) "တရားပွဲအသစ် ထည့်သွင်းပြီးပါပြီ" else "တရားပွဲအချက်အလက် ပြင်ဆင်ပြီးပါပြီ"
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { msg },
+                        onFailure = { err -> err.message ?: "သိမ်းဆည်း၍ မရပါ" }
+                    )
+                )
             }
         }
     }
 
     fun deleteAdminEvent(eventId: String) {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            val session = ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            when (val res = DhammaAdminApi.deleteEvent(session.serverBaseUrl, token, eventId)) {
-                is AdminApiResult.Success -> {
-                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = "တရားပွဲကို ဖျက်လိုက်ပါပြီ") }
-                    refreshAdminDashboard()
-                    repo.syncVerifiedEvents(session.serverBaseUrl)
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            val res = repo.deleteAdminEvent(eventId, session.username)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { "တရားပွဲကို ဖျက်လိုက်ပါပြီ" },
+                        onFailure = { err -> err.message ?: "ဖျက်၍ မရပါ" }
+                    )
+                )
             }
         }
     }
 
     fun triggerAdminDiscovery() {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
-            _adminState.update { it.copy(isActionInProgress = true, statusBanner = "ရင်းမြစ်များမှ တရားပွဲသတင်းများ ရှာဖွေနေပါသည်...") }
-            when (val res = DhammaAdminApi.triggerDiscovery(session.serverBaseUrl, token)) {
-                is AdminApiResult.Success -> {
-                    val d = res.data
-                    _adminState.update {
-                        it.copy(
-                            isActionInProgress = false,
-                            lastDiscovery = d,
-                            statusBanner = "စစ်ဆေးပြီး ${d.sourcesChecked} ခု · တွေ့ရှိ ${d.fetchedTotal} · အသစ် ${d.insertedTotal} · ထပ်နေ ${d.dedupedTotal}"
-                        )
-                    }
-                    refreshAdminDashboard()
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = true,
+                    statusBanner = "Active Sources များမှ တရားပွဲသတင်းများ ရှာဖွေနေပါသည်..."
+                )
             }
+            val d = discoveryEngine.discoverAllActiveSources()
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    lastDiscovery = d,
+                    statusBanner = "စစ်ဆေးပြီး ${d.sourcesChecked} ခု · တွေ့ရှိ ${d.fetchedTotal} · အသစ် ${d.insertedTotal} · ထပ်နေ ${d.dedupedTotal} · အမှား ${d.failedSources}"
+                )
+            }
+        }
+    }
+
+    fun retryAdminSource(sourceId: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = true,
+                    statusBanner = "Source ကို ပြန်လည် Scan လုပ်နေပါသည်..."
+                )
+            }
+            val d = discoveryEngine.discoverSingleSource(sourceId)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    lastDiscovery = d,
+                    statusBanner = "Retry ပြီး: တွေ့ရှိ ${d.fetchedTotal} · အသစ် ${d.insertedTotal} · ထပ်နေ ${d.dedupedTotal}"
+                )
+            }
+        }
+    }
+
+    fun setDiscoverFilters(
+        query: String,
+        sayadaw: String,
+        platform: EventSourcePlatform?,
+        dateFilter: DiscoveryDateFilter
+    ) {
+        _adminState.update {
+            it.copy(
+                discoverQuery = query,
+                discoverSayadawFilter = sayadaw,
+                discoverPlatformFilter = platform,
+                discoverDateFilter = dateFilter
+            )
+        }
+    }
+
+    fun submitDiscoverQuery(query: String) {
+        val clean = query.trim()
+        _adminState.update { curr ->
+            val nextHistory = if (clean.length >= 2) {
+                (listOf(clean) + curr.discoverSearchHistory.filterNot { it.equals(clean, ignoreCase = true) }).take(10)
+            } else curr.discoverSearchHistory
+            curr.copy(discoverQuery = clean, discoverSearchHistory = nextHistory)
         }
     }
 
@@ -778,85 +950,229 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         feedOrPageUrl: String,
         keywordsFilter: String
     ) {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            when (val res = DhammaAdminApi.createSource(
-                session.serverBaseUrl, token, name, platform, channelOrPageId, feedOrPageUrl, keywordsFilter
-            )) {
-                is AdminApiResult.Success -> {
-                    _adminState.update {
-                        it.copy(
-                            isActionInProgress = false,
-                            statusBanner = "ရင်းမြစ်အသစ် (${res.data.name}) ထည့်သွင်းပြီးပါပြီ"
-                        )
-                    }
-                    refreshAdminDashboard()
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            val res = repo.addEventSource(name, platform, channelOrPageId, feedOrPageUrl, keywordsFilter)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { src -> "ရင်းမြစ်အသစ် (${src.name}) ထည့်သွင်းပြီးပါပြီ" },
+                        onFailure = { err -> err.message ?: "ရင်းမြစ် ထည့်သွင်း၍ မရပါ" }
+                    )
+                )
             }
         }
     }
 
     fun toggleAdminSourceActive(sourceId: String, active: Boolean) {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            when (val res = DhammaAdminApi.toggleSourceActive(session.serverBaseUrl, token, sourceId, active)) {
-                is AdminApiResult.Success -> {
-                    _adminState.update {
-                        it.copy(
-                            isActionInProgress = false,
-                            statusBanner = if (active) "ရင်းမြစ်ကို ဖွင့်လိုက်ပါပြီ" else "ရင်းမြစ်ကို ခေတ္တပိတ်လိုက်ပါပြီ"
-                        )
-                    }
-                    refreshAdminDashboard()
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            repo.toggleEventSourceActive(sourceId, active)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = if (active) "ရင်းမြစ်ကို ဖွင့်လိုက်ပါပြီ" else "ရင်းမြစ်ကို ခေတ္တပိတ်လိုက်ပါပြီ"
+                )
             }
         }
     }
 
     fun deleteAdminSource(sourceId: String) {
-        val session = _adminState.value.session ?: return
-        val token = adminSessionStore.getToken() ?: run {
-            handleAdminUnauthorized("Admin Session မရှိတော့ပါ")
-            return
-        }
         viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            when (val res = DhammaAdminApi.deleteSource(session.serverBaseUrl, token, sourceId)) {
-                is AdminApiResult.Success -> {
-                    _adminState.update { it.copy(isActionInProgress = false, statusBanner = "ရင်းမြစ်ကို ဖျက်လိုက်ပါပြီ") }
-                    refreshAdminDashboard()
-                }
-                is AdminApiResult.Unauthorized -> handleAdminUnauthorized(res.message)
-                is AdminApiResult.NotFound -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
-                is AdminApiResult.Error -> _adminState.update { it.copy(isActionInProgress = false, statusBanner = res.message) }
+            repo.deleteEventSource(sourceId)
+            _adminState.update {
+                it.copy(isActionInProgress = false, statusBanner = "ရင်းမြစ်ကို ဖျက်လိုက်ပါပြီ")
+            }
+        }
+    }
+
+    fun saveAdminSayadaw(
+        id: String?,
+        name: String,
+        englishSlug: String,
+        photoUrl: String,
+        bio: String,
+        featured: Boolean
+    ) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = repo.saveAdminSayadaw(id, name, englishSlug, photoUrl, bio, featured)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { t -> "${t.name} ကို သိမ်းဆည်းပြီးပါပြီ" },
+                        onFailure = { err -> err.message ?: "ဆရာတော် သိမ်းဆည်း၍ မရပါ" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteAdminSayadaw(sayadawId: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            repo.deleteAdminSayadaw(sayadawId)
+            _adminState.update {
+                it.copy(isActionInProgress = false, statusBanner = "ဆရာတော် မှတ်တမ်းကို ဖျက်လိုက်ပါပြီ")
+            }
+        }
+    }
+
+    fun saveAdminAudio(
+        id: String?,
+        title: String,
+        sayadawId: String,
+        categoryId: String,
+        audioUrl: String,
+        coverUrl: String,
+        durationSec: Int,
+        format: String
+    ) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = repo.saveAdminAudio(id, title, sayadawId, categoryId, audioUrl, coverUrl, durationSec, format)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { a -> "\"${a.title}\" ကို သိမ်းဆည်းပြီးပါပြီ" },
+                        onFailure = { err -> err.message ?: "အသံဖိုင် သိမ်းဆည်း၍ မရပါ" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteAdminAudio(audioId: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            repo.deleteAdminAudio(audioId)
+            _adminState.update {
+                it.copy(isActionInProgress = false, statusBanner = "တရားအသံဖိုင်ကို ဖျက်လိုက်ပါပြီ")
+            }
+        }
+    }
+
+    fun saveAdminCategory(id: String?, name: String, description: String, sortOrder: Int) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = repo.saveAdminCategory(id, name, description, sortOrder)
+            _adminState.update {
+                it.copy(
+                    isActionInProgress = false,
+                    statusBanner = res.fold(
+                        onSuccess = { c -> "ကဏ္ဍ \"${c.name}\" ကို သိမ်းဆည်းပြီးပါပြီ" },
+                        onFailure = { err -> err.message ?: "ကဏ္ဍ သိမ်းဆည်း၍ မရပါ" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteAdminCategory(categoryId: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            repo.deleteAdminCategory(categoryId)
+            _adminState.update {
+                it.copy(isActionInProgress = false, statusBanner = "ကဏ္ဍကို ဖျက်လိုက်ပါပြီ")
+            }
+        }
+    }
+
+    suspend fun buildAdminBackupJson(): String? {
+        ensureActiveAdminSession() ?: return null
+        val json = backupManager.exportBackupJson()
+        val summary = backupManager.validateBackupJson(json)
+        _adminState.update {
+            it.copy(
+                backupJsonPreview = json,
+                lastBackupSummary = summary,
+                statusBanner = "SHA-256 Backup JSON ထုတ်ပြီးပါပြီ (${summary.eventCount} events, ${summary.sourceCount} sources)"
+            )
+        }
+        return json
+    }
+
+    fun generateAdminBackupPreview() {
+        viewModelScope.launch {
+            buildAdminBackupJson()
+        }
+    }
+
+    fun validateAdminBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            val summary = backupManager.validateBackupJson(rawJson)
+            _adminState.update {
+                it.copy(
+                    backupJsonPreview = rawJson,
+                    lastBackupSummary = summary,
+                    statusBanner = if (summary.valid) {
+                        "Backup SHA-256 မှန်ကန်ပါသည် (Events ${summary.eventCount}, Sources ${summary.sourceCount})"
+                    } else {
+                        summary.errorMessage
+                    }
+                )
+            }
+        }
+    }
+
+    fun restoreAdminBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            ensureActiveAdminSession() ?: return@launch
+            _adminState.update { it.copy(isActionInProgress = true) }
+            val res = backupManager.restoreBackupJson(rawJson)
+            _adminState.update { curr ->
+                res.fold(
+                    onSuccess = { sum ->
+                        curr.copy(
+                            isActionInProgress = false,
+                            backupJsonPreview = rawJson,
+                            lastBackupSummary = sum,
+                            statusBanner = "Restore ပြီးပါပြီ — Events ${sum.eventCount}, Sources ${sum.sourceCount} ပြန်လည်ထည့်သွင်းပြီး"
+                        )
+                    },
+                    onFailure = { err ->
+                        curr.copy(
+                            isActionInProgress = false,
+                            lastBackupSummary = AdminBackupSummary(valid = false, errorMessage = err.message.orEmpty()),
+                            statusBanner = err.message ?: "Restore မအောင်မြင်ပါ"
+                        )
+                    }
+                )
             }
         }
     }
 
     private fun handleAdminUnauthorized(message: String) {
-        adminSessionStore.clearSession(keepServerUrl = true)
+        adminDataJob?.cancel()
+        adminDataJob = null
+        localAuthManager.logout()
         _adminState.update {
             it.copy(
                 session = null,
+                oneTimeRecoveryCode = null,
                 allEvents = emptyList(),
+                sayadaws = emptyList(),
+                audios = emptyList(),
+                categories = emptyList(),
                 sources = emptyList(),
                 logs = emptyList(),
+                auditLogs = emptyList(),
+                backupJsonPreview = "",
+                lastBackupSummary = null,
                 isRefreshing = false,
                 isActionInProgress = false,
                 authError = message
@@ -1959,6 +2275,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        adminDataJob?.cancel()
         startTrackJob?.cancel()
         sleepTimerJob?.cancel()
         backgroundExpansionJob?.cancel()
