@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -95,6 +97,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -142,7 +145,9 @@ fun MiniAudioPlayerDock(
     state: PlayerUiState,
     teacherPhotoUrl: String = "",
     onExpand: () -> Unit,
+    onPrev: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -151,125 +156,206 @@ fun MiniAudioPlayerDock(
     val progress = if (state.durationSec > 0) {
         (state.positionSec.toFloat() / state.durationSec).coerceIn(0f, 1f)
     } else 0f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dockShape = RoundedCornerShape(20.dp)
+    val capShape = RoundedCornerShape(19.dp)
+    val lipColor = if (isDark) ClayMidnightLip else PrimaryBaseShadow.copy(alpha = 0.35f)
+    val capBrush = remember(isDark) {
+        Brush.verticalGradient(
+            if (isDark) listOf(ClayMidnightTop, ClayMidnightSurface)
+            else listOf(Color.White, Color(0xFFEAF7FC))
+        )
+    }
+    val borderBrush = remember(isDark) {
+        Brush.verticalGradient(
+            listOf(
+                if (isDark) HeroBorderTeal.copy(alpha = 0.5f) else Color.White,
+                HeroBorderTeal.copy(alpha = if (isDark) 0.45f else 0.55f)
+            )
+        )
+    }
 
-    Surface(
-        onClick = onExpand,
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .testTag("mini_player_dock"),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 12.dp
+            .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        Column {
-            Row(
+        val compact = maxWidth < 380.dp
+        val btnSize = if (compact) 38.dp else 42.dp
+        val playOrbSize = if (compact) 36.dp else 40.dp
+        val coverSize = if (compact) 40.dp else 44.dp
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = 10.dp, shape = dockShape, clip = false)
+                .clip(dockShape)
+                .background(lipColor)
+                .testTag("mini_player_dock")
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = 3.dp)
+                    .clip(capShape)
+                    .background(capBrush)
+                    .border(1.1.dp, borderBrush, capShape)
+                    .clickable(onClick = onExpand)
             ) {
-                DhammaCoverImage(
-                    categoryId = track.categoryId,
-                    customUrl = effectiveCover,
-                    contentDescription = track.title,
-                    modifier = Modifier.size(44.dp),
-                    shape = RoundedCornerShape(11.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (state.isOfflineSource) {
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.OfflinePin,
-                                contentDescription = "Offline",
-                                tint = EmeraldDone,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = if (state.errorMessage != null) {
-                            "ဖွင့်၍ မရပါ — နှိပ်၍ ပြန်ကြိုးစားပါ"
-                        } else {
-                            "${track.teacherName} · ${formatTimeSec(state.positionSec)}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onTogglePlayPause,
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("mini_player_play_pause")
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (state.isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .shadow(elevation = 5.dp, shape = CircleShape, clip = false)
-                                .clip(CircleShape)
-                                .background(PrimaryBaseShadow)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = 2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary)))
-                                    .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
+                    DhammaCoverImage(
+                        categoryId = track.categoryId,
+                        customUrl = effectiveCover,
+                        contentDescription = track.title,
+                        modifier = Modifier
+                            .size(coverSize)
+                            .border(1.dp, HeroBorderTeal.copy(alpha = 0.45f), RoundedCornerShape(11.dp)),
+                        shape = RoundedCornerShape(11.dp)
+                    )
+                    Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (state.isOfflineSource) {
+                                Spacer(Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                                    imageVector = Icons.Rounded.OfflinePin,
+                                    contentDescription = "Offline",
+                                    tint = EmeraldDone,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
+                        val subText = if (state.errorMessage != null) {
+                            "ဖွင့်၍ မရပါ — နှိပ်၍ ပြန်ကြိုးစားပါ"
+                        } else {
+                            buildString {
+                                append(track.teacherName)
+                                append(" · ")
+                                append(formatTimeSec(state.positionSec))
+                                if (state.durationSec > 0) {
+                                    append(" / ").append(formatTimeSec(state.durationSec))
+                                }
+                            }
+                        }
+                        Text(
+                            text = subText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp)
+                    ) {
+                        IconButton(
+                            onClick = onPrev,
+                            modifier = Modifier
+                                .size(btnSize)
+                                .testTag("mini_player_prev")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "ရှေ့တရားတော်",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onTogglePlayPause,
+                            modifier = Modifier
+                                .size(btnSize)
+                                .testTag("mini_player_play_pause")
+                        ) {
+                            if (state.isBuffering) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(playOrbSize)
+                                        .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
+                                        .clip(CircleShape)
+                                        .background(PrimaryBaseShadow)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(bottom = 2.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary)))
+                                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onNext,
+                            modifier = Modifier
+                                .size(btnSize)
+                                .testTag("mini_player_next")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "နောက်တရားတော်",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .size(if (compact) 34.dp else 38.dp)
+                                .testTag("mini_player_close")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "ပိတ်ရန်",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-                IconButton(
-                    onClick = onClose,
+                LinearProgressIndicator(
+                    progress = { progress },
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("mini_player_close")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "ပိတ်ရန်",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .testTag("mini_player_progress"),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
         }
     }
 }
@@ -1121,72 +1207,230 @@ fun FullAudioPlayerOverlay(
         )
     }
 
-    // Queue bottom sheet
+    // Redesigned Modern 3D Embossed Queue Bottom Sheet
     if (showQueueSheet) {
+        val queueListState = rememberLazyListState(
+            initialFirstVisibleItemIndex = state.currentIndex.coerceIn(0, (state.queue.size - 1).coerceAtLeast(0))
+        )
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.background
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
             ) {
-                Text(
-                    text = "ဖွင့်ရန်စာရင်း · Queue (${state.queue.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                LazyColumn(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
+                        .padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(state.queue, key = { i, a -> "${a.id}_$i" }) { idx, audio ->
-                        val active = idx == state.currentIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectQueueIndex(idx)
-                                    showQueueSheet = false
-                                }
-                                .padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${idx + 1}.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(28.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = audio.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = audio.teacherName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                            if (active && state.isPlaying) {
-                                EqualizerBars()
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            IconButton(onClick = { onRemoveFromQueue(idx) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
-                            }
+                    SacredIconBadge(
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        tone = BadgeTone.TEAL,
+                        size = 42.dp,
+                        iconSize = 22.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ဖွင့်ရန်စာရင်း (Queue)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val sub = if (state.queue.isNotEmpty()) {
+                            "စုစုပေါင်း ${state.queue.size} ပုဒ် · လက်ရှိ အပုဒ် ${(state.currentIndex + 1).coerceIn(1, state.queue.size)}"
+                        } else {
+                            "ဖွင့်ရန် တရားတော် မရှိသေးပါ"
                         }
-                        if (idx < state.queue.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { showQueueSheet = false },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .testTag("queue_sheet_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "ပိတ်ရန်",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+
+                if (state.queue.isEmpty()) {
+                    DhammaEmbossedCard(shapeRadius = 18.dp) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "ဖွင့်ရန်စာရင်း ထဲတွင် တရားတော် မရှိသေးပါ",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = queueListState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 440.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(bottom = 20.dp)
+                    ) {
+                        itemsIndexed(state.queue, key = { i, a -> "${a.id}_$i" }) { idx, audio ->
+                            val active = idx == state.currentIndex
+                            DhammaEmbossedCard(
+                                shapeRadius = 16.dp,
+                                highlighted = active,
+                                onClick = {
+                                    onSelectQueueIndex(idx)
+                                    showQueueSheet = false
+                                },
+                                modifier = Modifier.testTag("queue_item_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 11.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(
+                                                width = if (active) 1.4.dp else 1.dp,
+                                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                shape = RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        DhammaCoverImage(
+                                            categoryId = audio.categoryId,
+                                            customUrl = audio.coverUrl,
+                                            contentDescription = audio.title,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .clip(RoundedCornerShape(bottomEnd = 8.dp))
+                                                .background(
+                                                    if (active) DeepTealPrimary.copy(alpha = 0.92f)
+                                                    else Color(0xCC1A232A)
+                                                )
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = String.format(java.util.Locale.US, "%02d", idx + 1),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.width(11.dp))
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = audio.title,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                                                ),
+                                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (active && state.isPlaying) {
+                                                Spacer(Modifier.width(6.dp))
+                                                EqualizerBars()
+                                            }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            val meta = buildString {
+                                                append(audio.teacherName)
+                                                if (audio.durationSec > 0) append(" · ").append(formatTimeSec(audio.durationSec))
+                                            }
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (active) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = "ဖွင့်နေသည်",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { onRemoveFromQueue(idx) },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .testTag("queue_remove_$idx")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "ဖယ်ရှားရန်",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }

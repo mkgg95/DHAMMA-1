@@ -15,7 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.local.AdminBackupManager
 import com.dhammaaudiopro.data.local.AdminSessionStore
 import com.dhammaaudiopro.data.local.DhammaDatabase
@@ -49,6 +49,7 @@ import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
+import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import com.dhammaaudiopro.data.remote.DhammaEventProcessor
 import com.dhammaaudiopro.data.remote.LocalDhammaDiscoveryEngine
 import com.dhammaaudiopro.data.repository.DhammaRepository
@@ -354,6 +355,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaController: MediaController? = null
     private var pendingSeekSec: Int? = null
     private var pendingPlaybackRequest: Pair<DhammaAudio, Int>? = null
+    private var pendingExpandFromNotification: Boolean = false
     private var startTrackJob: Job? = null
     private var backgroundExpansionJob: Job? = null
     private var lastProgressSavedAt: Long = 0L
@@ -1420,8 +1422,16 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 val combined = if (resetPage) {
                     fetched
                 } else {
-                    val seen = curr.items.mapTo(hashSetOf()) { it.id }
-                    curr.items + fetched.filter { seen.add(it.id) }
+                    val seenIds = curr.items.mapTo(hashSetOf()) { it.id }
+                    val seenUrls = curr.items.mapNotNullTo(hashSetOf()) {
+                        DhammaDownloadScraper.canonicalizeUrl(it.audioUrl).takeIf { c -> c.isNotBlank() }
+                    }
+                    curr.items + fetched.filter { audio ->
+                        val idOk = seenIds.add(audio.id)
+                        val canon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+                        val urlOk = canon.isBlank() || seenUrls.add(canon)
+                        idOk && urlOk
+                    }
                 }
                 curr.copy(items = combined, total = total, page = page, isLoading = false)
             }
@@ -1486,6 +1496,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     if (pending != null) {
                         pendingPlaybackRequest = null
                         startTrackAt(pending.first, pending.second)
+                    } else if (
+                        _playerState.value.currentTrack == null &&
+                        ctrl.mediaItemCount > 0 &&
+                        (ctrl.isPlaying || ctrl.playbackState == Player.STATE_READY || ctrl.playbackState == Player.STATE_BUFFERING)
+                    ) {
+                        restorePlayerStateFromController(ctrl)
                     } else if (_playerState.value.currentTrack == null && !ctrl.isPlaying) {
                         // Startup safety guard: never auto-play on app launch
                         ctrl.playWhenReady = false
@@ -1497,9 +1513,109 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun requestOpenPlayerFromNotification() {
+        if (_playerState.value.currentTrack != null) {
+            _playerState.update { it.copy(expanded = true) }
+        } else {
+            pendingExpandFromNotification = true
+        }
+    }
+
+    private fun restorePlayerStateFromController(ctrl: MediaController) {
+        val count = ctrl.mediaItemCount
+        if (count <= 0) return
+        val restoredQueue = (0 until count).map { idx ->
+            val item = ctrl.getMediaItemAt(idx)
+            val meta = item.mediaMetadata
+            val uriStr = (item.localConfiguration?.uri ?: item.requestMetadata.mediaUri)?.toString().orEmpty()
+            DhammaAudio(
+                id = item.mediaId.ifBlank { "restored_$idx" },
+                title = meta.title?.toString().orEmpty().ifBlank { "တရားတော်" },
+                teacherId = "",
+                teacherName = meta.artist?.toString().orEmpty().ifBlank { "ဆရာတော်" },
+                categoryId = "",
+                categoryName = meta.albumTitle?.toString()?.removePrefix("DHAMMA AUDIO · ")?.ifBlank { "တရားတော်" } ?: "တရားတော်",
+                audioUrl = uriStr
+            )
+        }
+        val activeIdx = ctrl.currentMediaItemIndex.coerceIn(0, restoredQueue.lastIndex)
+        val posSec = (ctrl.currentPosition / 1000L).toInt().coerceAtLeast(0)
+        val durMs = ctrl.duration
+        val durSec = if (durMs > 0L) (durMs / 1000L).toInt() else 0
+        val shouldExpand = pendingExpandFromNotification
+        pendingExpandFromNotification = false
+        val mappedRepeat = when (ctrl.repeatMode) {
+            Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+            Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+            else -> RepeatMode.OFF
+        }
+        _playerState.update {
+            it.copy(
+                queue = restoredQueue,
+                currentIndex = activeIdx,
+                isPlaying = ctrl.isPlaying,
+                isBuffering = ctrl.playbackState == Player.STATE_BUFFERING,
+                positionSec = posSec,
+                durationSec = durSec,
+                repeatMode = mappedRepeat,
+                shuffle = ctrl.shuffleModeEnabled,
+                speed = ctrl.playbackParameters.speed,
+                expanded = shouldExpand || it.expanded,
+                errorMessage = null
+            )
+        }
+        val currentTrack = restoredQueue.getOrNull(activeIdx) ?: return
+        viewModelScope.launch {
+            val fromDb = repo.getAudioById(currentTrack.id)
+            val verifiedOffline = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFile(currentTrack.id) != null
+            }
+            _playerState.update { st ->
+                val updatedQueue = if (fromDb != null) {
+                    st.queue.map { q -> if (q.id == fromDb.id) fromDb else q }
+                } else {
+                    st.queue
+                }
+                if (st.currentTrack?.id == currentTrack.id) {
+                    st.copy(
+                        queue = updatedQueue,
+                        isOfflineSource = verifiedOffline,
+                        durationSec = if (st.durationSec > 0) st.durationSec else (fromDb?.durationSec ?: 0)
+                    )
+                } else {
+                    st
+                }
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playerState.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            val posSec = (newPosition.positionMs / 1000L).toInt().coerceAtLeast(0)
+            _playerState.update { st ->
+                if (st.currentTrack != null && posSec != st.positionSec) st.copy(positionSec = posSec) else st
+            }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            val mapped = when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                else -> RepeatMode.OFF
+            }
+            _playerState.update { it.copy(repeatMode = mapped) }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _playerState.update { it.copy(shuffle = shuffleModeEnabled) }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -1640,8 +1756,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             togglePlayPause()
             return
         }
-        val cleanQueue = (if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList)
-            .distinctBy { it.id }
+        val cleanQueue = buildList {
+            val seenIds = HashSet<String>()
+            val seenUrls = HashSet<String>()
+            val audioCanon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+            // Keep selected track guaranteed in queue; deduplicate remaining queue items by id + canonicalUrl
+            val rawOrdered = if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList
+            for (item in rawOrdered) {
+                val canon = DhammaDownloadScraper.canonicalizeUrl(item.audioUrl)
+                if (item.id != audio.id && audioCanon.isNotBlank() && canon == audioCanon) continue
+                val idOk = seenIds.add(item.id)
+                val urlOk = canon.isBlank() || seenUrls.add(canon)
+                if (idOk && urlOk) add(item)
+            }
+        }
         val rawIdx = cleanQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
         val maxQueueSize = 120
         val boundedQueue = if (cleanQueue.size <= maxQueueSize) {
@@ -1695,18 +1823,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(track.audioUrl)
         val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
         val ctx = getApplication<Application>()
-        val artworkUri = if (track.coverUrl.startsWith("https://")) {
-            Uri.parse(track.coverUrl)
-        } else {
-            val fallbackRes = coverDrawableForCategory(track.categoryId)
-            Uri.parse("android.resource://${ctx.packageName}/$fallbackRes")
-        }
+        val officialLogoUri = Uri.parse("android.resource://${ctx.packageName}/${R.drawable.dhamma_launcher_logo}")
 
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.teacherName)
-            .setAlbumTitle(track.categoryName)
-            .setArtworkUri(artworkUri)
+            .setSubtitle(track.teacherName)
+            .setAlbumTitle("DHAMMA AUDIO · ${track.categoryName}")
+            .setAlbumArtist("DHAMMA AUDIO")
+            .setArtworkUri(officialLogoUri)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
 
         return MediaItem.Builder()

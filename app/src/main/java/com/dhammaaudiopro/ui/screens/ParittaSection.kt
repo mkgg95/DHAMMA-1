@@ -219,7 +219,23 @@ fun LazyListScope.parittaSectionItems(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 )
+                            } else if (fullSetAudios.isNotEmpty()) {
+                                DhammaEmbossedSecondaryButton(
+                                    onClick = { onPlayAudio(fullSetAudios.first(), fullSetAudios) },
+                                    icon = Icons.Rounded.PlayArrow,
+                                    text = "၁၁ သုတ်စုစည်းမှု ဖွင့်ရန်",
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
+                        }
+                        if (matched.isEmpty() && !loading) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "သီးသန့်ခွဲထုတ်ထားသော အသံဖိုင် မရှိသေးပါ · ပရိတ်ကြီး ၁၁ သုတ် စုစည်းမှုအတွင်း နာယူနိုင်သည်",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -288,13 +304,15 @@ fun LazyListScope.parittaSectionItems(
             key = { "paritta_full_${it.id}" },
             contentType = { "audio_row" }
         ) { audio ->
+            val active = currentAudioId == audio.id
             DhammaEmbossedCard(
-                shapeRadius = 16.dp,
-                modifier = Modifier.padding(bottom = 10.dp)
+                shapeRadius = 17.dp,
+                highlighted = active,
+                modifier = Modifier.padding(bottom = 11.dp)
             ) {
                 AudioTrackRow(
                     audio = audio,
-                    isActive = currentAudioId == audio.id,
+                    isActive = active,
                     isPlaying = isPlaying,
                     isFavorite = favoriteAudioIds.contains(audio.id),
                     downloadRecord = downloadsById[audio.id],

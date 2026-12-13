@@ -395,13 +395,15 @@ fun SavedScreen(
                             key = { "fav_a_${it.id}" },
                             contentType = { "fav_audio_row" }
                         ) { audio ->
+                            val active = currentAudioId == audio.id
                             DhammaEmbossedCard(
-                                shapeRadius = 16.dp,
-                                modifier = Modifier.padding(bottom = 10.dp)
+                                shapeRadius = 17.dp,
+                                highlighted = active,
+                                modifier = Modifier.padding(bottom = 11.dp)
                             ) {
                                 AudioTrackRow(
                                     audio = audio,
-                                    isActive = currentAudioId == audio.id,
+                                    isActive = active,
                                     isPlaying = isPlaying,
                                     isFavorite = true,
                                     onPlay = { onPlayAudio(audio, favAudios) },

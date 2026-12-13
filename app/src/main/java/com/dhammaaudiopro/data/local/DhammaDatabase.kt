@@ -429,6 +429,9 @@ interface CatalogDao {
     @Query("SELECT * FROM dhamma_audios WHERE id = :id LIMIT 1")
     suspend fun getAudioById(id: String): DhammaAudioEntity?
 
+    @Query("SELECT * FROM dhamma_audios WHERE canonicalUrl = :canonicalUrl LIMIT 1")
+    suspend fun getAudioByCanonicalUrl(canonicalUrl: String): DhammaAudioEntity?
+
     @Query("UPDATE dhamma_audios SET durationSec = :durationSec WHERE id = :audioId AND durationSec = 0")
     suspend fun updateDurationIfUnknown(audioId: String, durationSec: Int)
 

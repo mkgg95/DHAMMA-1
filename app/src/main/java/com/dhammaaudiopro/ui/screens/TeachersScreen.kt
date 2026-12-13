@@ -298,7 +298,7 @@ fun TeachersScreen(
                         TeacherAvatar(
                             name = teacher.name,
                             photoUrl = teacher.photoUrl,
-                            size = 60.dp
+                            size = 64.dp
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -462,7 +462,7 @@ private fun TeacherDetailContent(
                         TeacherAvatar(
                             name = teacher.name,
                             photoUrl = teacher.photoUrl,
-                            size = 90.dp
+                            size = 96.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(teacher.name, style = MaterialTheme.typography.titleLarge)
@@ -661,13 +661,15 @@ private fun TeacherDetailContent(
                 key = { "td_audio_${it.id}" },
                 contentType = { "audio_row" }
             ) { audio ->
+                val active = currentAudioId == audio.id
                 DhammaEmbossedCard(
-                    shapeRadius = 16.dp,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    shapeRadius = 17.dp,
+                    highlighted = active,
+                    modifier = Modifier.padding(bottom = 11.dp)
                 ) {
                     AudioTrackRow(
                         audio = audio,
-                        isActive = currentAudioId == audio.id,
+                        isActive = active,
                         isPlaying = isPlaying,
                         isFavorite = favoriteAudioIds.contains(audio.id),
                         downloadRecord = downloadsById[audio.id],

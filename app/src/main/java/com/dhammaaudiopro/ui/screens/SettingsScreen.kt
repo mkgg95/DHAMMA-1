@@ -395,8 +395,8 @@ fun SettingsScreen(
                         ClickableSettingRow(
                             iconPainter = painterResource(R.drawable.ic_facebook),
                             badgeTone = BadgeTone.FACEBOOK,
-                            title = "Developer Page (Facebook)",
-                            subtitle = "သတင်းအသစ်များနှင့် တရားတော်တောင်းဆိုမှုများ",
+                            title = "Facebook Account မှတစ်ဆင့် ဆက်သွယ်ရန်",
+                            subtitle = "App အတွက် အကြံပြုချက်များနှင့် တရားတော်တောင်းဆိုစာများ ပေးပို့နိုင်ပါသည်",
                             trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                             onClick = onContactDeveloper,
                             modifier = Modifier.testTag("settings_contact_row")
@@ -439,7 +439,7 @@ fun SettingsScreen(
                             .border(1.5.dp, SageMintAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.buddha_app_icon),
+                            painter = painterResource(R.drawable.dhamma_launcher_logo),
                             contentDescription = "DHAMMA AUDIO",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

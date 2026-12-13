@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.TrackChanges
@@ -310,10 +311,10 @@ private fun SacredBadgeShell(
             tint = Color.White
         )
         BadgeTone.EMERALD -> BadgeColors(
-            lip = Color(0xFF0E746C),
-            top = Color(0xFF2DD4BF),
+            lip = Color(0xFF219E92),
+            top = Color(0xFF7BE8DC),
             bottom = EmeraldAccent,
-            borderTop = Color.White.copy(alpha = 0.52f),
+            borderTop = Color.White.copy(alpha = 0.58f),
             tint = Color.White
         )
         BadgeTone.CREAM_MINT -> if (isDark) {
@@ -321,8 +322,8 @@ private fun SacredBadgeShell(
                 lip = ClayMidnightLip,
                 top = ClayMidnightTop,
                 bottom = ClayMidnightSurface,
-                borderTop = Color.White.copy(alpha = 0.25f),
-                tint = Color(0xFF60A5FA)
+                borderTop = Color.White.copy(alpha = 0.10f),
+                tint = Color(0xFF7FD5EB)
             )
         } else {
             BadgeColors(
@@ -330,55 +331,55 @@ private fun SacredBadgeShell(
                 top = Color.White,
                 bottom = SecondaryCapBottom,
                 borderTop = Color.White,
-                tint = ForestGreenDeep
+                tint = Color(0xFF0284C7)
             )
         }
         BadgeTone.MIDNIGHT_TEAL -> if (isDark) {
             BadgeColors(
-                lip = Color(0xFF1D4ED8),
-                top = Color(0xFF3B82F6),
-                bottom = Color(0xFF2563EB),
-                borderTop = Color.White.copy(alpha = 0.35f),
+                lip = Color(0xFF2B6CB0),
+                top = Color(0xFF7CC4FA),
+                bottom = Color(0xFF3B9DF8),
+                borderTop = Color.White.copy(alpha = 0.42f),
                 tint = Color.White
             )
         } else {
             BadgeColors(
                 lip = Color(0xFF93C5FD),
-                top = Color(0xFFEFF6FF),
-                bottom = Color(0xFFDBEAFE),
+                top = Color(0xFFF0F9FF),
+                bottom = Color(0xFFDDF0FE),
                 borderTop = Color.White,
-                tint = Color(0xFF1D4ED8)
+                tint = Color(0xFF0284C7)
             )
         }
         BadgeTone.SUNSET_GRADIENT -> BadgeColors(
-            lip = Color(0xFFB45309),
+            lip = Color(0xFFD97736),
             top = ClayOrangeAccent,
             bottom = ClayPinkAccent,
-            borderTop = Color.White.copy(alpha = 0.55f),
+            borderTop = Color.White.copy(alpha = 0.62f),
             tint = Color.White
         )
         BadgeTone.WARM_CRIMSON -> if (isDark) {
             BadgeColors(
-                lip = Color(0xFF7F1D1D),
-                top = Color(0xFFB91C1C),
-                bottom = Color(0xFF991B1B),
-                borderTop = Color(0xFFFCA5A5).copy(alpha = 0.42f),
+                lip = Color(0xFFB91C1C),
+                top = Color(0xFFF87171),
+                bottom = Color(0xFFEF4444),
+                borderTop = Color.White.copy(alpha = 0.45f),
                 tint = Color.White
             )
         } else {
             BadgeColors(
-                lip = Color(0xFFD9B8BA),
+                lip = Color(0xFFFECDD3),
                 top = Color(0xFFFFF5F5),
-                bottom = Color(0xFFFEE2E2),
+                bottom = Color(0xFFFFE4E6),
                 borderTop = Color.White,
-                tint = ClayOrangeAccent
+                tint = Color(0xFFF43F5E)
             )
         }
         BadgeTone.FACEBOOK -> BadgeColors(
-            lip = Color(0xFF1D4ED8),
-            top = Color(0xFF60A5FA),
+            lip = Color(0xFF2B7CD3),
+            top = Color(0xFF93C5FD),
             bottom = ForestGreenDeep,
-            borderTop = Color.White.copy(alpha = 0.55f),
+            borderTop = Color.White.copy(alpha = 0.60f),
             tint = Color.White
         )
     }
@@ -420,25 +421,46 @@ private data class BadgeColors(
 
 /**
  * 3D tactile raised/embossed card matching the app's embossed buttons with extruded depth lip,
- * luminous top highlight border, vertical sanctuary cream/slate cap, and spring press-sink.
+ * luminous top highlight border, vertical sanctuary cap, and cached brushes for smooth scrolling.
  */
 @Composable
 fun DhammaEmbossedCard(
     modifier: Modifier = Modifier,
     shapeRadius: Dp = 22.dp,
+    highlighted: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val lipColor = if (isDark) ClayMidnightLip else SecondaryBaseLip
-    val capGrad = if (isDark) {
-        listOf(ClayMidnightTop, ClayMidnightSurface)
-    } else {
-        listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.86f))
-    }
+    val outlineColor = MaterialTheme.colorScheme.outline
     val resolvedRadius = shapeRadius.coerceAtLeast(18.dp)
-    val outerShape = RoundedCornerShape(resolvedRadius)
-    val capShape = RoundedCornerShape((resolvedRadius.value - 1f).coerceAtLeast(12f).dp)
+    val outerShape = remember(resolvedRadius) { RoundedCornerShape(resolvedRadius) }
+    val capShape = remember(resolvedRadius) {
+        RoundedCornerShape((resolvedRadius.value - 1f).coerceAtLeast(12f).dp)
+    }
+
+    val lipColor = when {
+        highlighted -> PrimaryBaseShadow.copy(alpha = if (isDark) 0.85f else 0.45f)
+        isDark -> ClayMidnightLip
+        else -> SecondaryBaseLip
+    }
+    val capBrush = remember(isDark, highlighted) {
+        val colors = when {
+            highlighted && isDark -> listOf(Color(0xFF21424E), ClayMidnightSurface)
+            highlighted -> listOf(Color.White, Color(0xFFE1F5FB))
+            isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
+            else -> listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.88f))
+        }
+        Brush.verticalGradient(colors)
+    }
+    val borderBrush = remember(isDark, highlighted, outlineColor) {
+        Brush.verticalGradient(
+            listOf(
+                if (highlighted) PrimaryCapHighlight else Color.White.copy(alpha = if (isDark) 0.08f else 0.98f),
+                if (highlighted) HeroBorderTeal else outlineColor
+            )
+        )
+    }
 
     val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
     val pressed = if (interactionSource != null) interactionSource.collectIsPressedAsState().value else false
@@ -455,7 +477,7 @@ fun DhammaEmbossedCard(
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (pressed) 3.dp else 10.dp,
+                elevation = if (pressed) 2.dp else if (highlighted) 10.dp else 7.dp,
                 shape = outerShape,
                 clip = false
             )
@@ -465,19 +487,14 @@ fun DhammaEmbossedCard(
     ) {
         Box(
             modifier = Modifier
-                .padding(bottom = 3.5.dp)
+                .padding(bottom = 3.dp)
                 .then(if (pressDp != 0f) Modifier.offset(y = pressDp.dp) else Modifier)
                 .clip(capShape)
-                .background(Brush.verticalGradient(capGrad))
+                .background(capBrush)
                 .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (isDark) 0.18f else 0.98f),
-                            MaterialTheme.colorScheme.outline
-                        )
-                    ),
-                    capShape
+                    width = if (highlighted) 1.3.dp else 1.dp,
+                    brush = borderBrush,
+                    shape = capShape
                 )
                 .then(
                     if (onClick != null && interactionSource != null) {
@@ -537,7 +554,7 @@ fun DhammaMiniOrbArrow(
                 .background(Brush.verticalGradient(capGrad))
                 .border(
                     1.dp,
-                    Color.White.copy(alpha = if (isDark && !highlighted) 0.20f else 0.85f),
+                    Color.White.copy(alpha = if (isDark && !highlighted) 0.09f else 0.85f),
                     CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -771,7 +788,7 @@ fun DhammaEmbossedSecondaryButton(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (isDark) 0.24f else 0.98f),
+                            Color.White.copy(alpha = if (isDark) 0.09f else 0.98f),
                             MaterialTheme.colorScheme.outline
                         )
                     ),
@@ -839,7 +856,7 @@ fun DhammaSearchBar(
         listOf(
             when {
                 hasQuery -> SageMintAccent.copy(alpha = 0.85f)
-                isDark -> Color.White.copy(alpha = 0.18f)
+                isDark -> Color.White.copy(alpha = 0.09f)
                 else -> Color.White
             },
             when {
@@ -850,7 +867,7 @@ fun DhammaSearchBar(
         )
     )
     val textInk = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-    val hintInk = if (isDark) Color(0xFFA7C6C2) else MaterialTheme.colorScheme.onSurfaceVariant
+    val hintInk = if (isDark) Color(0xFF9FB2BE) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
@@ -1114,7 +1131,7 @@ fun DhammaCoverImage(
                 ImageRequest.Builder(context)
                     .data(normalizedUrl)
                     .size(reqW, reqH)
-                    .allowRgb565(true)
+                    .allowRgb565(false)
                     .crossfade(false)
                     .build()
             }
@@ -1123,7 +1140,7 @@ fun DhammaCoverImage(
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.Center,
-                filterQuality = FilterQuality.Medium,
+                filterQuality = FilterQuality.High,
                 onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1156,7 +1173,7 @@ fun TeacherAvatar(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val targetPx = with(density) { size.roundToPx() }.coerceIn(96, 360)
+    val targetPx = with(density) { size.roundToPx() }.coerceIn(160, 512)
     val normalizedUrl = remember(photoUrl) { DhammaWebsiteApi.resolveWebsiteMediaUrl(photoUrl) }
     var loadFailed by remember(normalizedUrl) { mutableStateOf(false) }
     var loadSucceeded by remember(normalizedUrl) { mutableStateOf(false) }
@@ -1166,8 +1183,8 @@ fun TeacherAvatar(
     val borderBrush = Brush.linearGradient(
         if (hasPhoto) {
             listOf(
-                Color.White.copy(alpha = 0.92f),
-                SageMintAccent.copy(alpha = 0.72f)
+                Color.White.copy(alpha = 0.94f),
+                DeepTealPrimary.copy(alpha = 0.55f)
             )
         } else {
             listOf(
@@ -1208,7 +1225,7 @@ fun TeacherAvatar(
                 ImageRequest.Builder(context)
                     .data(normalizedUrl)
                     .size(targetPx, targetPx)
-                    .allowRgb565(true)
+                    .allowRgb565(false)
                     .crossfade(false)
                     .build()
             }
@@ -1217,7 +1234,7 @@ fun TeacherAvatar(
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.Center,
-                filterQuality = FilterQuality.Medium,
+                filterQuality = FilterQuality.High,
                 onSuccess = { loadSucceeded = true },
                 onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize()
@@ -1348,26 +1365,37 @@ fun AudioTrackRow(
     onAddToPlaylist: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val pillBg = if (isDark) ClayMidnightTop.copy(alpha = 0.85f) else SecondaryCapBottom.copy(alpha = 0.72f)
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+    val isOfflineReady = downloadRecord?.status == "completed"
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onPlay)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(start = 13.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (indexNumber != null) {
             Text(
                 text = String.format(Locale.US, "%02d", indexNumber),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(24.dp)
+                modifier = Modifier.width(26.dp)
             )
             Spacer(Modifier.width(6.dp))
         } else {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(52.dp)
+                    .shadow(elevation = if (isActive) 5.dp else 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(
+                        width = if (isActive) 1.4.dp else 1.dp,
+                        color = if (isActive) HeroBorderTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
                     .clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center
             ) {
@@ -1375,30 +1403,51 @@ fun AudioTrackRow(
                     categoryId = audio.categoryId,
                     customUrl = audio.coverUrl,
                     contentDescription = audio.teacherName,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(14.dp)
                 )
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(DeepTealPrimary.copy(alpha = 0.28f))
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(ClayMidnightLip.copy(alpha = if (isActive) 0.48f else 0.24f)),
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isActive) DeepTealPrimary.copy(alpha = 0.94f)
+                            else ClayMidnightLip.copy(alpha = 0.78f)
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isActive && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isActive && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                        tint = if (isActive) PlayerMintHighlight else Color.White,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
             Spacer(Modifier.width(12.dp))
         }
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = audio.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                        lineHeight = 20.sp
+                    ),
                     color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1409,33 +1458,106 @@ fun AudioTrackRow(
                     EqualizerBars()
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            val meta = buildString {
-                append(audio.teacherName)
-                if (audio.categoryName.isNotBlank()) append(" · ").append(audio.categoryName)
-                if (audio.durationSec > 0) append(" · ").append(formatTimeSec(audio.durationSec))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    tint = if (isDark) SageMintAccent else EmeraldAccent,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = audio.teacherName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (audio.categoryName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = pillBg,
+                        border = BorderStroke(0.8.dp, pillBorder)
+                    ) {
+                        Text(
+                            text = audio.categoryName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                val formatOrDuration = buildString {
+                    if (audio.durationSec > 0) append(formatTimeSec(audio.durationSec))
+                    if (audio.format.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(audio.format)
+                    }
+                }
+                if (formatOrDuration.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (audio.durationSec > 0) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                        Text(
+                            text = formatOrDuration,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (isOfflineReady) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = EmeraldDoneBg,
+                        border = BorderStroke(0.8.dp, EmeraldDone.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "Offline",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = EmeraldDone,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
         }
 
         if (onAddToPlaylist != null) {
             IconButton(
                 onClick = onAddToPlaylist,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("add_playlist_${audio.id}")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     contentDescription = "Playlist ထည့်ရန်",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -1451,13 +1573,13 @@ fun AudioTrackRow(
                     }
                 },
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("download_${audio.id}")
             ) {
                 when (status) {
                     "completed" -> Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(EmeraldDoneBg)
                             .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
@@ -1467,7 +1589,7 @@ fun AudioTrackRow(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = "Offline သိမ်းပြီး",
                             tint = EmeraldDone,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     "downloading" -> Text(
@@ -1479,7 +1601,7 @@ fun AudioTrackRow(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Offline Download",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -1488,14 +1610,14 @@ fun AudioTrackRow(
         IconButton(
             onClick = onToggleFavorite,
             modifier = Modifier
-                .size(48.dp)
+                .size(44.dp)
                 .testTag("fav_${audio.id}")
         ) {
             Icon(
                 imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = "အကြိုက်ဆုံး",
-                tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                tint = if (isFavorite) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
             )
         }
     }

@@ -101,9 +101,7 @@ import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
-import com.dhammaaudiopro.data.model.DhammaEvent
 import com.dhammaaudiopro.data.model.DownloadRecord
-import com.dhammaaudiopro.data.model.EventLifecycleStatus
 import com.dhammaaudiopro.data.model.Teacher
 import androidx.compose.foundation.layout.PaddingValues
 import com.dhammaaudiopro.service.DhammaPlaybackService
@@ -112,13 +110,11 @@ import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
 import com.dhammaaudiopro.ui.screens.AdminDashboardScreen
-import com.dhammaaudiopro.ui.screens.EventsScreen
 import com.dhammaaudiopro.ui.screens.HomeScreen
 import com.dhammaaudiopro.ui.screens.LibraryScreen
 import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
-import com.dhammaaudiopro.worker.DhammaEventReminderWorker
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -165,7 +161,6 @@ class MainActivity : ComponentActivity() {
                     onShareApp = { shareText(getString(R.string.share_app_text), getString(R.string.share_app_chooser)) },
                     onShareAudio = { audio -> shareAudio(audio) },
                     onShareTeacher = { teacher -> shareTeacher(teacher) },
-                    onShareEvent = { event -> shareEvent(event) },
                     onOpenExternalUrl = { url -> openExternalUrl(url) },
                     onContactDeveloper = { openExternalUrl(DhammaCatalogConstants.DEVELOPER_FACEBOOK_URL) },
                     onCopySupportEmail = { email -> copySupportEmail(email) },
@@ -182,12 +177,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNotificationIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(DhammaPlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
-            if (viewModel.playerState.value.currentTrack != null) {
-                viewModel.setPlayerExpanded(true)
-            }
-        }
-        if (intent?.getBooleanExtra(DhammaEventReminderWorker.EXTRA_OPEN_EVENTS, false) == true) {
-            viewModel.openEventsOverlay()
+            viewModel.requestOpenPlayerFromNotification()
         }
     }
 
@@ -210,18 +200,6 @@ class MainActivity : ComponentActivity() {
     private fun shareTeacher(teacher: Teacher) {
         val body = "${teacher.name} — တရားတော် ${teacher.audioCount} ပုဒ်\nDHAMMA AUDIO တွင် နာယူနိုင်ပါသည်။"
         shareText(body, getString(R.string.share_audio_chooser))
-    }
-
-    private fun shareEvent(event: DhammaEvent) {
-        val link = event.liveUrl.ifBlank { event.sourceUrl }
-        val body = buildString {
-            append(event.title).append('\n')
-            append("ဟောကြားမည့်ဆရာတော်: ").append(event.sayadawName).append('\n')
-            if (event.eventDateText.isNotBlank()) append("အချိန်: ").append(event.eventDateText).append('\n')
-            if (event.location.isNotBlank()) append("နေရာ: ").append(event.location).append('\n')
-            if (link.isNotBlank()) append('\n').append(link)
-        }
-        shareText(body, getString(R.string.share_event_chooser))
     }
 
     private fun openExternalUrl(url: String) {
@@ -277,7 +255,6 @@ private fun DhammaAppShell(
     onShareApp: () -> Unit,
     onShareAudio: (DhammaAudio) -> Unit,
     onShareTeacher: (Teacher) -> Unit,
-    onShareEvent: (DhammaEvent) -> Unit,
     onOpenExternalUrl: (String) -> Unit,
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
@@ -309,12 +286,6 @@ private fun DhammaAppShell(
     val isAudioPlaying by viewModel.isAudioPlaying.collectAsStateWithLifecycle()
     val hasMiniPlayer by viewModel.hasMiniPlayer.collectAsStateWithLifecycle()
     val isPlayerExpanded by viewModel.isPlayerExpanded.collectAsStateWithLifecycle()
-    val verifiedEvents by viewModel.verifiedEvents.collectAsStateWithLifecycle()
-    val filteredEvents by viewModel.filteredEvents.collectAsStateWithLifecycle()
-    val eventsQuery by viewModel.eventsQuery.collectAsStateWithLifecycle()
-    val eventsFilterTab by viewModel.eventsFilterTab.collectAsStateWithLifecycle()
-    val eventsSyncInProgress by viewModel.eventsSyncInProgress.collectAsStateWithLifecycle()
-    val isEventsOverlayOpen by viewModel.isEventsOverlayOpen.collectAsStateWithLifecycle()
     val adminState by viewModel.adminState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
@@ -412,15 +383,10 @@ private fun DhammaAppShell(
         completedDownloads.sumOf { if (it.bytesDownloaded > 0) it.bytesDownloaded else it.totalBytes }
     }
 
-    val liveEventsCount = remember(verifiedEvents) {
-        verifiedEvents.count { it.lifecycleStatus == EventLifecycleStatus.LIVE_NOW }
-    }
-
     // Back returns to Home tab from secondary tabs; on Home tab, confirms before exiting
     BackHandler(
         enabled = activeTab != AppTab.HOME &&
             !isPlayerExpanded &&
-            !isEventsOverlayOpen &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
             !showExitDialog
@@ -430,7 +396,6 @@ private fun DhammaAppShell(
     BackHandler(
         enabled = activeTab == AppTab.HOME &&
             !isPlayerExpanded &&
-            !isEventsOverlayOpen &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
             !showExitDialog
@@ -459,15 +424,6 @@ private fun DhammaAppShell(
                         .statusBarsPadding()
                         .navigationBarsPadding()
                 ) {
-                    Spacer(Modifier.height(12.dp))
-                    Image(
-                        painter = painterResource(R.drawable.buddha_app_icon),
-                        contentDescription = stringResource(R.string.app_name),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
                     Spacer(Modifier.height(16.dp))
                     NAV_TABS.forEach { item ->
                         val selected = activeTab == item.tab
@@ -503,55 +459,8 @@ private fun DhammaAppShell(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .statusBarsPadding()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Image(
-                                        painter = painterResource(R.drawable.buddha_app_icon),
-                                        contentDescription = stringResource(R.string.app_name),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = onShareApp,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("topbar_share_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = stringResource(R.string.action_share),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
                         if (!isOnline) {
                             Row(
                                 modifier = Modifier
@@ -570,7 +479,6 @@ private fun DhammaAppShell(
                                 )
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 },
                 bottomBar = {
@@ -636,11 +544,8 @@ private fun DhammaAppShell(
                                 isPlaying = isAudioPlaying,
                                 favoriteAudioIds = favoriteAudioIds,
                                 notificationsEnabled = settings.notificationsEnabled,
-                                verifiedEventsCount = verifiedEvents.size,
-                                liveEventsCount = liveEventsCount,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onToggleNotifications = { handleNotificationToggle(!settings.notificationsEnabled) },
-                                onOpenEvents = { viewModel.openEventsOverlay() },
                                 onOpenSearch = { viewModel.openSearchFromHome() },
                                 onSelectCategory = { viewModel.openCategoryFromHome(it) },
                                 onSelectTeacher = { viewModel.openTeacher(it) },
@@ -768,39 +673,6 @@ private fun DhammaAppShell(
                     }
                 }
             }
-        }
-
-        // Dhamma Live & Events Overlay
-        AnimatedVisibility(
-            visible = isEventsOverlayOpen,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it }
-        ) {
-            EventsScreen(
-                events = filteredEvents,
-                totalVerifiedCount = verifiedEvents.size,
-                query = eventsQuery,
-                activeFilter = eventsFilterTab,
-                isSyncing = eventsSyncInProgress,
-                onClose = { viewModel.closeEventsOverlay() },
-                onQueryChange = { viewModel.setEventsQuery(it) },
-                onFilterChange = { viewModel.setEventsFilterTab(it) },
-                onRefresh = { viewModel.refreshEvents() },
-                onOpenUrl = onOpenExternalUrl,
-                onToggleReminder = { event ->
-                    if (!event.reminderEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val hasPerm = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (!hasPerm) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                    viewModel.toggleEventReminder(event)
-                },
-                onShareEvent = onShareEvent
-            )
         }
 
         // Protected Admin Dashboard Overlay (Hidden Entry + Standalone Local Auth)
@@ -949,7 +821,9 @@ private fun MiniPlayerDockSlot(
         state = playerState,
         teacherPhotoUrl = activeTeacherPhotoUrl,
         onExpand = { viewModel.setPlayerExpanded(true) },
+        onPrev = { viewModel.skipPrevious() },
         onTogglePlayPause = { viewModel.togglePlayPause() },
+        onNext = { viewModel.skipNext() },
         onClose = { viewModel.closePlayer() },
         modifier = modifier
     )
@@ -1004,7 +878,7 @@ private fun FloatingBottomNavBar(
     } else {
         listOf(LightDockTop, LightDockSurface)
     }
-    val dockBorderTop = if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.98f)
+    val dockBorderTop = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.98f)
     val dockBorderBottom = if (isDark) ClayMidnightLip else LightDockBorder
 
     Box(
@@ -1051,12 +925,12 @@ private fun FloatingBottomNavBar(
                 }
                 val iconTint = when {
                     selected -> Color.White
-                    isDark -> Color(0xFF9AC5C0)
+                    isDark -> Color(0xFF93AAB7)
                     else -> SlateSecondary
                 }
                 val labelColor = when {
                     selected -> Color.White
-                    isDark -> Color(0xFFC5DFDC)
+                    isDark -> Color(0xFFDCE6EC)
                     else -> InkCharcoal
                 }
 

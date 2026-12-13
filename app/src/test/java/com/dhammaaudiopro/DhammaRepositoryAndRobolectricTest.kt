@@ -1,12 +1,23 @@
 package com.dhammaaudiopro
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Bundle
 import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
+import androidx.media3.session.MediaSession
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +45,7 @@ import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.loadPaOhMyanmarFontFamily
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 import com.dhammaaudiopro.worker.DhammaDownloadManager
+import com.google.common.collect.ImmutableList
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -283,6 +295,7 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(res.getIdentifier("bg_mahamuni_pagoda", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("dhamma_brand_icon", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("buddha_app_icon", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("dhamma_launcher_logo", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_background", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_foreground", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_notification_dhamma", "drawable", pkg) != 0)
@@ -602,6 +615,162 @@ class DhammaRepositoryAndRobolectricTest {
         val service = controller.get()
         assertNotNull(service)
         controller.destroy()
+    }
+
+    @Test
+    fun backgroundPlaybackNotificationAndLockScreen_exposeLogoMetadataAndTransportSync() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        fun awaitState(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(15L)
+            }
+            mainLooper.idle()
+            assertTrue("Timed out waiting for playback sync state", predicate())
+        }
+
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = svcController.get()
+        val session = service.activeSessionOrNull()!!
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val channel = nm.getNotificationChannel(DhammaPlaybackService.CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(Notification.VISIBILITY_PUBLIC, channel.lockscreenVisibility)
+
+        val offlineDir = File(app.filesDir, "dhamma_offline").apply { mkdirs() }
+        val f1 = File(offlineDir, "notif-track-1.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val f2 = File(offlineDir, "notif-track-2.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val f3 = File(offlineDir, "notif-track-3.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        val binder = service.onBind(svcIntent)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            val q = listOf(
+                DhammaAudio(
+                    id = "notif-track-1",
+                    title = "မေတ္တာသုတ် တရားတော် (၁)",
+                    teacherId = "s1",
+                    teacherName = "သီတဂူဆရာတော်ဘုရားကြီး",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    audioUrl = "https://www.dhammadownload.com/mp3/t1.mp3"
+                ),
+                DhammaAudio(
+                    id = "notif-track-2",
+                    title = "ဝိပဿနာ အလုပ်ပေး (၂)",
+                    teacherId = "s2",
+                    teacherName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    categoryId = "cat-vipassana",
+                    categoryName = "ဝိပဿနာတရား",
+                    audioUrl = "https://www.dhammadownload.com/mp3/t2.mp3"
+                ),
+                DhammaAudio(
+                    id = "notif-track-3",
+                    title = "အဘိဓမ္မာ တရားတော် (၃)",
+                    teacherId = "s3",
+                    teacherName = "ဒေါက်တာနန္ဒမာလာဘိဝံသ",
+                    categoryId = "cat-abhidhamma",
+                    categoryName = "အဘိဓမ္မာတရား",
+                    audioUrl = "https://www.dhammadownload.com/mp3/t3.mp3"
+                )
+            )
+            vm.playAudio(q[0], q)
+            awaitState { session.player.mediaItemCount == 3 }
+
+            // Verify official app logo artwork loads synchronously without black background
+            val meta = session.player.mediaMetadata
+            assertEquals("မေတ္တာသုတ် တရားတော် (၁)", meta.title?.toString())
+            assertEquals("သီတဂူဆရာတော်ဘုရားကြီး", meta.artist?.toString())
+            assertEquals("DHAMMA AUDIO", meta.albumArtist?.toString())
+            assertTrue(meta.artworkUri.toString().contains(R.drawable.dhamma_launcher_logo.toString()))
+
+            val loadedLogo = session.bitmapLoader.loadBitmapFromMetadata(meta)!!.get()
+            assertEquals(256, loadedLogo.width)
+            assertEquals(256, loadedLogo.height)
+            assertEquals(android.graphics.Bitmap.Config.ARGB_8888, loadedLogo.config)
+            assertFalse(loadedLogo.isRecycled)
+
+            // Verify Previous / Play-Pause / Next commands stay enabled for Notification & Lock Screen
+            assertTrue(session.player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))
+            assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT))
+            assertTrue(session.player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+
+            // Build Notification via production provider & verify all required fields & controls
+            val provider = service.createNotificationProviderForTesting()
+            val actionFactory = object : MediaNotification.ActionFactory {
+                override fun createMediaAction(
+                    mediaSession: MediaSession,
+                    icon: IconCompat,
+                    title: CharSequence,
+                    command: Int
+                ): NotificationCompat.Action {
+                    val pi = PendingIntent.getService(
+                        app, command, Intent(app, DhammaPlaybackService::class.java), PendingIntent.FLAG_IMMUTABLE
+                    )
+                    return NotificationCompat.Action.Builder(icon, title, pi).build()
+                }
+
+                override fun createCustomAction(
+                    mediaSession: MediaSession,
+                    icon: IconCompat,
+                    title: CharSequence,
+                    customAction: String,
+                    extras: Bundle
+                ): NotificationCompat.Action {
+                    val pi = PendingIntent.getService(
+                        app, 99, Intent(app, DhammaPlaybackService::class.java), PendingIntent.FLAG_IMMUTABLE
+                    )
+                    return NotificationCompat.Action.Builder(icon, title, pi).build()
+                }
+
+                override fun createCustomActionFromCustomCommandButton(
+                    mediaSession: MediaSession,
+                    customCommandButton: CommandButton
+                ): NotificationCompat.Action =
+                    createCustomAction(mediaSession, IconCompat.createWithResource(app, R.drawable.ic_notification_dhamma), customCommandButton.displayName, "custom", Bundle.EMPTY)
+
+                override fun createMediaActionPendingIntent(mediaSession: MediaSession, command: Long): PendingIntent =
+                    PendingIntent.getService(app, command.toInt(), Intent(app, DhammaPlaybackService::class.java), PendingIntent.FLAG_IMMUTABLE)
+            }
+
+            val mediaNotif = provider.createNotification(
+                session,
+                ImmutableList.of(),
+                actionFactory,
+                MediaNotification.Provider.Callback { }
+            )
+            val notif = mediaNotif.notification
+            assertEquals(Notification.VISIBILITY_PUBLIC, notif.visibility)
+            assertEquals("မေတ္တာသုတ် တရားတော် (၁)", notif.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertEquals("သီတဂူဆရာတော်ဘုရားကြီး", notif.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            assertEquals("DHAMMA AUDIO", notif.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+            assertNotNull(notif.smallIcon)
+            assertNotNull(notif.getLargeIcon())
+            assertTrue("Expected Previous, Play/Pause, Next actions in notification", (notif.actions?.size ?: 0) >= 3)
+
+            // Simulate Lock Screen / Notification Next & Previous & Pause/Play controlling session & syncing ViewModel
+            session.player.seekToNextMediaItem()
+            awaitState { vm.playerState.value.currentTrack?.id == "notif-track-2" }
+
+            session.player.seekToPreviousMediaItem()
+            awaitState { vm.playerState.value.currentTrack?.id == "notif-track-1" }
+
+            session.player.pause()
+            awaitState { !vm.playerState.value.isPlaying }
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            f1.delete()
+            f2.delete()
+            f3.delete()
+            svcController.destroy()
+        }
     }
 
     @Test
@@ -1000,5 +1169,262 @@ class DhammaRepositoryAndRobolectricTest {
         // All canonical + sutta category icons must be distinct (no duplicate icons)
         val canonicalIcons = DhammaCatalogConstants.CANONICAL_CATEGORIES.map { categoryIconForKey(it.id) }
         assertEquals(canonicalIcons.size, canonicalIcons.toSet().size)
+    }
+
+    @Test
+    fun parittaElevenSuttas_strictMatchingExcludesFalsePositivesAndDeduplicates() = runBlocking {
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-mingalar-monastery",
+                    name = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    englishSlug = "Mingala Monastery Sayadaw"
+                )
+            )
+        )
+        catalogDao.insertAudiosIgnoreDuplicates(
+            listOf(
+                // Unrelated talk whose Sayadaw name contains "မင်္ဂလာ" — must NOT match Mangala Sutta
+                DhammaAudioEntity(
+                    id = "fp-mangala-sayadaw",
+                    canonicalUrl = "dhammadownload.com/mp3/unrelated-talk.mp3",
+                    title = "သစ္စာလေးပါး တရားတော်",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/unrelated-talk.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    searchBlob = "သစ္စာလေးပါး တရားတော် မင်္ဂလာတိုက်သစ်ဆရာတော်"
+                ),
+                // False-positive substring for Vatta ("ဝဋ္ဋ"): Tuvattaka Sutta
+                DhammaAudioEntity(
+                    id = "fp-tuvattaka",
+                    canonicalUrl = "dhammadownload.com/mp3/tuvattaka.mp3",
+                    title = "တုဝဋ္ဋကသုတ် (Tuvattaka Sutta)",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/tuvattaka.mp3",
+                    categoryId = "cat-sutta",
+                    categoryName = "သုတ္တန်တရား",
+                    searchBlob = "တုဝဋ္ဋကသုတ် tuvattaka"
+                ),
+                // False-positive substring for Mora ("mora"): e_6MemorablePractices
+                DhammaAudioEntity(
+                    id = "fp-memorable",
+                    canonicalUrl = "dhammadownload.com/mp3/e_6MemorablePractices.mp3",
+                    title = "e_6MemorablePractices",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/e_6MemorablePractices.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    searchBlob = "memorable practices"
+                ),
+                // Genuine Mangala Sutta summary
+                DhammaAudioEntity(
+                    id = "true-mangala",
+                    canonicalUrl = "dhammadownload.com/mp3/mangala-summary.mp3",
+                    title = "မင်္ဂလသုတ် အနှစ်ချုပ်",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/mangala-summary.mp3",
+                    categoryId = "cat-paritta",
+                    categoryName = "ပရိတ်တရားတော်",
+                    searchBlob = "မင်္ဂလသုတ်"
+                ),
+                // Genuine Ratana Sutta + duplicate canonical URL with different ID & uppercase query
+                DhammaAudioEntity(
+                    id = "true-ratana-1",
+                    canonicalUrl = "dhammadownload.com/mp3/ratana-chant.mp3",
+                    title = "ရတနာသုတ် တရားတော်",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://www.dhammadownload.com/mp3/ratana-chant.mp3",
+                    categoryId = "cat-paritta",
+                    categoryName = "ပရိတ်တရားတော်",
+                    searchBlob = "ရတနာသုတ်"
+                ),
+                DhammaAudioEntity(
+                    id = "true-ratana-dup",
+                    canonicalUrl = "dhammadownload.com/mp3/ratana-chant.mp3?dup=1",
+                    title = "ရတနာသုတ် တရားတော် (Duplicate)",
+                    sayadawId = "s-mingalar-monastery",
+                    sayadawName = "မင်္ဂလာတိုက်သစ်ဆရာတော်",
+                    audioUrl = "https://dhammadownload.com/MP3/ratana-chant.mp3",
+                    categoryId = "cat-paritta",
+                    categoryName = "ပရိတ်တရားတော်",
+                    searchBlob = "ရတနာသုတ်"
+                )
+            )
+        )
+
+        val (_, bySutta) = repo.loadParittaMatches()
+        val mangalaHits = bySutta["paritta-01-mangala"].orEmpty()
+        assertEquals(listOf("true-mangala"), mangalaHits.map { it.id })
+
+        val ratanaHits = bySutta["paritta-02-ratana"].orEmpty()
+        assertEquals(1, ratanaHits.size)
+
+        val moraHits = bySutta["paritta-05-mora"].orEmpty()
+        assertTrue("e_6MemorablePractices must not match Mora Sutta", moraHits.isEmpty())
+
+        val vattaHits = bySutta["paritta-06-vatta"].orEmpty()
+        assertTrue("တုဝဋ္ဋကသုတ် must not match Vatta Sutta", vattaHits.isEmpty())
+    }
+
+    @Test
+    fun catalogQueriesAndAdminAudio_deduplicateCanonicalUrlsWhilePreservingDistinctTalks() = runBlocking {
+        repo.ensureCanonicalCategories()
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(id = "s-d1", name = "ဆရာတော် (၁)", englishSlug = "Sayadaw 1"),
+                SayadawEntity(id = "s-d2", name = "ဆရာတော် (၂)", englishSlug = "Sayadaw 2")
+            )
+        )
+        catalogDao.insertAudiosIgnoreDuplicates(
+            listOf(
+                // Same title across two distinct Sayadaws with DIFFERENT audio URLs -> both MUST remain
+                DhammaAudioEntity(
+                    id = "distinct-1",
+                    canonicalUrl = "dhammadownload.com/mp3/s1/metta.mp3",
+                    title = "မေတ္တာတရားတော်",
+                    sayadawId = "s-d1",
+                    sayadawName = "ဆရာတော် (၁)",
+                    audioUrl = "https://www.dhammadownload.com/mp3/s1/metta.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    publishedDate = 5000L
+                ),
+                DhammaAudioEntity(
+                    id = "distinct-2",
+                    canonicalUrl = "dhammadownload.com/mp3/s2/metta.mp3",
+                    title = "မေတ္တာတရားတော်",
+                    sayadawId = "s-d2",
+                    sayadawName = "ဆရာတော် (၂)",
+                    audioUrl = "https://www.dhammadownload.com/mp3/s2/metta.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    publishedDate = 6000L
+                ),
+                // Exact duplicate URL in uppercase/different host prefix under same Sayadaw -> MUST deduplicate to 1
+                DhammaAudioEntity(
+                    id = "dup-s1",
+                    canonicalUrl = "dhammadownload.com/mp3/s1/metta.mp3?mirror=1",
+                    title = "မေတ္တာတရားတော်",
+                    sayadawId = "s-d1",
+                    sayadawName = "ဆရာတော် (၁)",
+                    audioUrl = "https://dhammadownload.com/MP3/S1/metta.mp3",
+                    categoryId = "cat-daily-dhamma",
+                    categoryName = "နေ့စဉ်တရားတော်များ",
+                    publishedDate = 4000L
+                )
+            )
+        )
+
+        val sayadawList = repo.getAudiosForSayadaw("s-d1")
+        assertEquals(1, sayadawList.size)
+
+        val (queryList, _) = repo.queryAudios("all", "မေတ္တာတရားတော်", "latest", 20, 0)
+        assertEquals(2, queryList.size)
+        assertTrue(queryList.any { it.id == "distinct-2" })
+
+        // Admin save rejects creating a second record pointing to an already existing canonical URL
+        val dupAdminRes = repo.saveAdminAudio(
+            id = null,
+            title = "မေတ္တာတရားတော် Copy",
+            sayadawId = "s-d1",
+            categoryId = "cat-daily-dhamma",
+            audioUrl = "https://www.dhammadownload.com/mp3/s1/metta.mp3",
+            coverUrl = "",
+            durationSec = 1800,
+            format = "MP3"
+        )
+        assertTrue(dupAdminRes.isFailure)
+
+        val uniqueAdminRes = repo.saveAdminAudio(
+            id = null,
+            title = "မေတ္တာတရားတော် (သစ်)",
+            sayadawId = "s-d1",
+            categoryId = "cat-daily-dhamma",
+            audioUrl = "https://www.dhammadownload.com/mp3/s1/metta-part2.mp3",
+            coverUrl = "",
+            durationSec = 1800,
+            format = "MP3"
+        )
+        assertTrue(uniqueAdminRes.isSuccess)
+    }
+
+    @Test
+    fun miniPlayerLifecycle_sharedPlayerSkipNextPreviousAndCloseWorkAcrossQueue() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        fun awaitState(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (!predicate() && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(15L)
+            }
+            mainLooper.idle()
+            assertTrue("Timed out waiting for MiniPlayer ViewModel state", predicate())
+        }
+
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = svcController.get()
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        val binder = service.onBind(svcIntent)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+        val offlineDir = File(app.filesDir, "dhamma_offline").apply { mkdirs() }
+        val f1 = File(offlineDir, "mini-1.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val f2 = File(offlineDir, "mini-2.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            val t1 = DhammaAudio(
+                id = "mini-1",
+                title = "တရားတော် (၁)",
+                teacherId = "s1",
+                teacherName = "ဆရာတော် (၁)",
+                categoryId = "cat-daily-dhamma",
+                categoryName = "နေ့စဉ်တရားတော်များ",
+                audioUrl = "https://www.dhammadownload.com/mp3/mini-1.mp3"
+            )
+            val t1DuplicateUrl = t1.copy(
+                id = "mini-1-dup",
+                audioUrl = "https://dhammadownload.com/MP3/mini-1.mp3"
+            )
+            val t2 = DhammaAudio(
+                id = "mini-2",
+                title = "တရားတော် (၂)",
+                teacherId = "s2",
+                teacherName = "ဆရာတော် (၂)",
+                categoryId = "cat-daily-dhamma",
+                categoryName = "နေ့စဉ်တရားတော်များ",
+                audioUrl = "https://www.dhammadownload.com/mp3/mini-2.mp3"
+            )
+
+            vm.playAudio(t1, listOf(t1, t1DuplicateUrl, t2))
+            awaitState { vm.playerState.value.currentTrack?.id == "mini-1" && vm.playerState.value.queue.size == 2 }
+            assertEquals("တရားတော် (၁)", vm.playerState.value.currentTrack?.title)
+            assertEquals("ဆရာတော် (၁)", vm.playerState.value.currentTrack?.teacherName)
+
+            vm.skipNext()
+            awaitState { vm.playerState.value.currentTrack?.id == "mini-2" }
+
+            vm.skipPrevious()
+            awaitState { vm.playerState.value.currentTrack?.id == "mini-1" }
+
+            vm.closePlayer()
+            awaitState { vm.playerState.value.currentTrack == null }
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            f1.delete()
+            f2.delete()
+            svcController.destroy()
+        }
     }
 }

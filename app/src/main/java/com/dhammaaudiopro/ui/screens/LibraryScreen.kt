@@ -485,6 +485,7 @@ fun LibraryScreen(
                         val active = currentAudioId == audio.id
                         DhammaEmbossedCard(
                             shapeRadius = 18.dp,
+                            highlighted = active,
                             onClick = { onPlayAudio(audio, state.items) },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -500,20 +501,24 @@ fun LibraryScreen(
                                         contentDescription = audio.title,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    Icon(
-                                        imageVector = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color.White,
+                                    DhammaPlayOrb(
+                                        onClick = { onPlayAudio(audio, state.items) },
+                                        icon = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (active && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
+                                        size = 34.dp,
+                                        iconSize = 17.dp,
+                                        useEmeraldHighlight = active,
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(6.dp)
-                                            .size(28.dp)
                                     )
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = audio.title,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
                                     color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -538,13 +543,15 @@ fun LibraryScreen(
                 key = { "audio_${it.id}" },
                 contentType = { "audio_row" }
             ) { audio ->
+                val active = currentAudioId == audio.id
                 DhammaEmbossedCard(
-                    shapeRadius = 16.dp,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    shapeRadius = 17.dp,
+                    highlighted = active,
+                    modifier = Modifier.padding(bottom = 11.dp)
                 ) {
                     AudioTrackRow(
                         audio = audio,
-                        isActive = currentAudioId == audio.id,
+                        isActive = active,
                         isPlaying = isPlaying,
                         isFavorite = favoriteAudioIds.contains(audio.id),
                         downloadRecord = downloadsById[audio.id],

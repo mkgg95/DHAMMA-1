@@ -569,7 +569,9 @@ class DhammaRepository(
     }
 
     private suspend fun persistWebsiteAudios(dtos: List<WebsiteAudioDto>): Int {
-        val playableDtos = dtos.filter { DhammaWebsiteApi.isPlayableAudioUrl(it.audioUrl) }
+        val playableDtos = dtos
+            .filter { DhammaWebsiteApi.isPlayableAudioUrl(it.audioUrl) }
+            .distinctBy { DhammaDownloadScraper.canonicalizeUrl(it.audioUrl).ifBlank { it.id } }
         if (playableDtos.isEmpty()) return 0
         // Guarantee foreign key parent SayadawEntity exists for every DTO
         val missingParents = playableDtos.distinctBy { it.teacherId }.map { dto ->
@@ -614,11 +616,25 @@ class DhammaRepository(
         }
     }
 
+    private fun deduplicateAudiosByCanonicalUrl(audios: List<DhammaAudio>): List<DhammaAudio> {
+        if (audios.size <= 1) return audios
+        val seenIds = HashSet<String>(audios.size)
+        val seenUrls = HashSet<String>(audios.size)
+        return audios.filter { audio ->
+            val idAdded = seenIds.add(audio.id)
+            val canonical = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+            val urlAdded = canonical.isBlank() || seenUrls.add(canonical)
+            idAdded && urlAdded
+        }
+    }
+
     // ----- Queries -----
 
     suspend fun getAudiosForSayadaw(sayadawId: String): List<DhammaAudio> =
         withContext(Dispatchers.IO) {
-            catalogDao.getAudiosBySayadaw(sayadawId).map { it.toModel() }
+            deduplicateAudiosByCanonicalUrl(
+                catalogDao.getAudiosBySayadaw(sayadawId).map { it.toModel() }
+            )
         }
 
     private suspend fun getOrBuildSearchIndex(): List<IndexedAudioEntry> {
@@ -681,7 +697,7 @@ class DhammaRepository(
         if (normQ.isEmpty()) {
             val primaryList = catalogDao.queryAudios(effectiveCat, "", sort, limit, offset)
             val primaryTotal = catalogDao.countQueryAudios(effectiveCat, "")
-            return@withContext primaryList.map { it.toModel() } to primaryTotal
+            return@withContext deduplicateAudiosByCanonicalUrl(primaryList.map { it.toModel() }) to primaryTotal
         }
 
         val index = getOrBuildSearchIndex()
@@ -734,7 +750,7 @@ class DhammaRepository(
                 byId[entity.id] = entity.toModel()
             }
         }
-        val ordered = pageIds.mapNotNull { byId[it] }
+        val ordered = deduplicateAudiosByCanonicalUrl(pageIds.mapNotNull { byId[it] })
         ordered to total
     }
 
@@ -761,28 +777,81 @@ class DhammaRepository(
         if (remoteDtos.isNotEmpty()) persistWebsiteAudios(remoteDtos) else 0
     }
 
+    private fun matchesParittaSuttaStrictly(
+        audio: DhammaAudio,
+        sutta: com.dhammaaudiopro.data.model.ParittaSuttaDef
+    ): Boolean {
+        // Match ONLY on track title & section (never Sayadaw name/bio) to prevent false positives
+        val titleAndSection = BilingualSearchMap.normalizeNfc(
+            "${audio.title} ${audio.section.orEmpty()}"
+        ).lowercase()
+        val compactTitle = titleAndSection.replace(" ", "")
+        return sutta.matchKeywords.any { kw ->
+            val normKw = BilingualSearchMap.normalizeNfc(kw).lowercase()
+            titleAndSection.contains(normKw) || compactTitle.contains(normKw.replace(" ", ""))
+        }
+    }
+
     suspend fun loadParittaMatches(): Pair<List<DhammaAudio>, Map<String, List<DhammaAudio>>> =
         withContext(Dispatchers.IO) {
-            var fullSet = catalogDao.searchByKeyword("ပရိတ်", 24).map { it.toModel() }
-            if (enableRemoteQueryHydration && fullSet.isEmpty()) {
-                val (remoteParitta, _) = DhammaWebsiteApi.queryAudios("all", "ပရိတ်", 1, 30)
+            var fullSet = deduplicateAudiosByCanonicalUrl(
+                catalogDao.searchByKeyword("ပရိတ်", 64).map { it.toModel() }
+            )
+            if (enableRemoteQueryHydration && fullSet.size < 20) {
+                val (remoteParitta, _) = DhammaWebsiteApi.queryAudios("all", "ပရိတ်", 1, 70)
                 if (remoteParitta.isNotEmpty()) {
                     persistWebsiteAudios(remoteParitta)
-                    fullSet = catalogDao.searchByKeyword("ပရိတ်", 24).map { it.toModel() }
+                    fullSet = deduplicateAudiosByCanonicalUrl(
+                        catalogDao.searchByKeyword("ပရိတ်", 64).map { it.toModel() }
+                    )
                 }
             }
-            val bySutta = linkedMapOf<String, List<DhammaAudio>>()
-            for (sutta in DhammaCatalogConstants.PARITTA_11_SUTTAS) {
+
+            suspend fun querySuttaStrictly(
+                sutta: com.dhammaaudiopro.data.model.ParittaSuttaDef
+            ): List<DhammaAudio> {
                 val collected = linkedMapOf<String, DhammaAudio>()
                 for (kw in sutta.matchKeywords) {
-                    val hits = catalogDao.searchByKeyword(BilingualSearchMap.normalizeNfc(kw), 10)
+                    val hits = catalogDao.searchByKeyword(BilingualSearchMap.normalizeNfc(kw), 24)
                     for (h in hits) {
-                        collected.putIfAbsent(h.id, h.toModel())
+                        val model = h.toModel()
+                        if (matchesParittaSuttaStrictly(model, sutta)) {
+                            collected.putIfAbsent(model.id, model)
+                        }
                     }
                 }
-                bySutta[sutta.id] = collected.values.toList()
+                return deduplicateAudiosByCanonicalUrl(collected.values.toList())
             }
-            fullSet to bySutta
+
+            val initialBySutta = linkedMapOf<String, List<DhammaAudio>>()
+            val missingRemoteQueries = mutableListOf<com.dhammaaudiopro.data.model.ParittaSuttaDef>()
+            for (sutta in DhammaCatalogConstants.PARITTA_11_SUTTAS) {
+                val matches = querySuttaStrictly(sutta)
+                initialBySutta[sutta.id] = matches
+                if (enableRemoteQueryHydration && matches.isEmpty()) {
+                    missingRemoteQueries += sutta
+                }
+            }
+
+            if (missingRemoteQueries.isNotEmpty()) {
+                val hydratedAny = coroutineScope {
+                    val fetched = missingRemoteQueries.map { sutta ->
+                        async(Dispatchers.IO) {
+                            networkSemaphore.withPermit {
+                                DhammaWebsiteApi.queryAudios("all", sutta.query, 1, 30).first
+                            }
+                        }
+                    }.awaitAll().flatten()
+                    if (fetched.isNotEmpty()) persistWebsiteAudios(fetched) > 0 else false
+                }
+                if (hydratedAny) {
+                    for (sutta in missingRemoteQueries) {
+                        initialBySutta[sutta.id] = querySuttaStrictly(sutta)
+                    }
+                }
+            }
+
+            fullSet to initialBySutta
         }
 
     suspend fun reconcileDownloadsWithDisk(hasVerifiedFile: (String) -> Boolean): Int =
@@ -1358,13 +1427,22 @@ class DhammaRepository(
             ?: DhammaCatalogConstants.CANONICAL_CATEGORIES.last()
 
         val resolvedId = existing?.id ?: "aud_${UUID.randomUUID().toString().take(12)}"
+        val resolvedCanonical = DhammaDownloadScraper.canonicalizeUrl(cleanAudioUrl).ifBlank { "admin/$resolvedId" }
+        if (existing == null) {
+            val duplicateByUrl = catalogDao.getAudioByCanonicalUrl(resolvedCanonical)
+            if (duplicateByUrl != null) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("ဤ Audio URL ဖြင့် တရားတော် စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
+                )
+            }
+        }
         val now = System.currentTimeMillis()
         val searchBlob = BilingualSearchMap.normalizeForSearch(
             "$cleanTitle ${sayadaw.name} ${sayadaw.englishSlug} ${category.name}"
         )
         val entity = DhammaAudioEntity(
             id = resolvedId,
-            canonicalUrl = DhammaDownloadScraper.canonicalizeUrl(cleanAudioUrl).ifBlank { "admin/$resolvedId" },
+            canonicalUrl = resolvedCanonical,
             title = cleanTitle,
             sayadawId = sayadaw.id,
             sayadawName = sayadaw.name,
