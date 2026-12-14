@@ -9,9 +9,17 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Rect
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
@@ -30,17 +38,28 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.LowRamProfile
 import com.dhammaaudiopro.MainActivity
+import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground Audio Playback Service using Android Media3 ExoPlayer & MediaSession.
  * Handles background playback when screen is locked or app is in background, Audio Focus (calls/interruptions),
- * headphone/Bluetooth unplug pauses, rich Notification Panel & Lock Screen controls with official DHAMMA AUDIO branding.
+ * headphone/Bluetooth unplug pauses, and rich Notification Panel & Lock Screen controls with
+ * Sayadaw portrait + DHAMMA AUDIO background composite Media Artwork.
  */
 class DhammaPlaybackService : MediaSessionService() {
 
@@ -48,10 +67,15 @@ class DhammaPlaybackService : MediaSessionService() {
         const val CHANNEL_ID = "dhamma_audio_playback"
         const val NOTIFICATION_ID = 1001
         const val EXTRA_OPEN_PLAYER = "com.dhammaaudiopro.OPEN_PLAYER"
+        const val ARTWORK_SCHEME = "dhamma-artwork"
+        const val ARTWORK_HOST = "composite"
+        internal const val SEEK_INCREMENT_MS = 15_000L
+        private const val ARTWORK_SIZE_PX = 512
         private const val LOGO_BACKDROP_COLOR = 0xFF58BDFE.toInt()
     }
 
     private var mediaSession: MediaSession? = null
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -80,8 +104,8 @@ class DhammaPlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setSeekBackIncrementMs(10_000L)
-            .setSeekForwardIncrementMs(10_000L)
+            .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
+            .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
             .build()
 
         val sessionPlayer = DhammaSessionPlayer(exoPlayer)
@@ -118,7 +142,7 @@ class DhammaPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(callback)
-            .setBitmapLoader(CacheBitmapLoader(DhammaLogoBitmapLoader(applicationContext)))
+            .setBitmapLoader(CacheBitmapLoader(DhammaCompositeArtworkLoader(applicationContext, artworkScope)))
             .setPeriodicPositionUpdateEnabled(true)
             .build()
 
@@ -165,6 +189,7 @@ class DhammaPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        artworkScope.cancel()
         mediaSession?.run {
             player.release()
             release()
@@ -261,8 +286,9 @@ class DhammaPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Custom Media3 Notification Provider preserving monochrome small icon, official DHAMMA AUDIO
-     * large icon artwork, DHAMMA AUDIO subtext, public Lock Screen visibility, and Previous/Play-Pause/Next controls.
+     * Custom Media3 Notification Provider preserving monochrome small icon, composite Sayadaw +
+     * DHAMMA AUDIO background artwork, DHAMMA AUDIO subtext, public Lock Screen visibility,
+     * and Previous / Play-Pause / Next controls.
      */
     @UnstableApi
     private class DhammaMediaNotificationProvider(
@@ -300,20 +326,23 @@ class DhammaPlaybackService : MediaSessionService() {
             builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             builder.setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             builder.setShowWhen(false)
-            DhammaLogoArtworkHelper.getOfficialLogoBitmap(appContext)?.let { logo ->
-                builder.setLargeIcon(logo)
+            val artworkUri = mediaSession.player.mediaMetadata.artworkUri
+            val largeArtwork = DhammaArtworkCompositor.getCachedOrImmediateComposite(appContext, artworkUri)
+            if (largeArtwork != null) {
+                builder.setLargeIcon(largeArtwork)
             }
             return compactIndices
         }
     }
 
     /**
-     * Loads the official DHAMMA AUDIO launcher logo composited onto a clean sky-blue #58BDFE backdrop
-     * so Notification Panel & Lock Screen artwork never show black corners or distorted scaling.
+     * Loads Sayadaw portrait artwork via Coil's shared disk/memory cache and composites it cleanly
+     * onto DHAMMA AUDIO's original pagoda & pastel-aqua background design for Lock Screen and Notification Panel.
      */
     @UnstableApi
-    private class DhammaLogoBitmapLoader(
-        private val appContext: Context
+    private class DhammaCompositeArtworkLoader(
+        private val appContext: Context,
+        private val scope: CoroutineScope
     ) : BitmapLoader {
         override fun supportsMimeType(mimeType: String): Boolean {
             return mimeType.startsWith("image/")
@@ -322,7 +351,7 @@ class DhammaPlaybackService : MediaSessionService() {
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
             val decoded = runCatching {
                 BitmapFactory.decodeByteArray(data, 0, data.size)
-            }.getOrNull() ?: DhammaLogoArtworkHelper.getOfficialLogoBitmap(appContext)
+            }.getOrNull() ?: DhammaArtworkCompositor.composeArtwork(appContext, portrait = null, teacherName = "", categoryId = "")
             return if (decoded != null) {
                 Futures.immediateFuture(decoded)
             } else {
@@ -331,40 +360,355 @@ class DhammaPlaybackService : MediaSessionService() {
         }
 
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-            val logo = DhammaLogoArtworkHelper.getOfficialLogoBitmap(appContext)
-            return if (logo != null) {
-                Futures.immediateFuture(logo)
-            } else {
-                Futures.immediateFailedFuture(IllegalStateException("Missing official app logo"))
+            val cached = DhammaArtworkCompositor.getCachedBitmap(uri)
+            if (cached != null) {
+                return Futures.immediateFuture(cached)
             }
+
+            val photoParam = if (uri.scheme == ARTWORK_SCHEME) uri.getQueryParameter("photo").orEmpty() else ""
+            val teacherName = if (uri.scheme == ARTWORK_SCHEME) uri.getQueryParameter("teacher").orEmpty() else ""
+            val categoryId = if (uri.scheme == ARTWORK_SCHEME) uri.getQueryParameter("category").orEmpty() else ""
+            val resolvedPhoto = DhammaWebsiteApi.resolveWebsiteMediaUrl(photoParam)
+
+            if (!resolvedPhoto.startsWith("https://")) {
+                val immediate = DhammaArtworkCompositor.composeAndCache(
+                    context = appContext,
+                    cacheKey = uri.toString(),
+                    portrait = null,
+                    teacherName = teacherName,
+                    categoryId = categoryId
+                )
+                return if (immediate != null) {
+                    Futures.immediateFuture(immediate)
+                } else {
+                    Futures.immediateFailedFuture(IllegalStateException("Missing composite artwork fallback"))
+                }
+            }
+
+            val future = SettableFuture.create<Bitmap>()
+            scope.launch {
+                val loadedPortrait = runCatching {
+                    val request = ImageRequest.Builder(appContext)
+                        .data(resolvedPhoto)
+                        .size(360, 360)
+                        .allowHardware(false)
+                        .build()
+                    val result = appContext.imageLoader.execute(request)
+                    val drawable = (result as? SuccessResult)?.drawable ?: return@runCatching null
+                    when (drawable) {
+                        is BitmapDrawable -> drawable.bitmap?.takeIf { !it.isRecycled }
+                        else -> {
+                            val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 360
+                            val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 360
+                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                                val c = Canvas(bmp)
+                                drawable.setBounds(0, 0, w, h)
+                                drawable.draw(c)
+                            }
+                        }
+                    }
+                }.getOrNull()
+
+                val composite = DhammaArtworkCompositor.composeAndCache(
+                    context = appContext,
+                    cacheKey = uri.toString(),
+                    portrait = loadedPortrait,
+                    teacherName = teacherName,
+                    categoryId = categoryId
+                )
+                if (composite != null) {
+                    future.set(composite)
+                } else {
+                    future.setException(IllegalStateException("Failed to compose artwork"))
+                }
+            }
+            return future
         }
     }
 
-    private object DhammaLogoArtworkHelper {
-        @Volatile
-        private var cachedBitmap: Bitmap? = null
+    internal object DhammaArtworkCompositor {
+        private val compositeCache = object : LruCache<String, Bitmap>(16) {}
+        private val fallbackLock = Any()
 
-        fun getOfficialLogoBitmap(context: Context): Bitmap? {
-            cachedBitmap?.let { if (!it.isRecycled) return it }
-            synchronized(this) {
-                cachedBitmap?.let { if (!it.isRecycled) return it }
-                val raw = BitmapFactory.decodeResource(context.resources, R.drawable.dhamma_launcher_logo)
-                    ?: return null
-                val size = 256
-                val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
-                    eraseColor(LOGO_BACKDROP_COLOR)
-                }
-                val canvas = Canvas(out)
-                canvas.drawColor(LOGO_BACKDROP_COLOR)
-                val destRect = Rect(0, 0, size, size)
-                canvas.drawBitmap(raw, null, destRect, null)
-                if (raw != out && !raw.isRecycled) {
-                    raw.recycle()
-                }
-                cachedBitmap = out
-                return out
+        fun getCachedBitmap(uri: Uri?): Bitmap? {
+            val key = uri?.toString() ?: return null
+            return synchronized(compositeCache) {
+                compositeCache.get(key)?.takeIf { !it.isRecycled }
             }
+        }
+
+        fun getCachedOrImmediateComposite(context: Context, uri: Uri?): Bitmap? {
+            getCachedBitmap(uri)?.let { return it }
+            val teacherName = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("teacher").orEmpty() else ""
+            val categoryId = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("category").orEmpty() else ""
+            return synchronized(fallbackLock) {
+                composeArtwork(context, portrait = null, teacherName = teacherName, categoryId = categoryId)
+            }
+        }
+
+        fun composeAndCache(
+            context: Context,
+            cacheKey: String,
+            portrait: Bitmap?,
+            teacherName: String,
+            categoryId: String
+        ): Bitmap? {
+            val composed = composeArtwork(context, portrait, teacherName, categoryId) ?: return null
+            synchronized(compositeCache) {
+                compositeCache.put(cacheKey, composed)
+            }
+            return composed
+        }
+
+        fun composeArtwork(
+            context: Context,
+            portrait: Bitmap?,
+            teacherName: String,
+            categoryId: String
+        ): Bitmap? {
+            val size = ARTWORK_SIZE_PX
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+            // 1. Original DHAMMA AUDIO Background Design & Theme Palette
+            val bgRes = pickBackgroundDrawable(categoryId)
+            val bgRaw = decodeSampledResource(context, bgRes, size, size)
+            if (bgRaw != null) {
+                drawCenterCropped(canvas, bgRaw, size, size, verticalBias = -0.15f, paint = paint)
+                if (!bgRaw.isRecycled) bgRaw.recycle()
+            } else {
+                canvas.drawColor(0xFF1F6C8C.toInt())
+            }
+
+            // DHAMMA AUDIO Aqua-Teal / Pastel Sanctuary Gradient Wash matching app theme
+            val themeWashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, 0f, size.toFloat(),
+                    intArrayOf(
+                        0x4266DFEC,
+                        0x662894B7,
+                        0x9C133D54.toInt()
+                    ),
+                    floatArrayOf(0f, 0.50f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), themeWashPaint)
+
+            val center = size * 0.5f
+            val portraitCy = size * 0.48f
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    center, portraitCy, size * 0.45f,
+                    intArrayOf(0x66BDF7FD, 0x2684EEF1, Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(center, portraitCy, size * 0.45f, glowPaint)
+
+            // Subtle inner glossy border frame matching app cards
+            val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 6f
+                color = 0x70FFFFFF
+            }
+            canvas.drawRoundRect(RectF(8f, 8f, size - 8f, size - 8f), 40f, 40f, framePaint)
+
+            // 2. Centered Uncropped Sayadaw Portrait Medallion (fallback to pagoda portrait if unavailable)
+            val radius = size * 0.31f // ~159px radius (318px diameter)
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x550C2535
+            }
+            canvas.drawCircle(center, portraitCy + 10f, radius + 10f, shadowPaint)
+
+            val pearlBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    center, portraitCy - radius, center, portraitCy + radius,
+                    intArrayOf(0xFFFFFFFF.toInt(), 0xFFE3F4FB.toInt()),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(center, portraitCy, radius, pearlBackdropPaint)
+
+            val effectivePortrait: Bitmap?
+            var ownsPortrait = false
+            if (portrait != null && !portrait.isRecycled && portrait.width > 0 && portrait.height > 0) {
+                effectivePortrait = portrait
+            } else {
+                val pagodaRes = pagodaFallbackDrawable(teacherName)
+                effectivePortrait = decodeSampledResource(context, pagodaRes, 360, 360)
+                ownsPortrait = true
+            }
+
+            if (effectivePortrait != null) {
+                val innerR = radius - 6f
+                val clipPath = Path().apply {
+                    addCircle(center, portraitCy, innerR, Path.Direction.CW)
+                }
+                canvas.save()
+                canvas.clipPath(clipPath)
+                if (ownsPortrait) {
+                    drawCenterCropped(
+                        canvas = canvas,
+                        src = effectivePortrait,
+                        destLeft = center - innerR,
+                        destTop = portraitCy - innerR,
+                        destWidth = innerR * 2f,
+                        destHeight = innerR * 2f,
+                        verticalBias = -0.25f,
+                        paint = paint
+                    )
+                } else {
+                    // Uncropped FIT_CENTER inside luminous pearl circle so Sayadaw face/head is never cut off
+                    drawFitInside(
+                        canvas = canvas,
+                        src = effectivePortrait,
+                        cx = center,
+                        cy = portraitCy,
+                        diameter = innerR * 2f,
+                        paint = paint
+                    )
+                }
+                canvas.restore()
+                if (ownsPortrait && !effectivePortrait.isRecycled) {
+                    effectivePortrait.recycle()
+                }
+            }
+
+            // Glossy 3D Ring Border around Portrait Medallion
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 9f
+                shader = LinearGradient(
+                    center, portraitCy - radius, center, portraitCy + radius,
+                    intArrayOf(0xFFFFFFFF.toInt(), 0xFF84EEF1.toInt(), 0xFF2894B7.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(center, portraitCy, radius - 2f, ringPaint)
+
+            // 3. Official DHAMMA AUDIO App Emblem Badge in bottom-right of medallion
+            val badgeRaw = decodeSampledResource(context, R.drawable.dhamma_launcher_logo, 128, 128)
+            if (badgeRaw != null) {
+                val badgeR = 46f
+                val bx = center + radius * 0.72f
+                val by = portraitCy + radius * 0.72f
+                canvas.drawCircle(bx, by + 4f, badgeR + 5f, shadowPaint)
+                val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LOGO_BACKDROP_COLOR }
+                canvas.drawCircle(bx, by, badgeR, badgeBgPaint)
+                val badgeClip = Path().apply { addCircle(bx, by, badgeR - 3f, Path.Direction.CW) }
+                canvas.save()
+                canvas.clipPath(badgeClip)
+                val badgeDest = RectF(bx - badgeR + 3f, by - badgeR + 3f, bx + badgeR - 3f, by + badgeR - 3f)
+                canvas.drawBitmap(badgeRaw, null, badgeDest, paint)
+                canvas.restore()
+                val badgeBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.5f
+                    color = 0xFFFFFFFF.toInt()
+                }
+                canvas.drawCircle(bx, by, badgeR - 1f, badgeBorder)
+                if (!badgeRaw.isRecycled) badgeRaw.recycle()
+            }
+
+            return out
+        }
+
+        private fun pickBackgroundDrawable(categoryId: String): Int {
+            val key = categoryId.lowercase()
+            return when {
+                key.contains("paritta") || key.contains("mangala") -> R.drawable.bg_shwedagon_pagoda
+                key.contains("ratana") || key.contains("discourse") -> R.drawable.bg_mahamuni_pagoda
+                else -> R.drawable.bg_bagan_pagodas
+            }
+        }
+
+        private fun pagodaFallbackDrawable(seed: String): Int {
+            val drawables = intArrayOf(
+                R.drawable.bg_shwedagon_pagoda,
+                R.drawable.img_pagoda_kyaiktiyo,
+                R.drawable.bg_bagan_pagodas,
+                R.drawable.img_pagoda_kuthodaw,
+                R.drawable.bg_mahamuni_pagoda,
+                R.drawable.img_pagoda_sule,
+                R.drawable.img_pagoda_shwezigon
+            )
+            val clean = seed.trim()
+            if (clean.isEmpty()) return drawables[0]
+            val idx = (clean.hashCode() and 0x7FFFFFFF) % drawables.size
+            return drawables[idx]
+        }
+
+        private fun decodeSampledResource(context: Context, resId: Int, reqW: Int, reqH: Int): Bitmap? {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, opts)
+            var sampleSize = 1
+            if (opts.outHeight > reqH || opts.outWidth > reqW) {
+                val halfH = opts.outHeight / 2
+                val halfW = opts.outWidth / 2
+                while ((halfH / sampleSize) >= reqH && (halfW / sampleSize) >= reqW) {
+                    sampleSize *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            return BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+        }
+
+        private fun drawCenterCropped(
+            canvas: Canvas,
+            src: Bitmap,
+            destWidth: Int,
+            destHeight: Int,
+            verticalBias: Float,
+            paint: Paint
+        ) {
+            drawCenterCropped(canvas, src, 0f, 0f, destWidth.toFloat(), destHeight.toFloat(), verticalBias, paint)
+        }
+
+        private fun drawCenterCropped(
+            canvas: Canvas,
+            src: Bitmap,
+            destLeft: Float,
+            destTop: Float,
+            destWidth: Float,
+            destHeight: Float,
+            verticalBias: Float,
+            paint: Paint
+        ) {
+            val sw = src.width.toFloat().coerceAtLeast(1f)
+            val sh = src.height.toFloat().coerceAtLeast(1f)
+            val scale = maxOf(destWidth / sw, destHeight / sh)
+            val scaledW = sw * scale
+            val scaledH = sh * scale
+            val left = destLeft + (destWidth - scaledW) * 0.5f
+            val biasFactor = ((verticalBias + 1f) * 0.5f).coerceIn(0f, 1f)
+            val top = destTop + (destHeight - scaledH) * biasFactor
+            val dest = RectF(left, top, left + scaledW, top + scaledH)
+            canvas.drawBitmap(src, null, dest, paint)
+        }
+
+        private fun drawFitInside(
+            canvas: Canvas,
+            src: Bitmap,
+            cx: Float,
+            cy: Float,
+            diameter: Float,
+            paint: Paint
+        ) {
+            val sw = src.width.toFloat().coerceAtLeast(1f)
+            val sh = src.height.toFloat().coerceAtLeast(1f)
+            val scale = minOf(diameter / sw, diameter / sh)
+            val drawW = sw * scale
+            val drawH = sh * scale
+            val dest = RectF(cx - drawW * 0.5f, cy - drawH * 0.5f, cx + drawW * 0.5f, cy + drawH * 0.5f)
+            canvas.drawBitmap(src, null, dest, paint)
         }
     }
 }
-

@@ -9,7 +9,9 @@ import com.dhammaaudiopro.data.local.DhammaDatabase
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -91,6 +93,13 @@ class AudioDownloadWorker(
                     downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင်မတွေ့ရှိပါ")
                     return@withPermit Result.failure(workDataOf(KEY_ERROR to "HTTP_$code"))
                 }
+                if (code == 416) {
+                    // Range Not Satisfiable (stale .part file larger than remote size or server mismatch):
+                    // clear partial file so the retry downloads cleanly from byte 0.
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "downloading", 0, 0L, 0L, "", null)
+                    return@withPermit Result.retry()
+                }
                 val append = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
                 if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                     return@withPermit Result.retry()
@@ -114,6 +123,12 @@ class AudioDownloadWorker(
                     else -> -1L
                 }
 
+                if (expectedTotal > MAX_AUDIO_DOWNLOAD_BYTES) {
+                    partFile.delete()
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, expectedTotal, "", "ဖိုင်အရွယ်အစား ကြီးမားလွန်းပါသည်")
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "FILE_TOO_LARGE"))
+                }
+
                 if (expectedTotal > 0L) {
                     val needed = (expectedTotal - (if (append) existingBytes else 0L)).coerceAtLeast(0L)
                     if (availableBytes - needed < SAFETY_BUFFER_BYTES) {
@@ -135,6 +150,9 @@ class AudioDownloadWorker(
                                 val pct = if (expectedTotal > 0L) ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 99) else 0
                                 downloadDao.updateState(rawAudioId, "paused", pct, downloaded, expectedTotal.coerceAtLeast(0L), "", null)
                                 return@withPermit Result.retry()
+                            }
+                            if (downloaded + read > MAX_AUDIO_DOWNLOAD_BYTES) {
+                                throw IOException("Audio file exceeds maximum allowed size")
                             }
                             output.write(buffer, 0, read)
                             downloaded += read
@@ -196,6 +214,10 @@ class AudioDownloadWorker(
     private fun openAudioConnection(initialUrl: String, existingBytes: Long): HttpURLConnection {
         var currentUrl = initialUrl
         repeat(5) {
+            val parsedUri = URI(currentUrl)
+            if (!parsedUri.scheme.equals("https", ignoreCase = true) || parsedUri.host.isNullOrBlank()) {
+                throw IOException("Non-HTTPS audio URL blocked")
+            }
             val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
@@ -209,32 +231,26 @@ class AudioDownloadWorker(
             if (code in listOf(301, 302, 303, 307, 308)) {
                 val loc = c.getHeaderField("Location")?.trim()
                 c.disconnect()
-                if (!loc.isNullOrEmpty()) {
-                    val resolved = URL(URL(currentUrl), loc).toString()
-                    val upgraded = if (
-                        resolved.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
-                        resolved.startsWith("http://www.dhammadownload.com/", ignoreCase = true)
-                    ) {
-                        "https://" + resolved.substringAfter("://")
-                    } else resolved
-                    if (upgraded.startsWith("https://", ignoreCase = true)) {
-                        currentUrl = upgraded.replace(" ", "%20")
-                        return@repeat
-                    }
+                if (loc.isNullOrEmpty()) {
+                    throw IOException("Empty redirect location")
                 }
-                return c
+                val resolved = URL(URL(currentUrl), loc).toString()
+                val upgraded = if (
+                    resolved.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
+                    resolved.startsWith("http://www.dhammadownload.com/", ignoreCase = true)
+                ) {
+                    "https://" + resolved.substringAfter("://")
+                } else resolved
+                val nextUri = runCatching { URI(upgraded.replace(" ", "%20")) }.getOrNull()
+                if (nextUri == null || !nextUri.scheme.equals("https", ignoreCase = true) || nextUri.host.isNullOrBlank()) {
+                    throw IOException("Unsafe redirect URL blocked")
+                }
+                currentUrl = nextUri.toASCIIString()
+                return@repeat
             }
             return c
         }
-        return (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Offline Download)")
-            if (existingBytes > 0L) {
-                setRequestProperty("Range", "bytes=$existingBytes-")
-            }
-        }
+        throw IOException("Too many redirects")
     }
 
     private fun detectExtension(url: String): String {
@@ -284,6 +300,7 @@ class AudioDownloadWorker(
         const val KEY_ERROR = "error"
         private const val MIN_FREE_BYTES = 100L * 1024L * 1024L
         private const val SAFETY_BUFFER_BYTES = 32L * 1024L * 1024L
+        private const val MAX_AUDIO_DOWNLOAD_BYTES = 512L * 1024L * 1024L
         private const val MIN_VALID_AUDIO_BYTES = 1024L
         private const val IO_BUFFER_BYTES = 32 * 1024
         private val downloadSemaphore = Semaphore(2)

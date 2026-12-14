@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Pause
@@ -61,8 +63,10 @@ import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
+import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
+import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
@@ -73,6 +77,7 @@ import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
+import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
@@ -80,17 +85,11 @@ import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
-import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
 import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
-
-private enum class SavedSubTab(val label: String) {
-    FAVORITES("အကြိုက်ဆုံး"),
-    PLAYLISTS("Playlist"),
-    DOWNLOADS("Offline")
-}
 
 @Composable
 fun SavedScreen(
@@ -100,28 +99,41 @@ fun SavedScreen(
     favoriteTeacherIds: Set<String>,
     playlists: List<Playlist>,
     downloads: List<DownloadRecord>,
+    downloadsById: Map<String, DownloadRecord> = emptyMap(),
     availableStorageBytes: Long,
     currentAudioId: String?,
     isPlaying: Boolean,
+    selectedSection: SavedSection = SavedSection.FAVORITES,
+    onSelectSection: (SavedSection) -> Unit = {},
     bottomPaddingDp: Int,
     onPlayAudio: (DhammaAudio, List<DhammaAudio>) -> Unit,
     onSelectTeacher: (Teacher) -> Unit,
     onToggleFavoriteAudio: (DhammaAudio) -> Unit,
     onToggleFavoriteTeacher: (Teacher) -> Unit,
     onCreatePlaylist: (name: String, desc: String) -> Unit,
+    onRenamePlaylist: (playlistId: String, name: String, desc: String) -> Unit = { _, _, _ -> },
     onDeletePlaylist: (String) -> Unit,
+    onAddToPlaylist: (playlistId: String, audioId: String) -> Unit = { _, _ -> },
+    onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit = { _, _ -> },
     onRemoveFromPlaylist: (playlistId: String, audioId: String) -> Unit,
+    onDownload: (DhammaAudio) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
     onRetryDownload: (DownloadRecord) -> Unit,
     onPauseDownload: (String) -> Unit,
     onPauseAllDownloads: () -> Unit,
+    onResumeAllDownloads: () -> Unit = {},
     onDeleteDownload: (String) -> Unit,
     onDeleteAllDownloads: () -> Unit
 ) {
-    var subTab by remember { mutableStateOf(SavedSubTab.FAVORITES) }
+    val subTab = selectedSection
     var searchQuery by remember { mutableStateOf("") }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var newPlaylistDesc by remember { mutableStateOf("") }
+    var editingPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var editPlaylistName by remember { mutableStateOf("") }
+    var editPlaylistDesc by remember { mutableStateOf("") }
+    var playlistDialogAudio by remember { mutableStateOf<DhammaAudio?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var confirmDeleteSingle by remember { mutableStateOf<DownloadRecord?>(null) }
 
@@ -165,12 +177,15 @@ fun SavedScreen(
     }
     val completedDownloads = remember(downloads) { downloads.filter { it.status == "completed" } }
     val activeDownloads = remember(downloads) { downloads.filter { it.status == "downloading" } }
+    val pausedOrFailedDownloads = remember(downloads) { downloads.filter { it.status == "paused" || it.status == "failed" } }
     val totalDownloadedBytes = remember(completedDownloads) {
         completedDownloads.sumOf { if (it.bytesDownloaded > 0) it.bytesDownloaded else it.totalBytes }
     }
     val offlineQueue = remember(completedDownloads) { completedDownloads.map { it.toDhammaAudio() } }
+    val listState = rememberLazyListState()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -225,24 +240,32 @@ fun SavedScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val tabItems = listOf(
-                        Triple(SavedSubTab.FAVORITES, Icons.Rounded.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
-                        Triple(SavedSubTab.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, playlists.size),
-                        Triple(SavedSubTab.DOWNLOADS, Icons.Rounded.Download, completedDownloads.size)
+                        Triple(SavedSection.FAVORITES, Icons.Rounded.Favorite, favoriteAudioIds.size + favoriteTeacherIds.size),
+                        Triple(SavedSection.PLAYLISTS, Icons.AutoMirrored.Rounded.QueueMusic, playlists.size),
+                        Triple(SavedSection.DOWNLOADS, Icons.Rounded.Download, completedDownloads.size)
                     )
                     tabItems.forEach { (tab, icon, count) ->
                         val active = subTab == tab
-                        val lipColor = if (active) PrimaryBaseShadow else Color.Transparent
+                        val lipColor = when {
+                            !active -> Color.Transparent
+                            isDark -> PrimaryBaseShadow
+                            else -> Color(0xFF2B9BB0)
+                        }
                         val capGrad = if (active) {
-                            listOf(PrimaryCapHighlight, DeepTealPrimary)
+                            listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
                         } else {
                             listOf(Color.Transparent, Color.Transparent)
                         }
                         val iconTint = when {
-                            active -> Color.White
+                            active -> InkCharcoal
                             isDark -> SageMintAccent.copy(alpha = 0.85f)
-                            else -> DeepTealPrimary
+                            else -> InkCharcoal
                         }
-                        val labelColor = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        val labelColor = when {
+                            active -> InkCharcoal
+                            isDark -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> InkCharcoal
+                        }
 
                         Box(
                             modifier = Modifier
@@ -269,7 +292,7 @@ fun SavedScreen(
                                             Modifier
                                         }
                                     )
-                                    .clickable { subTab = tab }
+                                    .clickable { onSelectSection(tab) }
                                     .padding(horizontal = 6.dp)
                                     .testTag("saved_tab_${tab.name.lowercase()}"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +331,7 @@ fun SavedScreen(
         }
 
         when (subTab) {
-            SavedSubTab.FAVORITES -> {
+            SavedSection.FAVORITES -> {
                 if (favTeachers.isEmpty() && favAudios.isEmpty()) {
                     item(key = "fav_empty") {
                         EmptySavedCard(
@@ -330,10 +353,13 @@ fun SavedScreen(
                             key = { "fav_t_${it.id}" },
                             contentType = { "fav_teacher_row" }
                         ) { teacher ->
+                            val itemKey = "fav_t_${teacher.id}"
                             DhammaEmbossedCard(
                                 shapeRadius = 16.dp,
                                 onClick = { onSelectTeacher(teacher) },
-                                modifier = Modifier.padding(bottom = 10.dp)
+                                modifier = Modifier
+                                    .dhammaSmoothScrollCard(listState, itemKey)
+                                    .padding(bottom = 10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -395,19 +421,26 @@ fun SavedScreen(
                             key = { "fav_a_${it.id}" },
                             contentType = { "fav_audio_row" }
                         ) { audio ->
+                            val itemKey = "fav_a_${audio.id}"
                             val active = currentAudioId == audio.id
                             DhammaEmbossedCard(
                                 shapeRadius = 17.dp,
                                 highlighted = active,
-                                modifier = Modifier.padding(bottom = 11.dp)
+                                modifier = Modifier
+                                    .dhammaSmoothScrollCard(listState, itemKey)
+                                    .padding(bottom = 11.dp)
                             ) {
                                 AudioTrackRow(
                                     audio = audio,
                                     isActive = active,
                                     isPlaying = isPlaying,
                                     isFavorite = true,
+                                    downloadRecord = downloadsById[audio.id],
                                     onPlay = { onPlayAudio(audio, favAudios) },
-                                    onToggleFavorite = { onToggleFavoriteAudio(audio) }
+                                    onToggleFavorite = { onToggleFavoriteAudio(audio) },
+                                    onDownload = { onDownload(audio) },
+                                    onCancelDownload = { onCancelDownload(audio.id) },
+                                    onAddToPlaylist = { playlistDialogAudio = audio }
                                 )
                             }
                         }
@@ -415,7 +448,7 @@ fun SavedScreen(
                 }
             }
 
-            SavedSubTab.PLAYLISTS -> {
+            SavedSection.PLAYLISTS -> {
                 item(key = "pl_create_btn") {
                     DhammaRaisedButton(
                         text = "Playlist အသစ် ဖန်တီးရန်",
@@ -441,12 +474,15 @@ fun SavedScreen(
                         key = { "pl_${it.id}" },
                         contentType = { "playlist_card" }
                     ) { pl ->
+                        val itemKey = "pl_${pl.id}"
                         val tracks = remember(pl.audioIds, savedAudioCache) {
                             pl.audioIds.mapNotNull { savedAudioCache[it] }
                         }
                         DhammaEmbossedCard(
                             shapeRadius = 18.dp,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier
+                                .dhammaSmoothScrollCard(listState, itemKey)
+                                .padding(bottom = 12.dp)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
@@ -468,6 +504,16 @@ fun SavedScreen(
                                             IconButton(onClick = { onPlayAudio(tracks.first(), tracks) }) {
                                                 Icon(Icons.Rounded.PlayArrow, contentDescription = "ဖွင့်ရန်", tint = MaterialTheme.colorScheme.primary)
                                             }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                editingPlaylist = pl
+                                                editPlaylistName = pl.name
+                                                editPlaylistDesc = pl.description
+                                            },
+                                            modifier = Modifier.testTag("rename_playlist_${pl.id}")
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Playlist အမည်ပြင်ရန်", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         IconButton(onClick = { onDeletePlaylist(pl.id) }) {
                                             Icon(Icons.Rounded.Delete, contentDescription = "Playlist ဖျက်ရန်", tint = MaterialTheme.colorScheme.error)
@@ -507,7 +553,7 @@ fun SavedScreen(
                 }
             }
 
-            SavedSubTab.DOWNLOADS -> {
+            SavedSection.DOWNLOADS -> {
                 item(key = "storage_card") {
                     DhammaEmbossedCard(
                         shapeRadius = 18.dp,
@@ -540,7 +586,7 @@ fun SavedScreen(
                                     }
                                 }
                             }
-                            if (activeDownloads.isNotEmpty() || downloads.isNotEmpty()) {
+                            if (activeDownloads.isNotEmpty() || pausedOrFailedDownloads.isNotEmpty() || downloads.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (activeDownloads.isNotEmpty()) {
                                         DhammaEmbossedSecondaryButton(
@@ -548,6 +594,16 @@ fun SavedScreen(
                                             icon = Icons.Rounded.Pause,
                                             text = "အားလုံးရပ်",
                                             modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pausedOrFailedDownloads.isNotEmpty()) {
+                                        DhammaEmbossedSecondaryButton(
+                                            onClick = onResumeAllDownloads,
+                                            icon = Icons.Rounded.PlayArrow,
+                                            text = "အားလုံးဆက်လုပ်",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("saved_resume_all_downloads_button")
                                         )
                                     }
                                     if (downloads.isNotEmpty()) {
@@ -607,6 +663,7 @@ fun SavedScreen(
                         key = { "dl_${it.audioId}" },
                         contentType = { "download_row" }
                     ) { rec ->
+                        val itemKey = "dl_${rec.audioId}"
                         val isDone = rec.status == "completed"
                         val isDownloading = rec.status == "downloading"
                         val isFailed = rec.status == "failed"
@@ -617,7 +674,9 @@ fun SavedScreen(
                             onClick = if (isDone) {
                                 { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }
                             } else null,
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            modifier = Modifier
+                                .dhammaSmoothScrollCard(listState, itemKey)
+                                .padding(bottom = 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -739,6 +798,67 @@ fun SavedScreen(
                 TextButton(onClick = { showCreatePlaylist = false }) {
                     Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        )
+    }
+
+    editingPlaylist?.let { pl ->
+        AlertDialog(
+            onDismissRequest = { editingPlaylist = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Playlist အမည်ပြင်ရန်") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editPlaylistName,
+                        onValueChange = { editPlaylistName = it },
+                        label = { Text("Playlist အမည်") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rename_playlist_name_input")
+                    )
+                    OutlinedTextField(
+                        value = editPlaylistDesc,
+                        onValueChange = { editPlaylistDesc = it },
+                        label = { Text("အကြောင်းအရာ (ရွေးချယ်ရန်)") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                DhammaRaisedButton(
+                    text = "သိမ်းဆည်းမည်",
+                    icon = Icons.Rounded.Edit,
+                    onClick = {
+                        onRenamePlaylist(pl.id, editPlaylistName, editPlaylistDesc)
+                        editingPlaylist = null
+                    },
+                    enabled = editPlaylistName.trim().isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPlaylist = null }) {
+                    Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    playlistDialogAudio?.let { target ->
+        AddToPlaylistDialog(
+            audio = target,
+            playlists = playlists,
+            onDismiss = { playlistDialogAudio = null },
+            onAddToExisting = { plId ->
+                onAddToPlaylist(plId, target.id)
+                playlistDialogAudio = null
+            },
+            onCreateAndAdd = { name ->
+                onCreatePlaylistWithAudio(name, target.id)
+                playlistDialogAudio = null
             }
         )
     }

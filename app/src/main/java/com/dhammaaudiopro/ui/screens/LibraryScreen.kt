@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,8 +28,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
@@ -55,21 +54,32 @@ import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
+import com.dhammaaudiopro.data.model.Teacher
+import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
 import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
+import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaPlayOrb
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.SacredIconBadge
+import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.LibraryUiState
+
+private data class MatchedSearchCategory(
+    val id: String,
+    val name: String,
+    val subtitle: String
+)
 
 @Composable
 fun LibraryScreen(
@@ -96,7 +106,9 @@ fun LibraryScreen(
     onCancelDownload: (String) -> Unit,
     onAddToPlaylist: (playlistId: String, audioId: String) -> Unit,
     onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit,
-    onBackToHome: (() -> Unit)? = null
+    onBackToHome: (() -> Unit)? = null,
+    allSayadaws: List<Teacher> = emptyList(),
+    onSelectTeacher: (Teacher) -> Unit = {}
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -114,6 +126,52 @@ fun LibraryScreen(
 
     val activeCategoryLabel = remember(allCategoryChips, state.categoryId) {
         allCategoryChips.firstOrNull { it.first == state.categoryId }?.second ?: "တရားတော်များ"
+    }
+
+    val matchedCategories = remember(state.query, categories) {
+        val clean = state.query.trim()
+        if (clean.isEmpty()) {
+            emptyList()
+        } else {
+            val expanded = BilingualSearchMap.expandSearchQuery(clean)
+            buildList {
+                DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
+                    val hay = BilingualSearchMap.normalizeForSearch("${s.name} ${s.slug} ${s.subtitle} ${s.keyword}")
+                    if (BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))) {
+                        add(MatchedSearchCategory(s.id, s.name, s.subtitle))
+                    }
+                }
+                categories.forEach { c ->
+                    val hay = BilingualSearchMap.normalizeForSearch("${c.name} ${c.slug} ${c.description}")
+                    if (BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))) {
+                        add(
+                            MatchedSearchCategory(
+                                id = c.id,
+                                name = c.name,
+                                subtitle = if (c.audioCount > 0) "${formatNumber(c.audioCount)} ပုဒ်" else "တရားအမျိုးအစား"
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val matchedTeachers = remember(state.query, allSayadaws) {
+        val clean = state.query.trim()
+        if (clean.isEmpty()) {
+            emptyList()
+        } else {
+            val expanded = BilingualSearchMap.expandSearchQuery(clean)
+            allSayadaws.asSequence()
+                .filter { t ->
+                    val hay = BilingualSearchMap.normalizeForSearch("${t.name} ${t.englishSlug} ${t.bio}")
+                    BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))
+                }
+                .sortedByDescending { it.audioCount }
+                .take(10)
+                .toList()
+        }
     }
 
     LaunchedEffect(listState, state.categoryId, state.items.size, state.total, state.isLoading) {
@@ -228,12 +286,29 @@ fun LibraryScreen(
             }
         }
 
+        // Tactile 3D Universal Search Bar right under top header (searches across all categories, Sayadaws & talks)
+        item(key = "search") {
+            DhammaSearchBar(
+                value = state.query,
+                onValueChange = onQueryChange,
+                placeholder = "အမျိုးအစားအားလုံး · ဆရာတော် · တရားအမည် ရှာဖွေပါ...",
+                onSubmit = {
+                    onSubmitSearch(state.query)
+                    keyboard?.hide()
+                },
+                testTag = "library_search_input",
+                modifier = Modifier.padding(bottom = 14.dp)
+            )
+        }
+
         // Dedicated Category Sanctuary Spotlight Card when a category is opened
         if (state.categoryId != "all" && state.categoryId != "cat-paritta") {
             item(key = "category_spotlight") {
                 DhammaEmbossedCard(
                     shapeRadius = 18.dp,
-                    modifier = Modifier.padding(bottom = 14.dp)
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(listState, "category_spotlight")
+                        .padding(bottom = 14.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -279,21 +354,7 @@ fun LibraryScreen(
             }
         }
 
-        // Tactile 3D Search Bar
         if (state.categoryId != "cat-paritta") {
-            item(key = "search") {
-                DhammaSearchBar(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    placeholder = "တရားအမည် (သို့) ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...",
-                    onSubmit = {
-                        onSubmitSearch(state.query)
-                        keyboard?.hide()
-                    },
-                    testTag = "library_search_input",
-                    modifier = Modifier.padding(bottom = 14.dp)
-                )
-            }
 
             // Topic quick filters
             item(key = "topics") {
@@ -303,16 +364,12 @@ fun LibraryScreen(
                 ) {
                     items(DhammaCatalogConstants.TOPIC_FILTERS, key = { it.label }) { topic ->
                         val selected = state.query.equals(topic.query, ignoreCase = true)
-                        FilterChip(
+                        DhammaEmbossedFilterPill(
+                            label = topic.label,
                             selected = selected,
                             onClick = {
                                 if (selected) onQueryChange("") else onSubmitSearch(topic.query)
-                            },
-                            label = { Text(topic.label, style = MaterialTheme.typography.labelMedium) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                            }
                         )
                     }
                 }
@@ -359,14 +416,10 @@ fun LibraryScreen(
             ) {
                 items(allCategoryChips, key = { it.first }) { (id, label) ->
                     val selected = state.categoryId == id
-                    FilterChip(
+                    DhammaEmbossedFilterPill(
+                        label = label,
                         selected = selected,
                         onClick = { onCategoryChange(id) },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
                         modifier = Modifier.testTag("lib_cat_$id")
                     )
                 }
@@ -404,6 +457,114 @@ fun LibraryScreen(
             }
         }
 
+        // Matching Categories across all 13 Dhamma categories during search
+        if (state.query.isNotBlank() && matchedCategories.isNotEmpty()) {
+            item(key = "search_matched_categories") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
+                    Text(
+                        text = "ကိုက်ညီသော တရားအမျိုးအစားများ (${matchedCategories.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(matchedCategories, key = { "srch_cat_${it.id}" }) { cat ->
+                            DhammaEmbossedCard(
+                                shapeRadius = 16.dp,
+                                onClick = {
+                                    onQueryChange("")
+                                    onCategoryChange(cat.id)
+                                },
+                                modifier = Modifier.testTag("search_result_cat_${cat.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    SacredIconBadge(
+                                        icon = categoryIconForKey(cat.id),
+                                        tone = BadgeTone.TEAL,
+                                        size = 34.dp,
+                                        iconSize = 17.dp
+                                    )
+                                    Column {
+                                        Text(
+                                            text = cat.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = cat.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Matching Sayadaws during search
+        if (state.query.isNotBlank() && matchedTeachers.isNotEmpty()) {
+            item(key = "search_matched_teachers") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
+                    Text(
+                        text = "ကိုက်ညီသော ဆရာတော်ကြီးများ (${matchedTeachers.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(matchedTeachers, key = { "srch_t_${it.id}" }) { teacher ->
+                            DhammaEmbossedCard(
+                                shapeRadius = 16.dp,
+                                onClick = { onSelectTeacher(teacher) },
+                                modifier = Modifier.testTag("search_result_teacher_${teacher.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    TeacherAvatar(
+                                        name = teacher.name,
+                                        photoUrl = teacher.photoUrl,
+                                        size = 38.dp
+                                    )
+                                    Column {
+                                        Text(
+                                            text = teacher.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.width(150.dp)
+                                        )
+                                        Text(
+                                            text = "${formatNumber(teacher.audioCount)} ပုဒ်",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Content: Paritta 11 OR Audio List/Grid
         if (state.categoryId == "cat-paritta") {
             parittaSectionItems(
@@ -435,7 +596,7 @@ fun LibraryScreen(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
-        } else if (state.items.isEmpty()) {
+        } else if (state.items.isEmpty() && matchedCategories.isEmpty() && matchedTeachers.isEmpty()) {
             item(key = "empty") {
                 DhammaEmbossedCard(
                     shapeRadius = 18.dp,
@@ -475,9 +636,11 @@ fun LibraryScreen(
                 contentType = { "audio_grid_row" }
             ) { rowIdx ->
                 val pair = rows[rowIdx]
+                val rowKey = "grid_${pair.first().id}"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .dhammaSmoothScrollCard(listState, rowKey)
                         .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -543,11 +706,14 @@ fun LibraryScreen(
                 key = { "audio_${it.id}" },
                 contentType = { "audio_row" }
             ) { audio ->
+                val itemKey = "audio_${audio.id}"
                 val active = currentAudioId == audio.id
                 DhammaEmbossedCard(
                     shapeRadius = 17.dp,
                     highlighted = active,
-                    modifier = Modifier.padding(bottom = 11.dp)
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(listState, itemKey)
+                        .padding(bottom = 11.dp)
                 ) {
                     AudioTrackRow(
                         audio = audio,

@@ -649,13 +649,17 @@ class DhammaRepository(
                 return@withLock cachedSearchIndex
             }
             val slugsById = catalogDao.loadSayadawSlugs().associate { it.id to it.englishSlug }
+            val catMetaById = DhammaCatalogConstants.CANONICAL_CATEGORIES.associate {
+                it.id to "${it.name} ${it.slug} ${it.description}"
+            }
             val rows = catalogDao.loadAudioSearchIndexRows()
             val built = rows.map { row ->
                 val titleNorm = BilingualSearchMap.normalizeForSearch(row.title)
                 val teacherNorm = BilingualSearchMap.normalizeForSearch(row.sayadawName)
                 val slug = slugsById[row.sayadawId].orEmpty()
+                val catExtra = catMetaById[row.categoryId].orEmpty()
                 val allNorm = BilingualSearchMap.normalizeForSearch(
-                    "${row.title} ${row.sayadawName} $slug ${row.section.orEmpty()} ${row.categoryName} ${row.sourceName} ${row.searchBlob}"
+                    "${row.title} ${row.sayadawName} $slug ${row.section.orEmpty()} ${row.categoryName} $catExtra ${row.sourceName} ${row.searchBlob}"
                 )
                 IndexedAudioEntry(
                     id = row.id,
@@ -958,6 +962,20 @@ class DhammaRepository(
             )
             playlistDao.upsert(entity)
             entity.toModel()
+        }
+
+    suspend fun renamePlaylist(playlistId: String, name: String, description: String): Playlist? =
+        withContext(Dispatchers.IO) {
+            val clean = name.trim().take(120)
+            if (clean.isEmpty()) return@withContext null
+            val existing = playlistDao.getById(playlistId) ?: return@withContext null
+            val updated = existing.copy(
+                name = clean,
+                description = description.trim().take(400),
+                updatedAt = System.currentTimeMillis()
+            )
+            playlistDao.upsert(updated)
+            updated.toModel()
         }
 
     suspend fun deletePlaylist(playlistId: String) = withContext(Dispatchers.IO) {

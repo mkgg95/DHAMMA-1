@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Spa
@@ -112,7 +114,6 @@ import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.luminance
 import com.dhammaaudiopro.ui.theme.BannerCoolWhite
 import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
@@ -132,6 +133,7 @@ import com.dhammaaudiopro.ui.theme.EmeraldDone
 import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
 import com.dhammaaudiopro.ui.theme.ForestGreenDeep
 import com.dhammaaudiopro.ui.theme.HeroBorderTeal
+import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
@@ -170,16 +172,107 @@ fun formatNumber(value: Int): String = NumberFormat.getNumberInstance(Locale.US)
 
 @DrawableRes
 fun coverDrawableForCategory(categoryIdOrSlug: String): Int {
-    val key = categoryIdOrSlug.lowercase()
+    val key = categoryIdOrSlug.trim().lowercase()
     return when {
-        key.contains("paritta") || key.contains("mangala") || key.contains("ratana") ||
-            key.contains("metta") || key.contains("dhammacakka") || key.contains("daily") ->
-            R.drawable.bg_shwedagon_pagoda
-        key.contains("vipassana") || key.contains("meditation") || key.contains("satipatthana") ||
-            key.contains("retreat") ->
-            R.drawable.bg_bagan_pagodas
-        else -> R.drawable.bg_mahamuni_pagoda
+        key.contains("abhidhamma") || key.contains("အဘိဓမ္မာ") -> R.drawable.cover_abhidhamma_palm
+        key.contains("meditation") || key.contains("တရားထိုင်") || key.contains("သမထ") -> R.drawable.cover_vipassana_hall
+        key.contains("vipassana") || key.contains("ဝိပဿနာ") -> R.drawable.featured_dhamma_banner
+        key.contains("magga") || key.contains("phala") || key.contains("မဂ်ဖိုလ်") ||
+            key.contains("metta") || key.contains("မေတ္တ") -> R.drawable.dhamma_lotus_emblem
+        key.contains("satipatthana") || key.contains("သတိပဋ္ဌာန်") -> R.drawable.bg_bagan_pagodas
+        key.contains("retreat") || key.contains("တရားစခန်း") -> R.drawable.img_pagoda_kyaiktiyo
+        key.contains("daily") || key.contains("နေ့စဉ်") -> R.drawable.img_pagoda_shwezigon
+        key.contains("dhammacakka") || key.contains("ဓမ္မစကြာ") -> R.drawable.img_pagoda_kuthodaw
+        key.contains("mangala") || key.contains("မင်္ဂလ") -> R.drawable.img_pagoda_sule
+        key.contains("ratana") || key.contains("ရတန") ||
+            key.contains("discourse") || key.contains("တရားပွဲ") -> R.drawable.bg_mahamuni_pagoda
+        else -> R.drawable.bg_shwedagon_pagoda
     }
+}
+
+fun coverBannerAlignmentForDrawable(@DrawableRes photoRes: Int): Alignment {
+    return when (photoRes) {
+        R.drawable.bg_shwedagon_pagoda,
+        R.drawable.bg_mahamuni_pagoda,
+        R.drawable.img_pagoda_kuthodaw,
+        R.drawable.img_pagoda_kyaiktiyo,
+        R.drawable.img_pagoda_shwezigon,
+        R.drawable.img_pagoda_sule -> BiasAlignment(0f, -0.35f)
+        R.drawable.bg_bagan_pagodas -> BiasAlignment(0f, 0.05f)
+        R.drawable.cover_vipassana_hall -> BiasAlignment(0f, 0.15f)
+        else -> Alignment.Center
+    }
+}
+
+/**
+ * Draw-phase scroll depth effect on LazyColumn items (zero extra recompositions/relayouts per frame).
+ */
+fun Modifier.dhammaSmoothScrollCard(
+    listState: LazyListState,
+    itemKey: Any
+): Modifier = this.graphicsLayer {
+    val layoutInfo = listState.layoutInfo
+    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        ?: return@graphicsLayer
+    val itemSize = itemInfo.size.coerceAtLeast(1)
+    val start = layoutInfo.viewportStartOffset
+    val end = layoutInfo.viewportEndOffset
+    val viewportSpan = (end - start).coerceAtLeast(1)
+    val itemEnd = itemInfo.offset + itemSize
+
+    // Tall items (> 80% of viewport) stay steady without shrinking near edges
+    if (itemSize > viewportSpan * 0.8f && itemInfo.offset <= start + 48 && itemEnd >= end - 48) {
+        return@graphicsLayer
+    }
+
+    val edgeVisibility = when {
+        itemInfo.offset <= start && itemEnd >= end -> 1f
+        itemInfo.offset < start -> (itemEnd - start).toFloat() / itemSize.toFloat()
+        itemEnd > end -> (end - itemInfo.offset).toFloat() / itemSize.toFloat()
+        else -> 1f
+    }.coerceIn(0f, 1f)
+
+    // Smoothstep curve eliminates sudden velocity snaps at edges
+    val eased = edgeVisibility * edgeVisibility * (3f - 2f * edgeVisibility)
+    val scale = 0.965f + 0.035f * eased
+    scaleX = scale
+    scaleY = scale
+    alpha = 0.88f + 0.12f * eased
+    val viewportCenter = (start + end) * 0.5f
+    val itemCenter = itemInfo.offset + itemSize * 0.5f
+    translationY = if (itemCenter >= viewportCenter) {
+        (1f - eased) * 10f
+    } else {
+        -(1f - eased) * 6f
+    }
+}
+
+/**
+ * Draw-phase horizontal scroll ease on LazyRow cards for fluid swipe feel without stealing gestures.
+ */
+fun Modifier.dhammaSmoothRowCard(
+    rowState: LazyListState,
+    itemKey: Any
+): Modifier = this.graphicsLayer {
+    val layoutInfo = rowState.layoutInfo
+    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        ?: return@graphicsLayer
+    val itemSize = itemInfo.size.coerceAtLeast(1)
+    val start = layoutInfo.viewportStartOffset
+    val end = layoutInfo.viewportEndOffset
+    val itemEnd = itemInfo.offset + itemSize
+
+    val edgeVisibility = when {
+        itemInfo.offset < start -> (itemEnd - start).toFloat() / itemSize.toFloat()
+        itemEnd > end -> (end - itemInfo.offset).toFloat() / itemSize.toFloat()
+        else -> 1f
+    }.coerceIn(0f, 1f)
+
+    val eased = edgeVisibility * edgeVisibility * (3f - 2f * edgeVisibility)
+    val scale = 0.96f + 0.04f * eased
+    scaleX = scale
+    scaleY = scale
+    alpha = 0.90f + 0.10f * eased
 }
 
 private val MYANMAR_PAGODA_DRAWABLES = intArrayOf(
@@ -440,23 +533,23 @@ fun DhammaEmbossedCard(
     }
 
     val lipColor = when {
-        highlighted -> PrimaryBaseShadow.copy(alpha = if (isDark) 0.85f else 0.45f)
+        highlighted -> if (isDark) PrimaryBaseShadow.copy(alpha = 0.85f) else Color(0xFF47B1C4)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capBrush = remember(isDark, highlighted) {
         val colors = when {
             highlighted && isDark -> listOf(Color(0xFF21424E), ClayMidnightSurface)
-            highlighted -> listOf(Color.White, Color(0xFFE1F5FB))
+            highlighted -> listOf(Color(0xFFFFFFFF), Color(0xFFE2F8FC), Color(0xFFCFF2F9))
             isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-            else -> listOf(Color.White, SecondaryCapBottom.copy(alpha = 0.88f))
+            else -> listOf(Color.White, Color(0xFFF6F8FF), SecondaryCapBottom)
         }
         Brush.verticalGradient(colors)
     }
     val borderBrush = remember(isDark, highlighted, outlineColor) {
         Brush.verticalGradient(
             listOf(
-                if (highlighted) PrimaryCapHighlight else Color.White.copy(alpha = if (isDark) 0.08f else 0.98f),
+                if (highlighted) Color.White.copy(alpha = if (isDark) 0.35f else 0.98f) else Color.White.copy(alpha = if (isDark) 0.10f else 0.98f),
                 if (highlighted) HeroBorderTeal else outlineColor
             )
         )
@@ -466,7 +559,7 @@ fun DhammaEmbossedCard(
     val pressed = if (interactionSource != null) interactionSource.collectIsPressedAsState().value else false
     val pressDp = if (onClick != null) {
         animateFloatAsState(
-            targetValue = if (pressed) 2.5f else 0f,
+            targetValue = if (pressed) 2.8f else 0f,
             animationSpec = spring(stiffness = Spring.StiffnessMedium),
             label = "cardPress"
         ).value
@@ -477,7 +570,7 @@ fun DhammaEmbossedCard(
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (pressed) 2.dp else if (highlighted) 10.dp else 7.dp,
+                elevation = if (pressed) 2.dp else if (highlighted) 12.dp else 9.dp,
                 shape = outerShape,
                 clip = false
             )
@@ -487,12 +580,18 @@ fun DhammaEmbossedCard(
     ) {
         Box(
             modifier = Modifier
-                .padding(bottom = 3.dp)
-                .then(if (pressDp != 0f) Modifier.offset(y = pressDp.dp) else Modifier)
+                .padding(bottom = if (isDark) 3.dp else 4.5.dp)
+                .then(
+                    if (onClick != null) {
+                        Modifier.graphicsLayer { translationY = pressDp.dp.toPx() }
+                    } else {
+                        Modifier
+                    }
+                )
                 .clip(capShape)
                 .background(capBrush)
                 .border(
-                    width = if (highlighted) 1.3.dp else 1.dp,
+                    width = if (highlighted) 1.4.dp else 1.2.dp,
                     brush = borderBrush,
                     shape = capShape
                 )
@@ -589,37 +688,38 @@ fun AnimatedActionIconTile(
     )
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        highlighted -> PrimaryBaseShadow
+        highlighted -> if (isDark) PrimaryBaseShadow else Color(0xFF43B4C7)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val topGrad = when {
-        highlighted -> listOf(PrimaryCapHighlight, DeepTealPrimary)
+        highlighted && isDark -> listOf(PrimaryCapHighlight, DeepTealPrimary)
+        highlighted -> listOf(Color(0xFFBDF7FD), Color(0xFF67DDE9))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-        else -> listOf(Color.White, SecondaryCapBottom)
+        else -> listOf(Color.White, Color(0xFFE7ECFD))
     }
     val borderBrush = Brush.verticalGradient(
         listOf(
-            if (highlighted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = if (isDark) 0.22f else 0.96f),
-            if (highlighted) PrimaryBaseShadow else MaterialTheme.colorScheme.outline
+            Color.White.copy(alpha = if (isDark && !highlighted) 0.22f else 0.96f),
+            if (highlighted) lipColor else MaterialTheme.colorScheme.outline
         )
     )
 
     Box(
         modifier = modifier
             .size(size)
-            .shadow(elevation = if (pressed) 2.dp else 8.dp, shape = RoundedCornerShape(16.dp), clip = false)
+            .shadow(elevation = if (pressed) 2.dp else 9.dp, shape = RoundedCornerShape(16.dp), clip = false)
             .clip(RoundedCornerShape(16.dp))
             .background(lipColor)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 3.5.dp)
-                .offset(y = pressDp.dp)
+                .padding(bottom = 4.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(RoundedCornerShape(15.dp))
                 .background(Brush.verticalGradient(topGrad))
-                .border(1.dp, borderBrush, RoundedCornerShape(15.dp))
+                .border(1.3.dp, borderBrush, RoundedCornerShape(15.dp))
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -632,7 +732,7 @@ fun AnimatedActionIconTile(
 }
 
 /**
- * 3D Claymorphic Primary Pill CTA matching the Pixar UI Kit "Primary Button ->" & "Gradient" buttons.
+ * 3D Claymorphic Primary Pill CTA matching the glossy 3D pastel clay buttons with crisp black text.
  */
 @Composable
 fun DhammaRaisedButton(
@@ -648,36 +748,41 @@ fun DhammaRaisedButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressDp by animateFloatAsState(
-        targetValue = if (pressed && enabled) 2.5f else 0f,
+        targetValue = if (pressed && enabled) 2.8f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "raisedBtnPress"
     )
-    val shape = RoundedCornerShape(18.dp)
-    val capShape = RoundedCornerShape(17.dp)
+    val shape = RoundedCornerShape(19.dp)
+    val capShape = RoundedCornerShape(18.dp)
     val alphaMod = if (enabled) 1f else 0.55f
 
     val lipColor = when {
-        isDestructive -> Color(0xFF991B1B)
-        useWarmGradient -> Color(0xFFB45309)
-        else -> PrimaryBaseShadow
+        isDestructive -> Color(0xFFB91C1C)
+        useWarmGradient -> Color(0xFFD67E8C)
+        else -> Color(0xFF2B9BB0)
     }
     val capBrush = when {
         isDestructive -> Brush.verticalGradient(
-            listOf(Color(0xFFF87171).copy(alpha = alphaMod), Color(0xFFDC2626).copy(alpha = alphaMod))
+            listOf(Color(0xFFFCA5A5).copy(alpha = alphaMod), Color(0xFFEF4444).copy(alpha = alphaMod))
         )
-        useWarmGradient -> Brush.horizontalGradient(
-            listOf(ClayOrangeAccent.copy(alpha = alphaMod), ClayPinkAccent.copy(alpha = alphaMod))
+        useWarmGradient -> Brush.verticalGradient(
+            listOf(Color(0xFFFFF6D6).copy(alpha = alphaMod), Color(0xFFFDB7BF).copy(alpha = alphaMod))
         )
         else -> Brush.verticalGradient(
-            listOf(PrimaryCapHighlight.copy(alpha = alphaMod), DeepTealPrimary.copy(alpha = alphaMod))
+            listOf(
+                Color(0xFFBDF7FD).copy(alpha = alphaMod),
+                Color(0xFF6FE4EE).copy(alpha = alphaMod),
+                Color(0xFF45C6D8).copy(alpha = alphaMod)
+            )
         )
     }
+    val contentTint = if (isDestructive) Color.White else InkCharcoal
 
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .shadow(
-                elevation = if (!enabled) 0.dp else if (pressed) 2.dp else 10.dp,
+                elevation = if (!enabled) 0.dp else if (pressed) 2.dp else 11.dp,
                 shape = shape,
                 clip = false
             )
@@ -687,16 +792,16 @@ fun DhammaRaisedButton(
     ) {
         Row(
             modifier = Modifier
-                .padding(bottom = 4.dp)
-                .offset(y = pressDp.dp)
+                .padding(bottom = 4.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(capShape)
                 .background(capBrush)
                 .border(
-                    1.dp,
+                    1.4.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            lipColor.copy(alpha = 0.50f)
+                            Color.White.copy(alpha = 0.92f),
+                            lipColor.copy(alpha = 0.55f)
                         )
                     ),
                     capShape
@@ -715,7 +820,7 @@ fun DhammaRaisedButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = contentTint,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(7.dp))
@@ -723,7 +828,7 @@ fun DhammaRaisedButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = contentTint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -732,7 +837,7 @@ fun DhammaRaisedButton(
 }
 
 /**
- * 3D Claymorphic Cloud-White Secondary Pill matching the Pixar UI Kit "Secondary" / "Ghost Button".
+ * 3D Claymorphic Frosted-Pearl Secondary Pill with crisp black text in light mode.
  */
 @Composable
 fun DhammaEmbossedSecondaryButton(
@@ -749,7 +854,7 @@ fun DhammaEmbossedSecondaryButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressDp by animateFloatAsState(
-        targetValue = if (pressed && enabled) 2f else 0f,
+        targetValue = if (pressed && enabled) 2.5f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "secBtnPress"
     )
@@ -758,19 +863,19 @@ fun DhammaEmbossedSecondaryButton(
     val capGrad = if (isDark) {
         listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
-        listOf(Color.White, SecondaryCapBottom)
+        listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
     }
-    val resolvedIconTint = iconTint ?: if (isDark) SageMintAccent else DeepTealPrimary
-    val resolvedTextColor = textColor ?: if (isDark) Color.White else DeepTealPrimary
-    val shape = RoundedCornerShape(18.dp)
-    val capShape = RoundedCornerShape(17.dp)
+    val resolvedIconTint = iconTint ?: if (isDark) SageMintAccent else InkCharcoal
+    val resolvedTextColor = textColor ?: if (isDark) Color.White else InkCharcoal
+    val shape = RoundedCornerShape(19.dp)
+    val capShape = RoundedCornerShape(18.dp)
     val alphaMod = if (enabled) 1f else 0.55f
 
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .shadow(
-                elevation = if (!enabled) 0.dp else if (pressed) 2.dp else 7.dp,
+                elevation = if (!enabled) 0.dp else if (pressed) 2.dp else 9.dp,
                 shape = shape,
                 clip = false
             )
@@ -780,15 +885,15 @@ fun DhammaEmbossedSecondaryButton(
     ) {
         Row(
             modifier = Modifier
-                .padding(bottom = 3.5.dp)
-                .offset(y = pressDp.dp)
+                .padding(bottom = 4.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(capShape)
                 .background(Brush.verticalGradient(capGrad))
                 .border(
-                    1.dp,
+                    1.3.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (isDark) 0.09f else 0.98f),
+                            Color.White.copy(alpha = if (isDark) 0.12f else 0.98f),
                             MaterialTheme.colorScheme.outline
                         )
                     ),
@@ -818,7 +923,7 @@ fun DhammaEmbossedSecondaryButton(
             if (!text.isNullOrEmpty()) {
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = resolvedTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -829,7 +934,87 @@ fun DhammaEmbossedSecondaryButton(
 }
 
 /**
- * 3D Midnight-Navy Clay Search Pill matching the Pixar UI Kit dark Search bar.
+ * 3D Claymorphic Filter Pill for category/topic filters with crisp black text in light mode.
+ */
+@Composable
+fun DhammaEmbossedFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 2f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "pillPress"
+    )
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val lipColor = when {
+        selected -> if (isDark) PrimaryBaseShadow else Color(0xFF2B9BB0)
+        isDark -> ClayMidnightLip
+        else -> SecondaryBaseLip
+    }
+    val capGrad = when {
+        selected -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
+        isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
+        else -> listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
+    }
+    val labelInk = when {
+        selected -> InkCharcoal
+        isDark -> Color(0xFFE5EDF3)
+        else -> InkCharcoal
+    }
+    val outerShape = RoundedCornerShape(16.dp)
+    val capShape = RoundedCornerShape(15.dp)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .shadow(elevation = if (pressed) 2.dp else if (selected) 7.dp else 5.dp, shape = outerShape, clip = false)
+            .clip(outerShape)
+            .background(lipColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(bottom = 3.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
+                .clip(capShape)
+                .background(Brush.verticalGradient(capGrad))
+                .border(
+                    1.2.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDark && !selected) 0.14f else 0.96f),
+                            lipColor.copy(alpha = 0.55f)
+                        )
+                    ),
+                    capShape
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                ),
+                color = labelInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * 3D Claymorphic Frosted Search Pill.
  */
 @Composable
 fun DhammaSearchBar(
@@ -843,20 +1028,20 @@ fun DhammaSearchBar(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hasQuery = value.isNotEmpty()
     val lipColor = when {
-        hasQuery -> PrimaryBaseShadow
+        hasQuery -> Color(0xFF2B9BB0)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capGrad = if (isDark) {
         listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
-        listOf(Color.White, SecondaryCapBottom)
+        listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
     }
     val borderBrush = Brush.verticalGradient(
         listOf(
             when {
-                hasQuery -> SageMintAccent.copy(alpha = 0.85f)
-                isDark -> Color.White.copy(alpha = 0.09f)
+                hasQuery -> Color.White.copy(alpha = 0.96f)
+                isDark -> Color.White.copy(alpha = 0.10f)
                 else -> Color.White
             },
             when {
@@ -866,23 +1051,23 @@ fun DhammaSearchBar(
             }
         )
     )
-    val textInk = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val textInk = if (isDark) Color.White else InkCharcoal
     val hintInk = if (isDark) Color(0xFF9FB2BE) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = if (hasQuery) 10.dp else 7.dp, shape = RoundedCornerShape(20.dp), clip = false)
-            .clip(RoundedCornerShape(20.dp))
+            .shadow(elevation = if (hasQuery) 11.dp else 8.dp, shape = RoundedCornerShape(21.dp), clip = false)
+            .clip(RoundedCornerShape(21.dp))
             .background(lipColor)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 3.5.dp)
-                .clip(RoundedCornerShape(19.dp))
+                .padding(bottom = 4.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(Brush.verticalGradient(capGrad))
-                .border(1.2.dp, borderBrush, RoundedCornerShape(19.dp))
+                .border(1.3.dp, borderBrush, RoundedCornerShape(20.dp))
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -916,7 +1101,7 @@ fun DhammaSearchBar(
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = textInk
                     ),
-                    cursorBrush = SolidColor(if (isDark) SageMintAccent else DeepTealPrimary),
+                    cursorBrush = SolidColor(if (isDark) SageMintAccent else InkCharcoal),
                     keyboardOptions = KeyboardOptions(
                         imeAction = if (onSubmit != null) ImeAction.Search else ImeAction.Done
                     ),
@@ -953,7 +1138,7 @@ fun DhammaSearchBar(
 }
 
 /**
- * 3D Claymorphic circular dome button for Play/Pause actions.
+ * 3D Claymorphic circular dome button for Play/Pause actions with crisp black icon on pastel dome.
  */
 @Composable
 fun DhammaPlayOrb(
@@ -968,36 +1153,36 @@ fun DhammaPlayOrb(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressDp by animateFloatAsState(
-        targetValue = if (pressed) 2f else 0f,
+        targetValue = if (pressed) 2.2f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "orbPress"
     )
-    val baseShadow = if (useEmeraldHighlight) Color(0xFFB45309) else PrimaryBaseShadow
+    val baseShadow = if (useEmeraldHighlight) Color(0xFFD67E8C) else Color(0xFF2B9BB0)
     val capBrush = if (useEmeraldHighlight) {
-        Brush.verticalGradient(listOf(ClayOrangeAccent, ClayPinkAccent))
+        Brush.verticalGradient(listOf(Color(0xFFFFF6D6), Color(0xFFFDB7BF)))
     } else {
-        Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary))
+        Brush.verticalGradient(listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8)))
     }
 
     Box(
         modifier = modifier
             .size(size)
-            .shadow(elevation = if (pressed) 3.dp else 9.dp, shape = CircleShape, clip = false)
+            .shadow(elevation = if (pressed) 3.dp else 10.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
             .background(baseShadow)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 3.dp)
-                .offset(y = pressDp.dp)
+                .padding(bottom = 3.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(CircleShape)
                 .background(capBrush)
                 .border(
-                    1.dp,
+                    1.3.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.45f),
+                            Color.White.copy(alpha = 0.92f),
                             baseShadow
                         )
                     ),
@@ -1013,7 +1198,7 @@ fun DhammaPlayOrb(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = Color.White,
+                tint = InkCharcoal,
                 modifier = Modifier.size(iconSize)
             )
         }
@@ -1041,8 +1226,9 @@ fun PagodaAtmosphereBanner(
             .clip(RoundedCornerShape(22.dp))
             .border(1.dp, HeroBorderTeal, RoundedCornerShape(22.dp))
     ) {
-        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(320, 960)
-        val reqH = with(density) { maxOf(minHeight, 160.dp).roundToPx() }.coerceIn(180, 480)
+        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(480, 1440)
+        val reqH = with(density) { maxOf(minHeight, 168.dp).roundToPx() }.coerceIn(220, 720)
+        val bannerAlignment = remember(photoRes) { coverBannerAlignmentForDrawable(photoRes) }
         val request = remember(context, photoRes, reqW, reqH) {
             ImageRequest.Builder(context)
                 .data(photoRes)
@@ -1055,7 +1241,8 @@ fun PagodaAtmosphereBanner(
             model = request,
             contentDescription = photoDescription,
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.Medium,
+            alignment = bannerAlignment,
+            filterQuality = FilterQuality.High,
             modifier = Modifier.matchParentSize()
         )
         Box(
@@ -1115,6 +1302,7 @@ fun DhammaCoverImage(
     val context = LocalContext.current
     val density = LocalDensity.current
     val fallback = coverDrawableForCategory(categoryId)
+    val fallbackAlignment = remember(fallback) { coverBannerAlignmentForDrawable(fallback) }
     val normalizedUrl = remember(customUrl) { DhammaWebsiteApi.resolveWebsiteMediaUrl(customUrl) }
     var loadFailed by remember(normalizedUrl) { mutableStateOf(false) }
     val useRemote = normalizedUrl.startsWith("https://") && !loadFailed
@@ -1122,10 +1310,10 @@ fun DhammaCoverImage(
     BoxWithConstraints(
         modifier = modifier
             .clip(shape)
-            .background(if (useRemote) Color.White else MaterialTheme.colorScheme.surfaceVariant)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(96, 600)
-        val reqH = with(density) { maxHeight.roundToPx() }.coerceIn(96, 600)
+        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(128, 900)
+        val reqH = with(density) { maxHeight.roundToPx() }.coerceIn(128, 900)
         if (useRemote) {
             val request = remember(context, normalizedUrl, reqW, reqH) {
                 ImageRequest.Builder(context)
@@ -1138,8 +1326,8 @@ fun DhammaCoverImage(
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.45f),
                 filterQuality = FilterQuality.High,
                 onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize()
@@ -1157,7 +1345,8 @@ fun DhammaCoverImage(
                 model = fallbackRequest,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                alignment = fallbackAlignment,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1596,6 +1785,18 @@ fun AudioTrackRow(
                         text = "${downloadRecord.progress}%",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
+                    )
+                    "failed" -> Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "ပြန်လည် Download လုပ်ရန်",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    "paused" -> Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Download ဆက်လုပ်ရန်",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
                     )
                     else -> Icon(
                         imageVector = Icons.Rounded.Download,

@@ -1,6 +1,15 @@
 package com.dhammaaudiopro.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -30,8 +40,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +69,7 @@ import com.dhammaaudiopro.ui.components.AddToPlaylistDialog
 import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
+import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaMiniOrbArrow
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
@@ -68,6 +77,7 @@ import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
+import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.theme.DangerCrimson
 import com.dhammaaudiopro.viewmodel.TeacherDetailUiState
@@ -108,78 +118,100 @@ fun TeachersScreen(
     onCreatePlaylistWithAudio: (String, String) -> Unit
 ) {
     val activeTeacher = detailState.teacher
-    if (activeTeacher != null) {
-        BackHandler { onCloseDetail() }
-        TeacherDetailContent(
-            teacher = activeTeacher,
-            state = detailState,
-            categories = categories,
-            isFavoriteTeacher = favoriteTeacherIds.contains(activeTeacher.id),
-            favoriteAudioIds = favoriteAudioIds,
-            downloadsById = downloadsById,
-            playlists = playlists,
-            currentAudioId = currentAudioId,
-            isPlaying = isPlaying,
-            bottomPaddingDp = bottomPaddingDp,
-            onBack = onCloseDetail,
-            onRefresh = onRefreshDetail,
-            onQueryChange = onDetailQueryChange,
-            onCategoryChange = onDetailCategoryChange,
-            onToggleFavoriteTeacher = { onToggleFavoriteTeacher(activeTeacher) },
-            onToggleFavoriteAudio = onToggleFavoriteAudio,
-            onPlayAudio = onPlayAudio,
-            onDownload = onDownload,
-            onCancelDownload = onCancelDownload,
-            onBatchDownload = onBatchDownload,
-            onShareTeacher = { onShareTeacher(activeTeacher) },
-            onAddToPlaylist = onAddToPlaylist,
-            onCreatePlaylistWithAudio = onCreatePlaylistWithAudio
-        )
-        return
-    }
+    BackHandler(enabled = activeTeacher != null) { onCloseDetail() }
 
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-    var visibleCount by remember(dirQuery, dirSort) { mutableIntStateOf(36) }
-
-    val normalizedSayadaws = remember(allSayadaws) {
-        allSayadaws.map { t ->
-            val hay = BilingualSearchMap.normalizeForSearch("${t.name} ${t.englishSlug} ${t.bio}")
-            Triple(t, hay, BilingualSearchMap.compactForSearch(hay))
-        }
-    }
-
-    val filtered = remember(normalizedSayadaws, dirQuery, dirSort) {
-        val expanded = BilingualSearchMap.expandSearchQuery(dirQuery)
-        val base = if (expanded.normalized.isEmpty()) {
-            normalizedSayadaws.map { it.first }
+    AnimatedContent(
+        targetState = activeTeacher,
+        contentKey = { it?.id ?: "teachers_directory" },
+        transitionSpec = {
+            val enteringDetail = targetState != null
+            val enter = slideInHorizontally(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth ->
+                    if (enteringDetail) fullWidth / 10 else -fullWidth / 10
+                }
+            ) + fadeIn(animationSpec = tween(durationMillis = 200))
+            val exit = slideOutHorizontally(
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth ->
+                    if (enteringDetail) -fullWidth / 12 else fullWidth / 12
+                }
+            ) + fadeOut(animationSpec = tween(durationMillis = 150))
+            (enter togetherWith exit).using(SizeTransform(clip = false))
+        },
+        label = "teacherScreenTransition"
+    ) { selectedTeacher ->
+        if (selectedTeacher != null) {
+            TeacherDetailContent(
+                teacher = selectedTeacher,
+                state = detailState,
+                categories = categories,
+                isFavoriteTeacher = favoriteTeacherIds.contains(selectedTeacher.id),
+                favoriteAudioIds = favoriteAudioIds,
+                downloadsById = downloadsById,
+                playlists = playlists,
+                currentAudioId = currentAudioId,
+                isPlaying = isPlaying,
+                bottomPaddingDp = bottomPaddingDp,
+                onBack = onCloseDetail,
+                onRefresh = onRefreshDetail,
+                onQueryChange = onDetailQueryChange,
+                onCategoryChange = onDetailCategoryChange,
+                onToggleFavoriteTeacher = { onToggleFavoriteTeacher(selectedTeacher) },
+                onToggleFavoriteAudio = onToggleFavoriteAudio,
+                onPlayAudio = onPlayAudio,
+                onDownload = onDownload,
+                onCancelDownload = onCancelDownload,
+                onBatchDownload = onBatchDownload,
+                onShareTeacher = { onShareTeacher(selectedTeacher) },
+                onAddToPlaylist = onAddToPlaylist,
+                onCreatePlaylistWithAudio = onCreatePlaylistWithAudio
+            )
         } else {
-            normalizedSayadaws.mapNotNull { (t, hay, hayCompact) ->
-                if (BilingualSearchMap.matchesNormalized(expanded, hay, hayCompact)) t else null
-            }
-        }
-        when (dirSort) {
-            SayadawSortOption.POPULAR -> base.sortedWith(
-                compareByDescending<Teacher> { it.audioCount }.thenBy { it.name }
-            )
-            SayadawSortOption.PHOTOS -> base.sortedWith(
-                compareByDescending<Teacher> { it.photoUrl.isNotBlank() }
-                    .thenByDescending { it.audioCount }
-                    .thenBy { it.name }
-            )
-            SayadawSortOption.NAME -> base.sortedBy { it.name.lowercase() }
-        }
-    }
+            var sortMenuExpanded by remember { mutableStateOf(false) }
+            var visibleCount by remember(dirQuery, dirSort) { mutableIntStateOf(36) }
+            val dirListState = rememberLazyListState()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = (bottomPaddingDp + 24).dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+            val normalizedSayadaws = remember(allSayadaws) {
+                allSayadaws.map { t ->
+                    val hay = BilingualSearchMap.normalizeForSearch("${t.name} ${t.englishSlug} ${t.bio}")
+                    Triple(t, hay, BilingualSearchMap.compactForSearch(hay))
+                }
+            }
+
+            val filtered = remember(normalizedSayadaws, dirQuery, dirSort) {
+                val expanded = BilingualSearchMap.expandSearchQuery(dirQuery)
+                val base = if (expanded.normalized.isEmpty()) {
+                    normalizedSayadaws.map { it.first }
+                } else {
+                    normalizedSayadaws.mapNotNull { (t, hay, hayCompact) ->
+                        if (BilingualSearchMap.matchesNormalized(expanded, hay, hayCompact)) t else null
+                    }
+                }
+                when (dirSort) {
+                    SayadawSortOption.POPULAR -> base.sortedWith(
+                        compareByDescending<Teacher> { it.audioCount }.thenBy { it.name }
+                    )
+                    SayadawSortOption.PHOTOS -> base.sortedWith(
+                        compareByDescending<Teacher> { it.photoUrl.isNotBlank() }
+                            .thenByDescending { it.audioCount }
+                            .thenBy { it.name }
+                    )
+                    SayadawSortOption.NAME -> base.sortedBy { it.name.lowercase() }
+                }
+            }
+
+            LazyColumn(
+                state = dirListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = (bottomPaddingDp + 24).dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         item(key = "header") {
             PagodaAtmosphereBanner(
                 photoRes = R.drawable.bg_mahamuni_pagoda,
@@ -287,7 +319,9 @@ fun TeachersScreen(
                 DhammaEmbossedCard(
                     shapeRadius = 18.dp,
                     onClick = { onSelectTeacher(teacher) },
-                    modifier = Modifier.testTag("teacher_row_${teacher.id}")
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(dirListState, teacher.id)
+                        .testTag("teacher_row_${teacher.id}")
                 ) {
                     Row(
                         modifier = Modifier
@@ -352,6 +386,8 @@ fun TeachersScreen(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -408,7 +444,10 @@ private fun TeacherDetailContent(
         } else ""
     }
 
+    val detailListState = rememberLazyListState()
+
     LazyColumn(
+        state = detailListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -447,7 +486,9 @@ private fun TeacherDetailContent(
         item(key = "profile") {
             DhammaEmbossedCard(
                 shapeRadius = 20.dp,
-                modifier = Modifier.padding(bottom = 14.dp)
+                modifier = Modifier
+                    .dhammaSmoothScrollCard(detailListState, "profile")
+                    .padding(bottom = 14.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -569,14 +610,10 @@ private fun TeacherDetailContent(
                         modifier = Modifier.padding(bottom = 14.dp)
                     ) {
                         items(chips, key = { it.first }) { (id, label) ->
-                            FilterChip(
+                            DhammaEmbossedFilterPill(
+                                label = label,
                                 selected = state.categoryId == id,
-                                onClick = { onCategoryChange(id) },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                onClick = { onCategoryChange(id) }
                             )
                         }
                     }
@@ -661,11 +698,14 @@ private fun TeacherDetailContent(
                 key = { "td_audio_${it.id}" },
                 contentType = { "audio_row" }
             ) { audio ->
+                val itemKey = "td_audio_${audio.id}"
                 val active = currentAudioId == audio.id
                 DhammaEmbossedCard(
                     shapeRadius = 17.dp,
                     highlighted = active,
-                    modifier = Modifier.padding(bottom = 11.dp)
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(detailListState, itemKey)
+                        .padding(bottom = 11.dp)
                 ) {
                     AudioTrackRow(
                         audio = audio,

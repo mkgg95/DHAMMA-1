@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="dhamma_admin_session_store.xml" />
+    <exclude domain="database" path="dhamma_audio_pro.db" />
+    <exclude domain="database" path="dhamma_audio_pro.db-wal" />
+    <exclude domain="database" path="dhamma_audio_pro.db-shm" />
+</full-backup-content>

@@ -316,32 +316,84 @@ class LocalDhammaDiscoveryEngine(private val db: DhammaDatabase) {
         val error: String? = null
     )
 
+    private fun isAllowedEndpointUri(uri: URI?): Boolean {
+        if (uri == null) return false
+        val scheme = (uri.scheme ?: "").lowercase(Locale.ROOT)
+        val host = (uri.host ?: "").lowercase(Locale.ROOT)
+        if (host.isEmpty()) return false
+        val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+        return scheme == "https" || (scheme == "http" && isLoopback)
+    }
+
     private fun fetchTextWithRetry(urlStr: String): HttpFetchOutcome {
         var lastError: String? = null
         repeat(2) { attempt ->
             var conn: HttpURLConnection? = null
             try {
-                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", USER_AGENT)
-                    setRequestProperty(
-                        "Accept",
-                        "application/atom+xml, application/rss+xml, application/xml, application/json, text/html, */*"
-                    )
-                }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    return HttpFetchOutcome(
-                        body = body,
-                        contentType = conn.contentType.orEmpty()
-                    )
-                }
-                lastError = "HTTP $code (${conn.responseMessage ?: "Error"})"
-                if (code in 400..499 && code != 429) {
-                    return HttpFetchOutcome(error = lastError)
+                var currentUrl = urlStr.trim()
+                var hop = 0
+                while (true) {
+                    conn?.disconnect()
+                    val parsed = runCatching { URI(currentUrl) }.getOrNull()
+                    if (!isAllowedEndpointUri(parsed)) {
+                        return HttpFetchOutcome(error = "Unsafe redirect URL blocked")
+                    }
+                    conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", USER_AGENT)
+                        setRequestProperty(
+                            "Accept",
+                            "application/atom+xml, application/rss+xml, application/xml, application/json, text/html, */*"
+                        )
+                    }
+                    val code = conn.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        if (hop >= 5) {
+                            return HttpFetchOutcome(error = "Too many redirects")
+                        }
+                        val loc = conn.getHeaderField("Location")?.trim()
+                            ?: return HttpFetchOutcome(error = "Empty redirect location")
+                        val resolved = URL(URL(currentUrl), loc).toString()
+                        val nextUri = runCatching { URI(resolved) }.getOrNull()
+                        if (!isAllowedEndpointUri(nextUri)) {
+                            return HttpFetchOutcome(error = "Unsafe redirect target blocked")
+                        }
+                        currentUrl = resolved
+                        hop++
+                        continue
+                    }
+                    if (code in 200..299) {
+                        val maxBytes = 8 * 1024 * 1024
+                        if (conn.contentLengthLong > maxBytes) {
+                            return HttpFetchOutcome(error = "Feed response too large")
+                        }
+                        val bytes = conn.inputStream.buffered(16 * 1024).use { input ->
+                            val out = java.io.ByteArrayOutputStream(16 * 1024)
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) {
+                                    return HttpFetchOutcome(error = "Feed response exceeded size cap")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        }
+                        return HttpFetchOutcome(
+                            body = String(bytes, Charsets.UTF_8),
+                            contentType = conn.contentType.orEmpty()
+                        )
+                    }
+                    lastError = "HTTP $code (${conn.responseMessage ?: "Error"})"
+                    if (code in 400..499 && code != 429) {
+                        return HttpFetchOutcome(error = lastError)
+                    }
+                    break
                 }
             } catch (ex: Exception) {
                 lastError = ex.message ?: ex.javaClass.simpleName

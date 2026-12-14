@@ -44,6 +44,7 @@ import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.RepeatMode
+import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.SayadawSortOption
 import com.dhammaaudiopro.data.model.SleepMode
 import com.dhammaaudiopro.data.model.Teacher
@@ -174,6 +175,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     // ----- Navigation State -----
     private val _activeTab = MutableStateFlow(AppTab.HOME)
     val activeTab: StateFlow<AppTab> = _activeTab.asStateFlow()
+
+    private val _savedSection = MutableStateFlow(SavedSection.FAVORITES)
+    val savedSection: StateFlow<SavedSection> = _savedSection.asStateFlow()
 
     private val _isOnline = MutableStateFlow(checkOnlineNow())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
@@ -398,16 +402,33 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun observeSavedAudioLookup() {
         viewModelScope.launch {
-            combine(favoriteAudioIds, playlists) { favIds, pls ->
+            combine(favoriteAudioIds, playlists, downloads) { favIds, pls, dlList ->
                 val allIds = linkedSetOf<String>()
                 allIds.addAll(favIds)
                 pls.forEach { allIds.addAll(it.audioIds) }
-                allIds.toList()
-            }.collect { ids ->
+                allIds.toList() to dlList
+            }.collect { (ids, dlList) ->
                 if (ids.isEmpty()) {
                     _savedAudioCache.value = emptyMap()
                 } else {
-                    val found = repo.getAudiosByIds(ids).associateBy { it.id }
+                    val found = repo.getAudiosByIds(ids).associateBy { it.id }.toMutableMap()
+                    for (d in dlList) {
+                        if (d.audioId in ids && !found.containsKey(d.audioId)) {
+                            found[d.audioId] = DhammaAudio(
+                                id = d.audioId,
+                                title = d.title,
+                                teacherId = d.sayadawId,
+                                teacherName = d.teacherName,
+                                categoryId = "cat-discourse",
+                                categoryName = "Offline",
+                                audioUrl = d.audioUrl,
+                                coverUrl = d.coverUrl,
+                                durationSec = d.durationSec,
+                                format = d.format,
+                                publishedAt = d.downloadedAt
+                            )
+                        }
+                    }
                     _savedAudioCache.value = found
                 }
             }
@@ -1214,8 +1235,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openSearchFromHome() {
         _activeTab.value = AppTab.DHAMMA
-        if (_libraryState.value.categoryId == "cat-paritta") {
-            _libraryState.update { it.copy(categoryId = "all", page = 1) }
+        _libraryState.update { curr ->
+            val nextSort = if (curr.sortBy == AudioSortOption.OFFLINE) AudioSortOption.LATEST else curr.sortBy
+            curr.copy(categoryId = "all", sortBy = nextSort, page = 1)
         }
         refreshLibraryQuery(resetPage = true)
     }
@@ -1223,6 +1245,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun openCategoryFromHome(categoryId: String) {
         _activeTab.value = AppTab.DHAMMA
         setLibraryCategory(categoryId)
+    }
+
+    fun selectSavedSection(section: SavedSection) {
+        _savedSection.value = section
+    }
+
+    fun openSavedSection(section: SavedSection) {
+        _savedSection.value = section
+        _activeTab.value = AppTab.SAVED
     }
 
     fun requestExitDialog() {
@@ -1288,9 +1319,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     // ----- Library Filters & Queries -----
 
     fun setLibraryQuery(q: String) {
-        val changed = _libraryState.value.query != q
+        val nextCat = if (q.isNotBlank()) "all" else _libraryState.value.categoryId
+        val changed = _libraryState.value.query != q || _libraryState.value.categoryId != nextCat
         _libraryState.update { curr ->
-            if (changed) curr.copy(query = q, page = 1, isLoading = true) else curr
+            if (changed) curr.copy(query = q, categoryId = nextCat, page = 1, isLoading = true) else curr
         }
         libraryQueryJob?.cancel()
         libraryQueryJob = viewModelScope.launch {
@@ -1305,7 +1337,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             viewModelScope.launch { repo.addSearchHistory(clean) }
         }
         libraryQueryJob?.cancel()
-        _libraryState.update { it.copy(query = clean, isLoading = true) }
+        _libraryState.update { curr ->
+            val nextCat = if (clean.isNotEmpty()) "all" else curr.categoryId
+            curr.copy(query = clean, categoryId = nextCat, page = 1, isLoading = true)
+        }
         refreshLibraryQuery(resetPage = true)
     }
 
@@ -1666,7 +1701,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     val seek = pendingSeekSec
                     if (seek != null && seek > 0) {
                         pendingSeekSec = null
-                        ctrl?.seekTo(seek * 1000L)
+                        val currentPosMs = ctrl?.currentPosition ?: 0L
+                        if (kotlin.math.abs(currentPosMs - seek * 1000L) > 1500L) {
+                            ctrl?.seekTo(seek * 1000L)
+                        }
                     }
                     _playerState.update {
                         it.copy(
@@ -1819,11 +1857,30 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun buildMediaItem(track: DhammaAudio, localFile: File?): MediaItem {
+    private fun resolveTeacherPhotoUrl(track: DhammaAudio, sayadaws: List<Teacher>): String {
+        val raw = sayadaws.firstOrNull {
+            (track.teacherId.isNotBlank() && it.id == track.teacherId) ||
+                it.name.equals(track.teacherName, ignoreCase = true)
+        }?.photoUrl?.takeIf { it.isNotBlank() } ?: track.coverUrl
+        return com.dhammaaudiopro.data.remote.DhammaWebsiteApi.resolveWebsiteMediaUrl(raw)
+    }
+
+    private fun buildMediaItem(
+        track: DhammaAudio,
+        localFile: File?,
+        sayadaws: List<Teacher>
+    ): MediaItem {
         val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(track.audioUrl)
         val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
-        val ctx = getApplication<Application>()
-        val officialLogoUri = Uri.parse("android.resource://${ctx.packageName}/${R.drawable.dhamma_launcher_logo}")
+        val teacherPhotoUrl = resolveTeacherPhotoUrl(track, sayadaws)
+        val compositeArtworkUri = Uri.Builder()
+            .scheme(DhammaPlaybackService.ARTWORK_SCHEME)
+            .authority(DhammaPlaybackService.ARTWORK_HOST)
+            .appendQueryParameter("photo", teacherPhotoUrl)
+            .appendQueryParameter("teacher", track.teacherName)
+            .appendQueryParameter("category", track.categoryId)
+            .appendQueryParameter("logo", R.drawable.dhamma_launcher_logo.toString())
+            .build()
 
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
@@ -1831,7 +1888,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             .setSubtitle(track.teacherName)
             .setAlbumTitle("DHAMMA AUDIO · ${track.categoryName}")
             .setAlbumArtist("DHAMMA AUDIO")
-            .setArtworkUri(officialLogoUri)
+            .setArtworkUri(compositeArtworkUri)
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -1875,12 +1932,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
             pendingSeekSec = if (resumeSec > 0) resumeSec else null
 
+            val sayadawsSnapshot = allSayadaws.value.ifEmpty { repo.allSayadawsFlow.first() }
             val st = _playerState.value
             val activeQueue = if (st.queue.isNotEmpty()) st.queue else listOf(audio)
             val startIndex = activeQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
             val mediaItems = withContext(Dispatchers.Default) {
                 activeQueue.map { track ->
-                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id))
+                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id), sayadawsSnapshot)
                 }
             }
             val startPosMs = if (resumeSec > 0) resumeSec * 1000L else 0L
@@ -1904,11 +1962,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         if (req != null && req.first.id == audio.id) {
                             pendingPlaybackRequest = null
                             val latestState = _playerState.value
+                            val latestSayadaws = allSayadaws.value.ifEmpty { sayadawsSnapshot }
                             val q = if (latestState.queue.isNotEmpty()) latestState.queue else listOf(audio)
                             val idx = q.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
                             val items = withContext(Dispatchers.Default) {
                                 q.map { track ->
-                                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id))
+                                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id), latestSayadaws)
                                 }
                             }
                             readyCtrl.setMediaItems(items, idx, startPosMs)
@@ -2168,6 +2227,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun renamePlaylist(playlistId: String, name: String, description: String) {
+        viewModelScope.launch {
+            val updated = repo.renamePlaylist(playlistId, name, description)
+            if (updated != null) {
+                showSnackbar("Playlist အမည် ပြင်ဆင်ပြီးပါပြီ")
+            }
+        }
+    }
+
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch {
             repo.deletePlaylist(playlistId)
@@ -2215,6 +2283,28 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
                 return@launch
             }
+            val audioCanon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+            val sameUrlExisting = if (audioCanon.isNotBlank()) {
+                downloads.value.firstOrNull { d ->
+                    d.audioId != audio.id &&
+                        DhammaDownloadScraper.canonicalizeUrl(d.audioUrl) == audioCanon &&
+                        (d.status == "completed" || d.status == "downloading")
+                }
+            } else null
+            if (sameUrlExisting != null) {
+                if (sameUrlExisting.status == "completed") {
+                    val dupFile = withContext(Dispatchers.IO) {
+                        downloadManager.getVerifiedLocalFile(sameUrlExisting.audioId)
+                    }
+                    if (dupFile != null) {
+                        showSnackbar("ဤတရားတော်ကို Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                        return@launch
+                    }
+                } else {
+                    showSnackbar("ဤတရားတော်ကို Download လုပ်နေပါသည်")
+                    return@launch
+                }
+            }
             val currentRec = downloads.value.firstOrNull { it.audioId == audio.id }
             if (currentRec?.status == "downloading") {
                 return@launch
@@ -2244,9 +2334,21 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun batchDownload(audios: List<DhammaAudio>) {
         val existing = downloads.value.associateBy { it.audioId }
+        val existingByCanon = downloads.value
+            .filter { it.status == "completed" || it.status == "downloading" }
+            .mapNotNull { rec ->
+                DhammaDownloadScraper.canonicalizeUrl(rec.audioUrl).takeIf { it.isNotBlank() }
+            }
+            .toHashSet()
+        val seenBatchCanon = HashSet<String>()
         val toQueue = audios.filter { a ->
             val rec = existing[a.id]
-            rec == null || rec.status == "failed" || rec.status == "paused"
+            val okRec = rec == null || rec.status == "failed" || rec.status == "paused"
+            val canon = DhammaDownloadScraper.canonicalizeUrl(a.audioUrl)
+            val okCanon = canon.isBlank() ||
+                (rec != null && (rec.status == "failed" || rec.status == "paused")) ||
+                (!existingByCanon.contains(canon) && seenBatchCanon.add(canon))
+            okRec && okCanon
         }
         if (toQueue.isEmpty()) {
             showSnackbar("အားလုံး Download လုပ်ပြီးသား ဖြစ်ပါသည်")
@@ -2327,6 +2429,26 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.IO) { downloadManager.pauseAll() }
             repo.pauseAllActiveDownloadsInDb()
         }
+    }
+
+    fun resumeAllDownloads() {
+        val pausedOrFailed = downloads.value.filter { it.status == "paused" || it.status == "failed" }
+        if (pausedOrFailed.isEmpty()) return
+        val audios = pausedOrFailed.map { rec ->
+            DhammaAudio(
+                id = rec.audioId,
+                title = rec.title,
+                teacherId = rec.sayadawId,
+                teacherName = rec.teacherName,
+                categoryId = "cat-discourse",
+                categoryName = "Offline",
+                audioUrl = rec.audioUrl,
+                coverUrl = rec.coverUrl,
+                durationSec = rec.durationSec,
+                format = rec.format
+            )
+        }
+        batchDownload(audios)
     }
 
     fun cancelDownload(audioId: String) {

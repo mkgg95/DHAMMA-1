@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -80,12 +81,12 @@ import com.dhammaaudiopro.ui.components.DhammaMiniOrbArrow
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.SacredPainterBadge
+import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
-import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
-import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
+import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 
 @Composable
@@ -104,6 +105,7 @@ fun SettingsScreen(
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
     onOpenSupportEmail: (subject: String, body: String) -> Unit,
+    onManageOfflineStorage: () -> Unit = {},
     onOpenAdminPortal: () -> Unit = {}
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
@@ -111,8 +113,10 @@ fun SettingsScreen(
     var supportOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
     var adminTapCount by remember { mutableStateOf(0) }
+    val listState = rememberLazyListState()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -123,7 +127,10 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item(key = "header") {
-            DhammaEmbossedCard(shapeRadius = 20.dp) {
+            DhammaEmbossedCard(
+                shapeRadius = 20.dp,
+                modifier = Modifier.dhammaSmoothScrollCard(listState, "header")
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -151,7 +158,10 @@ fun SettingsScreen(
 
         // 1. Playback Settings
         item(key = "playback_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.dhammaSmoothScrollCard(listState, "playback_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "အသံဖွင့်ခြင်းဆိုင်ရာ ဆက်တင်",
                     style = MaterialTheme.typography.labelLarge,
@@ -177,17 +187,17 @@ fun SettingsScreen(
                                     val selected = settings.audioQuality == key
                                     Box(
                                         modifier = Modifier
-                                            .shadow(elevation = if (selected) 3.dp else 0.dp, shape = RoundedCornerShape(8.dp), clip = false)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) PrimaryBaseShadow else Color.Transparent)
+                                            .shadow(elevation = if (selected) 4.dp else 0.dp, shape = RoundedCornerShape(9.dp), clip = false)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (selected) Color(0xFF2B9BB0) else Color.Transparent)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .padding(bottom = if (selected) 2.dp else 0.dp)
-                                                .clip(RoundedCornerShape(7.dp))
+                                                .padding(bottom = if (selected) 2.5.dp else 0.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .background(
                                                     Brush.verticalGradient(
-                                                        if (selected) listOf(PrimaryCapHighlight, DeepTealPrimary)
+                                                        if (selected) listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
                                                         else listOf(Color.Transparent, Color.Transparent)
                                                     )
                                                 )
@@ -197,8 +207,8 @@ fun SettingsScreen(
                                         ) {
                                             Text(
                                                 text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = if (selected) InkCharcoal else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }
@@ -288,7 +298,10 @@ fun SettingsScreen(
 
         // 2. Offline & History Preferences
         item(key = "offline_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.dhammaSmoothScrollCard(listState, "offline_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Offline နှင့် မှတ်တမ်း စီမံမှု",
                     style = MaterialTheme.typography.labelLarge,
@@ -318,12 +331,14 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        SettingRowContainer(
+                        ClickableSettingRow(
                             icon = Icons.Rounded.OfflinePin,
                             badgeTone = BadgeTone.EMERALD,
                             title = "Offline သိမ်းဆည်းထားသော တရားတော်",
-                            subtitle = "အင်တာနက်မလို နာယူနိုင်သည့် တရားတော် ${formatNumber(downloadCount)} ပုဒ် (${formatBytes(downloadedBytes)})"
-                        ) {}
+                            subtitle = "အင်တာနက်မလို နာယူနိုင်သည့် တရားတော် ${formatNumber(downloadCount)} ပုဒ် (${formatBytes(downloadedBytes)}) · စီမံရန်",
+                            onClick = onManageOfflineStorage,
+                            modifier = Modifier.testTag("settings_manage_offline_row")
+                        )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -347,7 +362,10 @@ fun SettingsScreen(
 
         // 3. Support, Privacy & About
         item(key = "about_section") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.dhammaSmoothScrollCard(listState, "about_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "အကူအညီ၊ ကိုယ်ရေးလုံခြုံမှုနှင့် App အချက်အလက်",
                     style = MaterialTheme.typography.labelLarge,

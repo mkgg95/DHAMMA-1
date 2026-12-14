@@ -8,6 +8,12 @@ enum class AppTab {
     SETTINGS
 }
 
+enum class SavedSection(val label: String) {
+    FAVORITES("အကြိုက်ဆုံး"),
+    PLAYLISTS("Playlist"),
+    DOWNLOADS("Offline")
+}
+
 enum class RepeatMode {
     OFF,
     ONE,

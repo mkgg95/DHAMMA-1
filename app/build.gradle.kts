@@ -8,7 +8,7 @@ android {
     namespace = "com.dhammaaudio.kmpzqx"
     compileSdk = 36
 
-    val baseVersionCode = 4
+    val baseVersionCode = 5
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
     val requestedVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull()
         ?: System.getenv("VERSION_CODE")?.toIntOrNull()

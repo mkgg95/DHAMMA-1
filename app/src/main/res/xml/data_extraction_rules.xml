@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="dhamma_admin_session_store.xml" />
+        <exclude domain="database" path="dhamma_audio_pro.db" />
+        <exclude domain="database" path="dhamma_audio_pro.db-wal" />
+        <exclude domain="database" path="dhamma_audio_pro.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="dhamma_admin_session_store.xml" />
+        <exclude domain="database" path="dhamma_audio_pro.db" />
+        <exclude domain="database" path="dhamma_audio_pro.db-wal" />
+        <exclude domain="database" path="dhamma_audio_pro.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

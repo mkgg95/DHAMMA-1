@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,7 +48,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.NightsStay
@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
@@ -91,12 +90,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -404,8 +405,8 @@ fun FullAudioPlayerOverlay(
     val playerContext = LocalContext.current
     val playerDensity = LocalDensity.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val bgW = with(playerDensity) { maxWidth.roundToPx() }.coerceIn(360, 720)
-        val bgH = with(playerDensity) { maxHeight.roundToPx() }.coerceIn(480, 1080)
+        val bgW = with(playerDensity) { maxWidth.roundToPx() }.coerceIn(480, 1440)
+        val bgH = with(playerDensity) { maxHeight.roundToPx() }.coerceIn(640, 2400)
         val bgRequest = remember(playerContext, bgW, bgH) {
             ImageRequest.Builder(playerContext)
                 .data(R.drawable.bg_bagan_pagodas)
@@ -414,12 +415,13 @@ fun FullAudioPlayerOverlay(
                 .crossfade(false)
                 .build()
         }
-        // Authentic Bagan Pagodas sunrise backdrop (downsampled for RAM safety)
+        // Authentic Bagan Pagodas sunrise backdrop
         AsyncImage(
             model = bgRequest,
             contentDescription = "Bagan pagodas at sunrise",
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.Medium,
+            alignment = BiasAlignment(0f, 0.05f),
+            filterQuality = FilterQuality.High,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -769,7 +771,7 @@ fun FullAudioPlayerOverlay(
                     // Glowing circular pearl thumb with soft mint halo
                     Box(
                         modifier = Modifier
-                            .offset(x = thumbOffsetX)
+                            .graphicsLayer { translationX = thumbOffsetX.toPx() }
                             .size(thumbHaloSize)
                             .clip(CircleShape)
                             .background(
@@ -833,12 +835,12 @@ fun FullAudioPlayerOverlay(
                     iconSize = 26.dp,
                     onClick = onPrev
                 )
-                PlayerGlassOrbButton(
-                    icon = Icons.Rounded.Replay10,
-                    contentDescription = "၁၀ စက္ကန့် နောက်ပြန်",
+                PlayerSeek15OrbButton(
+                    isForward = false,
+                    contentDescription = "၁၅ စက္ကန့် နောက်ပြန်",
                     iconTint = PlayerMintHighlight,
-                    iconSize = 24.dp,
-                    onClick = { onSeekDelta(-10) }
+                    onClick = { onSeekDelta(-15) },
+                    modifier = Modifier.testTag("full_player_seek_back_15")
                 )
 
                 val orbInteraction = remember { MutableInteractionSource() }
@@ -859,7 +861,7 @@ fun FullAudioPlayerOverlay(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(bottom = 4.dp)
-                            .offset(y = orbOffset.dp)
+                            .graphicsLayer { translationY = orbOffset.dp.toPx() }
                             .clip(CircleShape)
                             .background(
                                 Brush.verticalGradient(
@@ -901,12 +903,12 @@ fun FullAudioPlayerOverlay(
                     }
                 }
 
-                PlayerGlassOrbButton(
-                    icon = Icons.Rounded.Forward10,
-                    contentDescription = "၁၀ စက္ကန့် ရှေ့တိုး",
+                PlayerSeek15OrbButton(
+                    isForward = true,
+                    contentDescription = "၁၅ စက္ကန့် ရှေ့တိုး",
                     iconTint = PlayerMintHighlight,
-                    iconSize = 24.dp,
-                    onClick = { onSeekDelta(10) }
+                    onClick = { onSeekDelta(15) },
+                    modifier = Modifier.testTag("full_player_seek_forward_15")
                 )
                 PlayerGlassOrbButton(
                     icon = Icons.Rounded.SkipNext,
@@ -941,11 +943,14 @@ fun FullAudioPlayerOverlay(
                 )
                 val dlIcon = when (downloadRecord?.status) {
                     "completed" -> Icons.Rounded.OfflinePin
+                    "failed" -> Icons.Rounded.Refresh
                     else -> Icons.Rounded.Download
                 }
                 val dlLabel = when (downloadRecord?.status) {
                     "completed" -> "သိမ်းပြီး"
                     "downloading" -> "${downloadRecord.progress}%"
+                    "paused" -> "ဆက်လုပ်"
+                    "failed" -> "ထပ်ကြိုးစား"
                     else -> "Download"
                 }
                 PlayerMiniActionTile(
@@ -1471,7 +1476,7 @@ private fun PlayerGlassOrbButton(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = 3.dp)
-                .offset(y = pressDp.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
@@ -1495,6 +1500,76 @@ private fun PlayerGlassOrbButton(
                 tint = iconTint,
                 modifier = Modifier.size(iconSize)
             )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSeek15OrbButton(
+    isForward: Boolean,
+    contentDescription: String,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 2f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "seek15OrbPress"
+    )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .shadow(elevation = if (pressed) 2.dp else 6.dp, shape = CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(ClayMidnightLip)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 3.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ClayMidnightTop.copy(alpha = 0.90f),
+                            ClayMidnightSurface.copy(alpha = 0.94f)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (isForward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isForward) "+15" else "-15",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = BannerCoolWhite,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -1532,7 +1607,7 @@ private fun PlayerMiniActionTile(
         Column(
             modifier = Modifier
                 .padding(bottom = 2.5.dp)
-                .offset(y = pressDp.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(RoundedCornerShape(13.dp))
                 .background(Brush.verticalGradient(capGrad))
                 .border(
@@ -1603,7 +1678,7 @@ private fun PlayerPillButton(
         Row(
             modifier = Modifier
                 .padding(bottom = 3.dp)
-                .offset(y = pressDp.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(RoundedCornerShape(14.dp))
                 .background(Brush.verticalGradient(capGrad))
                 .border(

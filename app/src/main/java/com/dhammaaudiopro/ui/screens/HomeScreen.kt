@@ -16,12 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +53,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -105,10 +105,15 @@ import com.dhammaaudiopro.ui.components.EqualizerBars
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
+import com.dhammaaudiopro.ui.components.coverBannerAlignmentForDrawable
+import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudiopro.ui.components.dhammaSmoothRowCard
+import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.components.formatTimeSec
 import com.dhammaaudiopro.ui.components.pagodaDrawableForSayadaw
 import com.dhammaaudiopro.ui.theme.BannerCoolWhite
+import com.dhammaaudiopro.ui.theme.BannerMintSubtitle
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
@@ -147,71 +152,6 @@ private data class PastelDeckStyle(
     val borderColor: Color
 )
 
-/**
- * Draw-phase scroll depth effect on LazyColumn items (zero extra recompositions per frame).
- * Gives vertical stacked cards a gentle scale, alpha, and lift curve as they enter/leave viewport edges.
- */
-private fun Modifier.dhammaSmoothScrollCard(
-    listState: LazyListState,
-    itemKey: Any
-): Modifier = this.graphicsLayer {
-    val layoutInfo = listState.layoutInfo
-    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
-        ?: return@graphicsLayer
-    val itemSize = itemInfo.size.coerceAtLeast(1)
-    val start = layoutInfo.viewportStartOffset
-    val end = layoutInfo.viewportEndOffset
-    val itemEnd = itemInfo.offset + itemSize
-
-    val edgeVisibility = when {
-        itemInfo.offset <= start && itemEnd >= end -> 1f
-        itemInfo.offset < start -> (itemEnd - start).toFloat() / itemSize.toFloat()
-        itemEnd > end -> (end - itemInfo.offset).toFloat() / itemSize.toFloat()
-        else -> 1f
-    }.coerceIn(0f, 1f)
-
-    val eased = 1f - (1f - edgeVisibility) * (1f - edgeVisibility)
-    val scale = 0.945f + 0.055f * eased
-    scaleX = scale
-    scaleY = scale
-    alpha = 0.80f + 0.20f * eased
-    val viewportCenter = (start + end) * 0.5f
-    val itemCenter = itemInfo.offset + itemSize * 0.5f
-    translationY = if (itemCenter >= viewportCenter) {
-        (1f - eased) * 14f
-    } else {
-        -(1f - eased) * 8f
-    }
-}
-
-/**
- * Draw-phase horizontal scroll ease on LazyRow cards for fluid swipe feel.
- */
-private fun Modifier.dhammaSmoothRowCard(
-    rowState: LazyListState,
-    itemKey: Any
-): Modifier = this.graphicsLayer {
-    val layoutInfo = rowState.layoutInfo
-    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
-        ?: return@graphicsLayer
-    val itemSize = itemInfo.size.coerceAtLeast(1)
-    val start = layoutInfo.viewportStartOffset
-    val end = layoutInfo.viewportEndOffset
-    val itemEnd = itemInfo.offset + itemSize
-
-    val edgeVisibility = when {
-        itemInfo.offset < start -> (itemEnd - start).toFloat() / itemSize.toFloat()
-        itemEnd > end -> (end - itemInfo.offset).toFloat() / itemSize.toFloat()
-        else -> 1f
-    }.coerceIn(0f, 1f)
-
-    val eased = 1f - (1f - edgeVisibility) * (1f - edgeVisibility)
-    val scale = 0.94f + 0.06f * eased
-    scaleX = scale
-    scaleY = scale
-    alpha = 0.85f + 0.15f * eased
-}
-
 @Composable
 fun HomeScreen(
     stats: LibraryStats,
@@ -226,10 +166,13 @@ fun HomeScreen(
     currentAudioId: String?,
     isPlaying: Boolean,
     favoriteAudioIds: Set<String>,
+    favoriteCount: Int = favoriteAudioIds.size,
     notificationsEnabled: Boolean,
     bottomPaddingDp: Int,
     onToggleNotifications: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenFavorites: () -> Unit = {},
+    onOpenOffline: () -> Unit = {},
     onSelectCategory: (String) -> Unit,
     onSelectTeacher: (Teacher) -> Unit,
     onViewAllTeachers: () -> Unit,
@@ -338,7 +281,19 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "တရားတော် ရှာဖွေရန်",
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                tint = if (isDark) MaterialTheme.colorScheme.tertiary else InkCharcoal,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        AnimatedActionIconTile(
+                            onClick = onOpenFavorites,
+                            highlighted = favoriteCount > 0,
+                            modifier = Modifier.testTag("home_favorites_button")
+                        ) {
+                            Icon(
+                                imageVector = if (favoriteCount > 0) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "အကြိုက်ဆုံး တရားတော်များ (${formatNumber(favoriteCount)})",
+                                tint = if (favoriteCount > 0) DangerCrimson else if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else InkCharcoal,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -350,7 +305,11 @@ fun HomeScreen(
                             Icon(
                                 imageVector = if (notificationsEnabled) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
                                 contentDescription = if (notificationsEnabled) "အသိပေးချက် ပိတ်ရန်" else "အသိပေးချက် ဖွင့်ရန်",
-                                tint = if (notificationsEnabled) SageMintAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (notificationsEnabled) {
+                                    if (isDark) InkCharcoal else InkCharcoal
+                                } else {
+                                    if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else InkCharcoal
+                                },
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -410,6 +369,7 @@ fun HomeScreen(
                             }
                             if (downloadCount > 0) {
                                 Surface(
+                                    onClick = onOpenOffline,
                                     shape = RoundedCornerShape(12.dp),
                                     color = EmeraldDoneBg,
                                     border = BorderStroke(1.dp, EmeraldDone.copy(alpha = 0.35f)),
@@ -422,7 +382,7 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.DownloadDone,
-                                            contentDescription = null,
+                                            contentDescription = "Offline တရားတော်များ စီမံရန်",
                                             tint = EmeraldDone,
                                             modifier = Modifier.size(13.dp)
                                         )
@@ -501,6 +461,116 @@ fun HomeScreen(
                 onBrowseAll = onViewAllAudios,
                 modifier = Modifier.dhammaSmoothScrollCard(mainListState, "hero")
             )
+        }
+
+        // 3b. Continue Listening Resume Card (renders whenever user has unfinished playback progress)
+        if (continueItem != null && !continueItem.completed && continueItem.positionSec > 0) {
+            item(key = "continue_listening") {
+                val active = currentAudioId == continueItem.audioId && isPlaying
+                val progFraction = if (continueItem.durationSec > 0) {
+                    (continueItem.positionSec.toFloat() / continueItem.durationSec).coerceIn(0f, 1f)
+                } else 0f
+                DhammaEmbossedCard(
+                    shapeRadius = 20.dp,
+                    highlighted = active,
+                    onClick = { onResumeProgress(continueItem) },
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(mainListState, "continue_listening")
+                        .testTag("home_continue_listening_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SacredIconBadge(
+                                    icon = Icons.Rounded.Headphones,
+                                    tone = BadgeTone.EMERALD,
+                                    size = 30.dp,
+                                    iconSize = 16.dp
+                                )
+                                Text(
+                                    text = "ဆက်လက်နားထောင်ရန်",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = buildString {
+                                    append(formatTimeSec(continueItem.positionSec))
+                                    if (continueItem.durationSec > 0) {
+                                        append(" / ").append(formatTimeSec(continueItem.durationSec))
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DhammaCoverImage(
+                                categoryId = continueItem.categoryId,
+                                customUrl = continueItem.coverUrl,
+                                contentDescription = continueItem.title,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(13.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = continueItem.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = continueItem.teacherName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            DhammaPlayOrb(
+                                onClick = { onResumeProgress(continueItem) },
+                                icon = if (active) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "ဆက်လက်နားထောင်ရန်",
+                                size = 42.dp,
+                                iconSize = 21.dp,
+                                useEmeraldHighlight = true
+                            )
+                        }
+
+                        if (continueItem.durationSec > 0) {
+                            LinearProgressIndicator(
+                                progress = { progFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(99.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Sync status / retry banner only if library is completely empty
@@ -835,92 +905,134 @@ private fun HomeShowcasePastelCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val style = remember(item.paletteIndex, isDark) {
-        val slot = item.paletteIndex % 4
+        val slot = item.paletteIndex % 6
         if (isDark) {
             when (slot) {
                 0 -> PastelDeckStyle(
-                    topBg = Color(0xFF1F3C48),
-                    bottomBg = Color(0xFF172D36),
-                    lipColor = Color(0xFF0E1D24),
-                    orbColor = Color(0xFF5DCBE8).copy(alpha = 0.14f),
-                    iconTint = Color(0xFF6CD6F2),
-                    titleColor = Color(0xFFEAF5F9),
-                    subtitleColor = Color(0xFFA8C9D6),
-                    borderColor = Color(0xFF39697C)
+                    topBg = Color(0xFF1A3A47),
+                    bottomBg = Color(0xFF132C36),
+                    lipColor = Color(0xFF0C1E26),
+                    orbColor = Color(0xFF66DFEC).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF84EEF1),
+                    titleColor = Color(0xFFEAF6FA),
+                    subtitleColor = Color(0xFFAAD2DE),
+                    borderColor = Color(0xFF396C7E)
                 )
                 1 -> PastelDeckStyle(
-                    topBg = Color(0xFF3A2B20),
-                    bottomBg = Color(0xFF2B2017),
-                    lipColor = Color(0xFF1A130D),
-                    orbColor = Color(0xFFFDBA74).copy(alpha = 0.14f),
-                    iconTint = Color(0xFFFDBA74),
-                    titleColor = Color(0xFFFAF2EB),
-                    subtitleColor = Color(0xFFD6BCA6),
-                    borderColor = Color(0xFF6B4D36)
+                    topBg = Color(0xFF3E262E),
+                    bottomBg = Color(0xFF2D1B22),
+                    lipColor = Color(0xFF1B1014),
+                    orbColor = Color(0xFFF49AB8).copy(alpha = 0.16f),
+                    iconTint = Color(0xFFF9B4C9),
+                    titleColor = Color(0xFFFCF0F4),
+                    subtitleColor = Color(0xFFD9B0BE),
+                    borderColor = Color(0xFF6E4351)
                 )
                 2 -> PastelDeckStyle(
-                    topBg = Color(0xFF1B3A36),
-                    bottomBg = Color(0xFF142C29),
-                    lipColor = Color(0xFF0B1A18),
-                    orbColor = Color(0xFF7CE7DC).copy(alpha = 0.14f),
-                    iconTint = Color(0xFF7CE7DC),
-                    titleColor = Color(0xFFE9F8F5),
-                    subtitleColor = Color(0xFFA6CEC7),
-                    borderColor = Color(0xFF336860)
+                    topBg = Color(0xFF1F2F4C),
+                    bottomBg = Color(0xFF17233A),
+                    lipColor = Color(0xFF0E1626),
+                    orbColor = Color(0xFF8EA7F9).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF9EB5FA),
+                    titleColor = Color(0xFFEDF2FE),
+                    subtitleColor = Color(0xFFB3C3EC),
+                    borderColor = Color(0xFF3D5787)
+                )
+                3 -> PastelDeckStyle(
+                    topBg = Color(0xFF342746),
+                    bottomBg = Color(0xFF261C34),
+                    lipColor = Color(0xFF171120),
+                    orbColor = Color(0xFFDFB8FA).copy(alpha = 0.16f),
+                    iconTint = Color(0xFFE6C3FB),
+                    titleColor = Color(0xFFF6EEFC),
+                    subtitleColor = Color(0xFFCDB5DF),
+                    borderColor = Color(0xFF5D467C)
+                )
+                4 -> PastelDeckStyle(
+                    topBg = Color(0xFF1A383A),
+                    bottomBg = Color(0xFF132A2C),
+                    lipColor = Color(0xFF0B1A1B),
+                    orbColor = Color(0xFF7CE7DC).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF84EEF1),
+                    titleColor = Color(0xFFEAF8F7),
+                    subtitleColor = Color(0xFFA9D1CE),
+                    borderColor = Color(0xFF34676A)
                 )
                 else -> PastelDeckStyle(
-                    topBg = Color(0xFF1F334A),
-                    bottomBg = Color(0xFF17273A),
-                    lipColor = Color(0xFF0D1724),
-                    orbColor = Color(0xFF7CC8F8).copy(alpha = 0.14f),
-                    iconTint = Color(0xFF82CCFB),
-                    titleColor = Color(0xFFEBF3FC),
-                    subtitleColor = Color(0xFFA9C2DF),
-                    borderColor = Color(0xFF35597E)
+                    topBg = Color(0xFF253042),
+                    bottomBg = Color(0xFF1B2433),
+                    lipColor = Color(0xFF101620),
+                    orbColor = Color(0xFFC5CEF0).copy(alpha = 0.16f),
+                    iconTint = Color(0xFFD0D9F7),
+                    titleColor = Color(0xFFF0F3FC),
+                    subtitleColor = Color(0xFFB4C0DC),
+                    borderColor = Color(0xFF425472)
                 )
             }
         } else {
             when (slot) {
                 0 -> PastelDeckStyle(
-                    topBg = Color(0xFFEAF9FD),
-                    bottomBg = Color(0xFFC5EEF9),
-                    lipColor = Color(0xFF93D8EC),
-                    orbColor = Color(0xFF2AA7CA).copy(alpha = 0.12f),
-                    iconTint = Color(0xFF0E88AC),
+                    topBg = Color(0xFFBDF4FA),
+                    bottomBg = Color(0xFF7CE0EC),
+                    lipColor = Color(0xFF49B5C7),
+                    orbColor = Color(0xFF2894B7).copy(alpha = 0.14f),
+                    iconTint = Color(0xFF0E6C88),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF1E5366),
-                    borderColor = Color.White.copy(alpha = 0.92f)
+                    subtitleColor = Color(0xFF124758),
+                    borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 1 -> PastelDeckStyle(
-                    topBg = Color(0xFFFFF6EB),
-                    bottomBg = Color(0xFFFEE1BE),
-                    lipColor = Color(0xFFF3BC80),
-                    orbColor = Color(0xFFFB923C).copy(alpha = 0.14f),
-                    iconTint = Color(0xFFD96F1A),
+                    topBg = Color(0xFFFEF3C6),
+                    bottomBg = Color(0xFFFDB5BA),
+                    lipColor = Color(0xFFE28C94),
+                    orbColor = Color(0xFFF49AB8).copy(alpha = 0.16f),
+                    iconTint = Color(0xFFB83D58),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF6E431E),
-                    borderColor = Color.White.copy(alpha = 0.92f)
+                    subtitleColor = Color(0xFF662934),
+                    borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 2 -> PastelDeckStyle(
-                    topBg = Color(0xFFE8FCF8),
-                    bottomBg = Color(0xFFC0F4EA),
-                    lipColor = Color(0xFF88DFD0),
-                    orbColor = Color(0xFF4CC9BC).copy(alpha = 0.15f),
-                    iconTint = Color(0xFF138D80),
+                    topBg = Color(0xFFC9D6FE),
+                    bottomBg = Color(0xFF82D3ED),
+                    lipColor = Color(0xFF5AA6CC),
+                    orbColor = Color(0xFF7D9BF7).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF1C5A96),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF19564F),
-                    borderColor = Color.White.copy(alpha = 0.92f)
+                    subtitleColor = Color(0xFF194169),
+                    borderColor = Color.White.copy(alpha = 0.94f)
+                )
+                3 -> PastelDeckStyle(
+                    topBg = Color(0xFFECD5FE),
+                    bottomBg = Color(0xFFF0B2DF),
+                    lipColor = Color(0xFFCD86BB),
+                    orbColor = Color(0xFFE48DF5).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF8A387F),
+                    titleColor = InkCharcoal,
+                    subtitleColor = Color(0xFF592252),
+                    borderColor = Color.White.copy(alpha = 0.94f)
+                )
+                4 -> PastelDeckStyle(
+                    topBg = Color(0xFFD3F4FD),
+                    bottomBg = Color(0xFF9BE4F2),
+                    lipColor = Color(0xFF69BCCE),
+                    orbColor = Color(0xFF47D4D9).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF0E6E8A),
+                    titleColor = InkCharcoal,
+                    subtitleColor = Color(0xFF154959),
+                    borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 else -> PastelDeckStyle(
-                    topBg = Color(0xFFEDF5FF),
-                    bottomBg = Color(0xFFCCE3FE),
-                    lipColor = Color(0xFF98C3F8),
-                    orbColor = Color(0xFF60A5FA).copy(alpha = 0.15f),
-                    iconTint = Color(0xFF2370CB),
+                    topBg = Color(0xFFFFFFFF),
+                    bottomBg = Color(0xFFE2E7FB),
+                    lipColor = Color(0xFFBFC8EB),
+                    orbColor = Color(0xFF7D9BF7).copy(alpha = 0.14f),
+                    iconTint = Color(0xFF3959BA),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF214A7A),
-                    borderColor = Color.White.copy(alpha = 0.92f)
+                    subtitleColor = Color(0xFF273B78),
+                    borderColor = Color.White.copy(alpha = 0.96f)
                 )
             }
         }
@@ -934,6 +1046,18 @@ private fun HomeShowcasePastelCard(
     )
     val outerShape = RoundedCornerShape(24.dp)
     val capShape = RoundedCornerShape(23.dp)
+
+    val categoryDrawable = remember(item.id) { coverDrawableForCategory(item.id) }
+    val categoryAlignment = remember(categoryDrawable) { coverBannerAlignmentForDrawable(categoryDrawable) }
+    val cardPx = with(density) { 164.dp.roundToPx() }.coerceIn(320, 640)
+    val coverRequest = remember(context, categoryDrawable, cardPx) {
+        ImageRequest.Builder(context)
+            .data(categoryDrawable)
+            .size(cardPx, cardPx)
+            .allowRgb565(true)
+            .crossfade(false)
+            .build()
+    }
 
     Box(
         modifier = modifier
@@ -950,30 +1074,46 @@ private fun HomeShowcasePastelCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 3.dp)
-                .offset(y = pressDp.dp)
+                .padding(bottom = 3.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
                 .clip(capShape)
                 .background(Brush.verticalGradient(listOf(style.topBg, style.bottomBg)))
-                .border(1.dp, style.borderColor, capShape)
+                .border(1.2.dp, style.borderColor, capShape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick
                 )
         ) {
-            // Subtle decorative ambient orb
+            // Full-bleed category artwork filling the entire card instead of a small corner thumbnail
+            AsyncImage(
+                model = coverRequest,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                alignment = categoryAlignment,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Soft pastel clay gradient veil keeping the upper artwork vivid and bottom text crisp
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 22.dp, y = (-22).dp)
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(style.orbColor)
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to style.topBg.copy(alpha = 0.06f),
+                                0.36f to Color.Transparent,
+                                0.56f to style.topBg.copy(alpha = 0.72f),
+                                0.78f to style.bottomBg.copy(alpha = 0.92f),
+                                1.00f to style.bottomBg.copy(alpha = 0.97f)
+                            )
+                        )
+                    )
             )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp),
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -983,16 +1123,16 @@ private fun HomeShowcasePastelCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(30.dp)
+                            .clip(CircleShape)
                             .background(
-                                if (isDark) Color.White.copy(alpha = 0.10f)
+                                if (isDark) ClayMidnightSurface.copy(alpha = 0.86f)
                                 else Color.White.copy(alpha = 0.88f)
                             )
                             .border(
                                 1.dp,
-                                if (isDark) Color.White.copy(alpha = 0.14f) else Color.White,
-                                RoundedCornerShape(14.dp)
+                                Color.White.copy(alpha = if (isDark) 0.20f else 0.95f),
+                                CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1000,7 +1140,7 @@ private fun HomeShowcasePastelCard(
                             imageVector = categoryIconForKey("${item.id} ${item.title}"),
                             contentDescription = null,
                             tint = style.iconTint,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                     Box(
@@ -1008,8 +1148,13 @@ private fun HomeShowcasePastelCard(
                             .size(26.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isDark) Color.White.copy(alpha = 0.10f)
-                                else Color.White.copy(alpha = 0.70f)
+                                if (isDark) ClayMidnightSurface.copy(alpha = 0.84f)
+                                else Color.White.copy(alpha = 0.86f)
+                            )
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (isDark) 0.18f else 0.95f),
+                                CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1022,7 +1167,7 @@ private fun HomeShowcasePastelCard(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -1063,19 +1208,17 @@ private fun HomeSpotlightCard(
     val capShape = RoundedCornerShape(23.dp)
 
     val lipColor = if (isDark) ClayMidnightLip else SecondaryBaseLip
-    val cardBaseStart = if (isDark) ClayMidnightTop else Color(0xFFFFFFFF)
-    val cardBaseEnd = if (isDark) ClayMidnightSurface else Color(0xFFEAF7FC)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 166.dp)
+            .heightIn(min = 176.dp)
             .shadow(elevation = 8.dp, shape = outerShape, clip = false)
             .clip(outerShape)
             .background(lipColor)
     ) {
-        val heroW = with(density) { (maxWidth * 0.52f).roundToPx() }.coerceIn(280, 640)
-        val heroH = with(density) { 184.dp.roundToPx() }.coerceIn(200, 480)
+        val heroW = with(density) { maxWidth.roundToPx() }.coerceIn(480, 1440)
+        val heroH = with(density) { maxOf(minHeight, 196.dp).roundToPx() }.coerceIn(280, 760)
         val heroRequest = remember(context, heroW, heroH) {
             ImageRequest.Builder(context)
                 .data(R.drawable.bg_shwedagon_pagoda)
@@ -1088,59 +1231,57 @@ private fun HomeSpotlightCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 3.dp)
+                .padding(bottom = 3.5.dp)
                 .clip(capShape)
-                .background(Brush.horizontalGradient(listOf(cardBaseStart, cardBaseEnd)))
                 .border(
-                    1.dp,
-                    if (isDark) HeroBorderTeal.copy(alpha = 0.45f) else Color.White,
+                    1.2.dp,
+                    if (isDark) HeroBorderTeal.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.90f),
                     capShape
                 )
         ) {
-            // Right-side luminous Shwedagon Pagoda artwork fading softly into the clean editorial card
+            // Full edge-to-edge Shwedagon Pagoda backdrop covering 100% of the spotlight card
+            AsyncImage(
+                model = heroRequest,
+                contentDescription = "Shwedagon Pagoda in Yangon, Myanmar at sunset",
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.35f),
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.matchParentSize()
+            )
+            // Protective translucent gradient scrim preserving full background visibility & crisp text contrast
             Box(
                 modifier = Modifier
                     .matchParentSize()
-            ) {
-                AsyncImage(
-                    model = heroRequest,
-                    contentDescription = "Shwedagon Pagoda in Yangon, Myanmar at sunset",
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxWidth(0.54f)
-                        .fillMaxHeight()
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to cardBaseStart,
-                                    0.46f to cardBaseStart.copy(alpha = 0.96f),
-                                    0.68f to cardBaseEnd.copy(alpha = if (isDark) 0.70f else 0.58f),
-                                    1.00f to cardBaseEnd.copy(alpha = if (isDark) 0.35f else 0.18f)
-                                )
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color(0xAD123850),
+                                0.56f to Color(0x72194966),
+                                1.00f to Color(0x30215D7D)
                             )
                         )
-                )
-            }
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color(0x14123850),
+                                0.55f to Color(0x46123850),
+                                1.00f to Color(0x900E2E42)
+                            )
+                        )
+                    )
+            )
 
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.84f)
+                    .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isDark) Color(0xFF1F424F) else Color(0xFFDDF4FB),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isDark) SageMintAccent.copy(alpha = 0.35f) else DeepTealPrimary.copy(alpha = 0.25f)
-                    )
+                    color = DeepTealPrimary.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.60f))
                 ) {
                     Text(
                         text = if (heroAudio != null) {
@@ -1149,7 +1290,7 @@ private fun HomeSpotlightCard(
                             "ရွှေတိဂုံစေတီတော်မြတ်ကြီး · DHAMMA"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isDark) SageMintAccent else DeepTealPrimary,
+                        color = BannerCoolWhite,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -1163,7 +1304,7 @@ private fun HomeSpotlightCard(
                         fontWeight = FontWeight.Bold,
                         lineHeight = 23.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = BannerCoolWhite,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1178,7 +1319,7 @@ private fun HomeSpotlightCard(
                         "ဆရာတော်ကြီးများ၏ တရားတော်များကို တိုက်ရိုက်နာယူနိုင်ပါသည်။"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = BannerMintSubtitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1218,7 +1359,7 @@ private fun HomeSpotlightCard(
                                     Icon(
                                         imageVector = Icons.Rounded.Share,
                                         contentDescription = "တရားတော် မျှဝေရန်",
-                                        tint = if (isDark) SageMintAccent else DeepTealPrimary,
+                                        tint = if (isDark) SageMintAccent else InkCharcoal,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1420,15 +1561,15 @@ private fun HomeRankedTalkCard(
     modifier: Modifier = Modifier
 ) {
     val topThree = rank <= 3
-    val rankLip = if (topThree) PrimaryBaseShadow else if (isDark) ClayMidnightLip else SecondaryBaseLip
+    val rankLip = if (topThree) Color(0xFF2B9BB0) else if (isDark) ClayMidnightLip else SecondaryBaseLip
     val rankCap = if (topThree) {
-        listOf(PrimaryCapHighlight, DeepTealPrimary)
+        listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
     } else if (isDark) {
         listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
         listOf(Color.White, SecondaryCapBottom)
     }
-    val rankTextColor = if (topThree) Color.White else MaterialTheme.colorScheme.onSurface
+    val rankTextColor = if (topThree) InkCharcoal else MaterialTheme.colorScheme.onSurface
 
     DhammaEmbossedCard(
         shapeRadius = 22.dp,
@@ -1591,14 +1732,14 @@ private fun SectionHeader(
                 ) {
                     Text(
                         text = actionLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isDark) MaterialTheme.colorScheme.onSurface else InkCharcoal
                     )
                     Spacer(Modifier.width(3.dp))
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        tint = if (isDark) SageMintAccent else DeepTealPrimary,
+                        tint = if (isDark) SageMintAccent else InkCharcoal,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1737,13 +1878,13 @@ private fun FeaturedSayadawCard(
                             Icon(
                                 imageVector = Icons.Rounded.Audiotrack,
                                 contentDescription = null,
-                                tint = if (isDark) SageMintAccent else DeepTealPrimary,
+                                tint = if (isDark) SageMintAccent else InkCharcoal,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = if (teacher.audioCount > 0) "${formatNumber(teacher.audioCount)} ပုဒ်" else "ဖွင့်ကြည့်ရန်",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isDark) MaterialTheme.colorScheme.onSurface else InkCharcoal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

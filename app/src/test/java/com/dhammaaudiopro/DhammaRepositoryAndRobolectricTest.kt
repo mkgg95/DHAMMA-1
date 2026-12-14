@@ -33,7 +33,10 @@ import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import androidx.compose.ui.BiasAlignment
 import com.dhammaaudiopro.ui.components.categoryIconForKey
+import com.dhammaaudiopro.ui.components.coverBannerAlignmentForDrawable
+import com.dhammaaudiopro.ui.components.coverDrawableForCategory
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
@@ -684,18 +687,34 @@ class DhammaRepositoryAndRobolectricTest {
             vm.playAudio(q[0], q)
             awaitState { session.player.mediaItemCount == 3 }
 
-            // Verify official app logo artwork loads synchronously without black background
+            // Verify composite Sayadaw + DHAMMA AUDIO background artwork loads cleanly without black borders
             val meta = session.player.mediaMetadata
             assertEquals("မေတ္တာသုတ် တရားတော် (၁)", meta.title?.toString())
             assertEquals("သီတဂူဆရာတော်ဘုရားကြီး", meta.artist?.toString())
             assertEquals("DHAMMA AUDIO", meta.albumArtist?.toString())
+            assertEquals(DhammaPlaybackService.ARTWORK_SCHEME, meta.artworkUri?.scheme)
+            assertEquals("သီတဂူဆရာတော်ဘုရားကြီး", meta.artworkUri?.getQueryParameter("teacher"))
             assertTrue(meta.artworkUri.toString().contains(R.drawable.dhamma_launcher_logo.toString()))
 
             val loadedLogo = session.bitmapLoader.loadBitmapFromMetadata(meta)!!.get()
-            assertEquals(256, loadedLogo.width)
-            assertEquals(256, loadedLogo.height)
+            assertEquals(512, loadedLogo.width)
+            assertEquals(512, loadedLogo.height)
             assertEquals(android.graphics.Bitmap.Config.ARGB_8888, loadedLogo.config)
             assertFalse(loadedLogo.isRecycled)
+
+            val fakePortrait = android.graphics.Bitmap.createBitmap(120, 140, android.graphics.Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.DKGRAY)
+            }
+            val withPortrait = DhammaPlaybackService.DhammaArtworkCompositor.composeArtwork(
+                context = app,
+                portrait = fakePortrait,
+                teacherName = "သီတဂူဆရာတော်ဘုရားကြီး",
+                categoryId = "cat-daily-dhamma"
+            )
+            assertNotNull(withPortrait)
+            assertEquals(512, withPortrait!!.width)
+            assertEquals(512, withPortrait.height)
+            fakePortrait.recycle()
 
             // Verify Previous / Play-Pause / Next commands stay enabled for Notification & Lock Screen
             assertTrue(session.player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))
@@ -1424,6 +1443,294 @@ class DhammaRepositoryAndRobolectricTest {
             DhammaViewModel.skipAutoSyncForTesting = false
             f1.delete()
             f2.delete()
+            svcController.destroy()
+        }
+    }
+
+    @Test
+    fun playbackService_configures15SecondSeekBackAndForwardIncrements() {
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        try {
+            val service = svcController.get()
+            val player = service.activeSessionOrNull()?.player
+            assertNotNull(player)
+            assertEquals(15_000L, player!!.seekBackIncrement)
+            assertEquals(15_000L, player.seekForwardIncrement)
+        } finally {
+            svcController.destroy()
+        }
+    }
+
+    @Test
+    fun renamePlaylist_updatesNameAndDescriptionAndRejectsBlankName() = runBlocking {
+        val created = repo.createPlaylist("မူလအမည်", "မူလမှတ်ချက်", initialAudioId = "a1")
+        requireNotNull(created)
+
+        val rejected = repo.renamePlaylist(created.id, "   ", "Ignored")
+        assertEquals(null, rejected)
+
+        val renamed = repo.renamePlaylist(created.id, "  နံနက်ခင်း ပရိတ်တရားစု  ", "နေ့စဉ်နာယူရန်")
+        requireNotNull(renamed)
+        assertEquals("နံနက်ခင်း ပရိတ်တရားစု", renamed.name)
+        assertEquals("နေ့စဉ်နာယူရန်", renamed.description)
+        assertEquals(listOf("a1"), renamed.audioIds)
+
+        val persisted = repo.playlistsFlow.first().first { it.id == created.id }
+        assertEquals("နံနက်ခင်း ပရိတ်တရားစု", persisted.name)
+        assertEquals("နေ့စဉ်နာယူရန်", persisted.description)
+    }
+
+    @Test
+    fun searchMap_matchesMyanmarDhammaOrthographyVariants() {
+        val patthana = BilingualSearchMap.expandSearchQuery("ပဌာန်း")
+        assertTrue(BilingualSearchMap.matchesText(patthana, "ပဋ္ဌာန်းဒေသနာတော် ပါဠိတော်"))
+
+        val mangala = BilingualSearchMap.expandSearchQuery("မင်္ဂလာသုတ်")
+        assertTrue(BilingualSearchMap.matchesText(mangala, "မင်္ဂလသုတ် ပရိတ်တရားတော်"))
+
+        val satipatthana = BilingualSearchMap.expandSearchQuery("သတိပဌာန်")
+        assertTrue(BilingualSearchMap.matchesText(satipatthana, "မဟာသတိပဋ္ဌာန်သုတ် တရားတော်"))
+    }
+
+    @Test
+    fun savedSectionNavigationAndDuplicateUrlDownloadCheck_behaveReliably() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = svcController.get()
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        val binder = service.onBind(svcIntent)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+        val offlineDir = File(app.filesDir, "dhamma_offline").apply { mkdirs() }
+        val existingFile = File(offlineDir, "dup_orig.mp3").apply { writeBytes(ByteArray(2048) { 0x49 }) }
+        val appRepo = DhammaRepository(DhammaDatabase.getInstance(app), enableRemoteQueryHydration = false)
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            vm.openSavedSection(com.dhammaaudiopro.data.model.SavedSection.DOWNLOADS)
+            assertEquals(com.dhammaaudiopro.data.model.AppTab.SAVED, vm.activeTab.value)
+            assertEquals(com.dhammaaudiopro.data.model.SavedSection.DOWNLOADS, vm.savedSection.value)
+
+            vm.openSavedSection(com.dhammaaudiopro.data.model.SavedSection.FAVORITES)
+            assertEquals(com.dhammaaudiopro.data.model.SavedSection.FAVORITES, vm.savedSection.value)
+
+            runBlocking {
+                appRepo.upsertDownload(
+                    com.dhammaaudiopro.data.model.DownloadRecord(
+                        audioId = "dup_orig",
+                        sayadawId = "s1",
+                        title = "မေတ္တာတရားတော်",
+                        teacherName = "ဆရာတော်",
+                        audioUrl = "https://www.dhammadownload.com/mp3/same_talk.mp3",
+                        localFilePath = existingFile.absolutePath,
+                        status = "completed",
+                        progress = 100,
+                        bytesDownloaded = existingFile.length(),
+                        totalBytes = existingFile.length()
+                    )
+                )
+            }
+            val deadline = System.currentTimeMillis() + 3000L
+            while (vm.downloads.value.none { it.audioId == "dup_orig" } && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(20L)
+            }
+            mainLooper.idle()
+            assertTrue(vm.downloads.value.any { it.audioId == "dup_orig" })
+
+            val duplicateCandidate = com.dhammaaudiopro.data.model.DhammaAudio(
+                id = "dup_clone",
+                title = "မေတ္တာတရားတော် (Clone)",
+                teacherId = "s1",
+                teacherName = "ဆရာတော်",
+                categoryId = "cat-discourse",
+                categoryName = "တရားတော်များ",
+                audioUrl = "https://dhammadownload.com/MP3/same_talk.mp3"
+            )
+            vm.batchDownload(listOf(duplicateCandidate))
+            vm.startDownload(duplicateCandidate)
+            mainLooper.idleFor(150, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertTrue(vm.downloads.value.none { it.audioId == "dup_clone" })
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            runBlocking { appRepo.deleteDownloadRecord("dup_orig") }
+            existingFile.delete()
+            svcController.destroy()
+        }
+    }
+
+    @Test
+    fun securityAndPlayPolicyHardening_enforcesBackupCleartextPermissionsAndSafeExternalUris() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val pm = app.packageManager
+        val pkgInfo = pm.getPackageInfo(
+            app.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        val appInfo = pkgInfo.applicationInfo
+        assertNotNull(appInfo)
+        val flags = appInfo!!.flags
+        assertEquals(0, flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
+        assertEquals(0, flags and android.content.pm.ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC)
+
+        val permissions = pkgInfo.requestedPermissions?.toSet().orEmpty()
+        assertFalse(permissions.contains("android.permission.READ_EXTERNAL_STORAGE"))
+        assertFalse(permissions.contains("android.permission.WRITE_EXTERNAL_STORAGE"))
+        assertFalse(permissions.contains("android.permission.READ_MEDIA_IMAGES"))
+        assertFalse(permissions.contains("android.permission.READ_MEDIA_VIDEO"))
+        assertFalse(permissions.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
+        assertFalse(permissions.contains("android.permission.QUERY_ALL_PACKAGES"))
+
+        assertEquals(
+            "https://www.youtube.com/watch?v=test",
+            MainActivity.sanitizeExternalLaunchUri("https://www.youtube.com/watch?v=test").toString()
+        )
+        assertEquals(
+            "https://www.dhammadownload.com/index.htm",
+            MainActivity.sanitizeExternalLaunchUri("http://www.dhammadownload.com/index.htm").toString()
+        )
+        assertNull(MainActivity.sanitizeExternalLaunchUri("javascript:alert(1)"))
+        assertNull(MainActivity.sanitizeExternalLaunchUri("file:///etc/passwd"))
+        assertNull(MainActivity.sanitizeExternalLaunchUri("intent://scan/#Intent;end"))
+        assertNull(MainActivity.sanitizeExternalLaunchUri("https:///missing-host"))
+        assertNull(MainActivity.sanitizeExternalLaunchUri("   "))
+    }
+
+    @Test
+    fun categoryArtworkAndAlignment_mapAllCanonicalAndSuttaCategoriesDistinctly() {
+        val canonicalDrawables = DhammaCatalogConstants.CANONICAL_CATEGORIES.associate {
+            it.id to coverDrawableForCategory(it.id)
+        }
+        assertEquals(DhammaCatalogConstants.CANONICAL_CATEGORIES.size, canonicalDrawables.size)
+        assertTrue(canonicalDrawables.values.all { it != 0 })
+        assertEquals(
+            "All 8 canonical Dhamma categories must have distinct artwork",
+            canonicalDrawables.size,
+            canonicalDrawables.values.toSet().size
+        )
+        assertEquals(R.drawable.cover_abhidhamma_palm, canonicalDrawables["cat-abhidhamma"])
+        assertEquals(R.drawable.cover_vipassana_hall, canonicalDrawables["cat-meditation"])
+        assertEquals(R.drawable.featured_dhamma_banner, canonicalDrawables["cat-vipassana"])
+        assertEquals(R.drawable.dhamma_lotus_emblem, canonicalDrawables["cat-magga-phala"])
+        assertEquals(R.drawable.bg_bagan_pagodas, canonicalDrawables["cat-satipatthana"])
+        assertEquals(R.drawable.img_pagoda_shwezigon, canonicalDrawables["cat-daily-dhamma"])
+        assertEquals(R.drawable.img_pagoda_kyaiktiyo, canonicalDrawables["cat-retreat"])
+        assertEquals(R.drawable.bg_mahamuni_pagoda, canonicalDrawables["cat-discourse"])
+
+        val suttaDrawables = DhammaCatalogConstants.HOME_SUTTA_CARDS.associate {
+            it.id to coverDrawableForCategory(it.id)
+        }
+        assertEquals(DhammaCatalogConstants.HOME_SUTTA_CARDS.size, suttaDrawables.size)
+        assertTrue(suttaDrawables.values.all { it != 0 })
+        assertEquals(
+            "All 5 Sutta showcase cards must have distinct artwork",
+            suttaDrawables.size,
+            suttaDrawables.values.toSet().size
+        )
+        assertEquals(R.drawable.bg_shwedagon_pagoda, suttaDrawables["cat-paritta"])
+        assertEquals(R.drawable.img_pagoda_sule, suttaDrawables["cat-mangala"])
+        assertEquals(R.drawable.bg_mahamuni_pagoda, suttaDrawables["cat-ratana"])
+        assertEquals(R.drawable.dhamma_lotus_emblem, suttaDrawables["cat-metta"])
+        assertEquals(R.drawable.img_pagoda_kuthodaw, suttaDrawables["cat-dhammacakka"])
+
+        // Pagoda banners keep top-biased alignment to protect golden spires from cropping
+        listOf(
+            R.drawable.bg_shwedagon_pagoda,
+            R.drawable.bg_mahamuni_pagoda,
+            R.drawable.img_pagoda_kuthodaw,
+            R.drawable.img_pagoda_kyaiktiyo,
+            R.drawable.img_pagoda_shwezigon,
+            R.drawable.img_pagoda_sule
+        ).forEach { spireRes ->
+            val align = coverBannerAlignmentForDrawable(spireRes)
+            assertTrue("Expected BiasAlignment for $spireRes", align is BiasAlignment)
+            assertTrue("Expected negative vertical bias for $spireRes", (align as BiasAlignment).verticalBias < 0f)
+        }
+    }
+
+    @Test
+    fun universalAllCategorySearch_resetsCategoryFilterAndMatchesAcrossAllCategories() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = svcController.get()
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        val binder = service.onBind(svcIntent)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+        val appDb = DhammaDatabase.getInstance(app)
+        val appRepo = DhammaRepository(appDb, enableRemoteQueryHydration = false)
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            runBlocking {
+                appRepo.ensureCanonicalCategories()
+                appDb.catalogDao().insertSayadawsIgnore(
+                    listOf(
+                        SayadawEntity(
+                            id = "s-univ-1",
+                            name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                            englishSlug = "Mahasi Sayadaw",
+                            sourceId = "dhammadownload-mm",
+                            sourceName = "Dhamma Download (Myanmar)"
+                        )
+                    )
+                )
+                appDb.catalogDao().insertAudiosIgnoreDuplicates(
+                    listOf(
+                        DhammaAudioEntity(
+                            id = "univ-abhi-1",
+                            canonicalUrl = "dhammadownload.com/mp3/univ-abhi-1.mp3",
+                            title = "ပဋ္ဌာန်းတရားတော် (၁)",
+                            sayadawId = "s-univ-1",
+                            sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                            audioUrl = "https://www.dhammadownload.com/mp3/univ-abhi-1.mp3",
+                            categoryId = "cat-abhidhamma",
+                            categoryName = "အဘိဓမ္မာတရား",
+                            publishedDate = 1000L,
+                            searchBlob = "ပဋ္ဌာန်းတရားတော် (၁)"
+                        ),
+                        DhammaAudioEntity(
+                            id = "univ-vip-1",
+                            canonicalUrl = "dhammadownload.com/mp3/univ-vip-1.mp3",
+                            title = "ဝိပဿနာ အလုပ်ပေးတရားတော်",
+                            sayadawId = "s-univ-1",
+                            sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                            audioUrl = "https://www.dhammadownload.com/mp3/univ-vip-1.mp3",
+                            categoryId = "cat-vipassana",
+                            categoryName = "ဝိပဿနာတရား",
+                            publishedDate = 2000L,
+                            searchBlob = "ဝိပဿနာ အလုပ်ပေးတရားတော်"
+                        )
+                    )
+                )
+            }
+
+            // Selecting a single category first must not trap subsequent top-bar search
+            vm.setLibraryCategory("cat-abhidhamma")
+            assertEquals("cat-abhidhamma", vm.libraryState.value.categoryId)
+
+            vm.setLibraryQuery("ဝိပဿနာ")
+            val deadline = System.currentTimeMillis() + 3000L
+            while (vm.libraryState.value.items.none { it.id == "univ-vip-1" } && System.currentTimeMillis() < deadline) {
+                mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(15L)
+            }
+            mainLooper.idle()
+            assertEquals("all", vm.libraryState.value.categoryId)
+            assertTrue(vm.libraryState.value.items.any { it.id == "univ-vip-1" })
+
+            // Navigating to paritta or another category then opening Home top search resets to all
+            vm.setLibraryCategory("cat-paritta")
+            vm.openSearchFromHome()
+            mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(com.dhammaaudiopro.data.model.AppTab.DHAMMA, vm.activeTab.value)
+            assertEquals("all", vm.libraryState.value.categoryId)
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
             svcController.destroy()
         }
     }

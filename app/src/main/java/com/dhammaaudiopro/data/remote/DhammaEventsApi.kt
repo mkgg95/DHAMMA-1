@@ -259,18 +259,62 @@ object DhammaEventsApi {
         }
     }
 
+    private fun isAllowedEndpointUri(uri: URI?): Boolean {
+        if (uri == null) return false
+        val scheme = (uri.scheme ?: "").lowercase(Locale.ROOT)
+        val host = (uri.host ?: "").lowercase(Locale.ROOT)
+        if (host.isEmpty()) return false
+        val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+        return scheme == "https" || (scheme == "http" && isLoopback)
+    }
+
     private fun getText(urlStr: String): String? {
+        var currentUrl = urlStr.trim()
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "application/json")
+            var hop = 0
+            while (true) {
+                conn?.disconnect()
+                val parsed = runCatching { URI(currentUrl) }.getOrNull()
+                if (!isAllowedEndpointUri(parsed)) return null
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "application/json")
+                }
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    if (hop >= 5) return null
+                    val loc = conn.getHeaderField("Location")?.trim() ?: return null
+                    val resolved = URL(URL(currentUrl), loc).toString()
+                    val nextUri = runCatching { URI(resolved) }.getOrNull()
+                    if (!isAllowedEndpointUri(nextUri)) return null
+                    currentUrl = resolved
+                    hop++
+                    continue
+                }
+                if (code !in 200..299) return null
+                break
             }
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val activeConn = conn ?: return null
+            val maxBytes = 8 * 1024 * 1024
+            if (activeConn.contentLengthLong > maxBytes) return null
+            val bytes = activeConn.inputStream.buffered(16 * 1024).use { input ->
+                val out = java.io.ByteArrayOutputStream(16 * 1024)
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+            String(bytes, Charsets.UTF_8)
         } catch (_: Exception) {
             null
         } finally {

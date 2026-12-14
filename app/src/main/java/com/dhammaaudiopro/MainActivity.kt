@@ -17,10 +17,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -102,6 +111,7 @@ import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.Teacher
 import androidx.compose.foundation.layout.PaddingValues
 import com.dhammaaudiopro.service.DhammaPlaybackService
@@ -116,7 +126,6 @@ import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -203,8 +212,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openExternalUrl(url: String) {
+        val safeUri = sanitizeExternalLaunchUri(url)
+        if (safeUri == null) {
+            viewModel.showSnackbar("လုံခြုံသော HTTPS လင့်ခ် မဟုတ်ပါ")
+            return
+        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val viewIntent = Intent(Intent.ACTION_VIEW, safeUri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            startActivity(viewIntent)
         } catch (_: Exception) {
             viewModel.showSnackbar("လင့်ခ်ကို ဖွင့်၍ မရပါ")
         }
@@ -230,6 +247,22 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             copySupportEmail(DhammaCatalogConstants.SUPPORT_EMAIL)
             viewModel.showSnackbar("Email App မတွေ့သဖြင့် ${DhammaCatalogConstants.SUPPORT_EMAIL} ကို ကူးယူပေးထားပါသည်")
+        }
+    }
+
+    companion object {
+        internal fun sanitizeExternalLaunchUri(rawUrl: String): Uri? {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) return null
+            val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+            val scheme = parsed.scheme?.lowercase() ?: return null
+            val host = parsed.host?.trim().orEmpty()
+            if (host.isEmpty()) return null
+            return when (scheme) {
+                "https" -> parsed
+                "http" -> parsed.buildUpon().scheme("https").build()
+                else -> null
+            }
         }
     }
 }
@@ -262,6 +295,7 @@ private fun DhammaAppShell(
 ) {
     val context = LocalContext.current
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val savedSection by viewModel.savedSection.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -529,8 +563,28 @@ private fun DhammaAppShell(
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
                     ) {
-                        when (activeTab) {
-                            AppTab.HOME -> HomeScreen(
+                        AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = {
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                val enter = slideInHorizontally(
+                                    animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { fullWidth ->
+                                        if (forward) fullWidth / 12 else -fullWidth / 12
+                                    }
+                                ) + fadeIn(animationSpec = tween(durationMillis = 190))
+                                val exit = slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { fullWidth ->
+                                        if (forward) -fullWidth / 16 else fullWidth / 16
+                                    }
+                                ) + fadeOut(animationSpec = tween(durationMillis = 140))
+                                (enter togetherWith exit).using(SizeTransform(clip = false))
+                            },
+                            label = "mainTabTransition"
+                        ) { currentTab ->
+                            when (currentTab) {
+                                AppTab.HOME -> HomeScreen(
                                 stats = stats,
                                 suttaCounts = suttaCounts,
                                 downloadCount = completedDownloads.size,
@@ -543,10 +597,13 @@ private fun DhammaAppShell(
                                 currentAudioId = currentAudioId,
                                 isPlaying = isAudioPlaying,
                                 favoriteAudioIds = favoriteAudioIds,
+                                favoriteCount = favoriteAudioIds.size + favoriteTeacherIds.size,
                                 notificationsEnabled = settings.notificationsEnabled,
                                 bottomPaddingDp = bottomListExtraDp,
                                 onToggleNotifications = { handleNotificationToggle(!settings.notificationsEnabled) },
                                 onOpenSearch = { viewModel.openSearchFromHome() },
+                                onOpenFavorites = { viewModel.openSavedSection(SavedSection.FAVORITES) },
+                                onOpenOffline = { viewModel.openSavedSection(SavedSection.DOWNLOADS) },
                                 onSelectCategory = { viewModel.openCategoryFromHome(it) },
                                 onSelectTeacher = { viewModel.openTeacher(it) },
                                 onViewAllTeachers = { viewModel.selectTab(AppTab.TEACHERS) },
@@ -558,32 +615,37 @@ private fun DhammaAppShell(
                                 onSyncRetry = { viewModel.syncLibrary(10) }
                             )
 
-                            AppTab.DHAMMA -> LibraryScreen(
-                                state = libraryState,
-                                categories = categories,
-                                searchHistory = searchHistory,
-                                favoriteAudioIds = favoriteAudioIds,
-                                downloadsById = downloadsById,
-                                playlists = playlists,
-                                currentAudioId = currentAudioId,
-                                isPlaying = isAudioPlaying,
-                                bottomPaddingDp = bottomListExtraDp,
-                                onQueryChange = { viewModel.setLibraryQuery(it) },
-                                onSubmitSearch = { viewModel.submitLibrarySearch(it) },
-                                onClearSearchHistory = { viewModel.clearSearchHistory() },
-                                onCategoryChange = { viewModel.setLibraryCategory(it) },
-                                onSortChange = { viewModel.setLibrarySort(it) },
-                                onToggleViewMode = { viewModel.toggleLibraryViewMode() },
-                                onLoadMore = { viewModel.loadMoreLibraryAudios() },
-                                onIndexMore = { viewModel.indexMoreSayadaws() },
-                                onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
-                                onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
-                                onDownload = { viewModel.startDownload(it) },
-                                onCancelDownload = { viewModel.cancelDownload(it) },
-                                onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
-                                onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
-                                onBackToHome = if (libraryState.categoryId != "all") ({ viewModel.selectTab(AppTab.HOME) }) else null
-                            )
+                            AppTab.DHAMMA -> {
+                                val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
+                                LibraryScreen(
+                                    state = libraryState,
+                                    categories = categories,
+                                    searchHistory = searchHistory,
+                                    favoriteAudioIds = favoriteAudioIds,
+                                    downloadsById = downloadsById,
+                                    playlists = playlists,
+                                    currentAudioId = currentAudioId,
+                                    isPlaying = isAudioPlaying,
+                                    bottomPaddingDp = bottomListExtraDp,
+                                    onQueryChange = { viewModel.setLibraryQuery(it) },
+                                    onSubmitSearch = { viewModel.submitLibrarySearch(it) },
+                                    onClearSearchHistory = { viewModel.clearSearchHistory() },
+                                    onCategoryChange = { viewModel.setLibraryCategory(it) },
+                                    onSortChange = { viewModel.setLibrarySort(it) },
+                                    onToggleViewMode = { viewModel.toggleLibraryViewMode() },
+                                    onLoadMore = { viewModel.loadMoreLibraryAudios() },
+                                    onIndexMore = { viewModel.indexMoreSayadaws() },
+                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
+                                    onDownload = { viewModel.startDownload(it) },
+                                    onCancelDownload = { viewModel.cancelDownload(it) },
+                                    onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
+                                    onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
+                                    onBackToHome = if (libraryState.categoryId != "all") ({ viewModel.selectTab(AppTab.HOME) }) else null,
+                                    allSayadaws = allSayadaws,
+                                    onSelectTeacher = { viewModel.openTeacher(it) }
+                                )
+                            }
 
                             AppTab.TEACHERS -> {
                                 val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
@@ -633,20 +695,29 @@ private fun DhammaAppShell(
                                     favoriteTeacherIds = favoriteTeacherIds,
                                     playlists = playlists,
                                     downloads = downloads,
+                                    downloadsById = downloadsById,
                                     availableStorageBytes = availableStorageBytes,
                                     currentAudioId = currentAudioId,
                                     isPlaying = isAudioPlaying,
+                                    selectedSection = savedSection,
+                                    onSelectSection = { viewModel.selectSavedSection(it) },
                                     bottomPaddingDp = bottomListExtraDp,
                                     onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
                                     onSelectTeacher = { viewModel.openTeacher(it) },
                                     onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
                                     onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
                                     onCreatePlaylist = { name, desc -> viewModel.createPlaylist(name, desc) },
+                                    onRenamePlaylist = { plId, name, desc -> viewModel.renamePlaylist(plId, name, desc) },
                                     onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                    onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
+                                    onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
                                     onRemoveFromPlaylist = { plId, aId -> viewModel.removeAudioFromPlaylist(plId, aId) },
+                                    onDownload = { viewModel.startDownload(it) },
+                                    onCancelDownload = { viewModel.cancelDownload(it) },
                                     onRetryDownload = { viewModel.retryDownload(it) },
                                     onPauseDownload = { viewModel.pauseDownload(it) },
                                     onPauseAllDownloads = { viewModel.pauseAllDownloads() },
+                                    onResumeAllDownloads = { viewModel.resumeAllDownloads() },
                                     onDeleteDownload = { viewModel.deleteDownload(it) },
                                     onDeleteAllDownloads = { viewModel.deleteAllDownloads() }
                                 )
@@ -667,8 +738,10 @@ private fun DhammaAppShell(
                                 onContactDeveloper = onContactDeveloper,
                                 onCopySupportEmail = onCopySupportEmail,
                                 onOpenSupportEmail = onOpenSupportEmail,
+                                onManageOfflineStorage = { viewModel.openSavedSection(SavedSection.DOWNLOADS) },
                                 onOpenAdminPortal = { viewModel.openAdminDashboard() }
                             )
+                        }
                         }
                     }
                 }
@@ -916,20 +989,24 @@ private fun FloatingBottomNavBar(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navIconScale"
                 )
-                val pillElevation = if (selected) 8.dp else 0.dp
-                val pillLip = if (selected) PrimaryBaseShadow else Color.Transparent
+                val pillElevation = if (selected) 9.dp else 0.dp
+                val pillLip = when {
+                    !selected -> Color.Transparent
+                    isDark -> PrimaryBaseShadow
+                    else -> Color(0xFF2B9BB0)
+                }
                 val pillGrad = if (selected) {
-                    listOf(PrimaryCapHighlight, DeepTealPrimary)
+                    listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
                 } else {
                     listOf(Color.Transparent, Color.Transparent)
                 }
                 val iconTint = when {
-                    selected -> Color.White
+                    selected -> InkCharcoal
                     isDark -> Color(0xFF93AAB7)
-                    else -> SlateSecondary
+                    else -> InkCharcoal
                 }
                 val labelColor = when {
-                    selected -> Color.White
+                    selected -> InkCharcoal
                     isDark -> Color(0xFFDCE6EC)
                     else -> InkCharcoal
                 }

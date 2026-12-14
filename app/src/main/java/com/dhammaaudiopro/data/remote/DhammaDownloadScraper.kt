@@ -96,21 +96,35 @@ object DhammaDownloadScraper {
     private val CATEGORY_MAP = DhammaCatalogConstants.CANONICAL_CATEGORIES.associateBy { it.id }
 
     suspend fun fetchHtml(rawUrl: String): Pair<String, String>? = withContext(Dispatchers.IO) {
-        val safeUrl = normalizeHttps(rawUrl) ?: return@withContext null
+        var currentUrl = normalizeHttps(rawUrl) ?: return@withContext null
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(safeUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+            var hop = 0
+            while (true) {
+                conn?.disconnect()
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+                }
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    if (hop >= 5) return@withContext null
+                    val loc = conn.getHeaderField("Location")?.trim() ?: return@withContext null
+                    val resolved = URL(URL(currentUrl), loc).toString()
+                    currentUrl = normalizeHttps(resolved) ?: return@withContext null
+                    hop++
+                    continue
+                }
+                if (code !in 200..299) return@withContext null
+                break
             }
-            val code = conn.responseCode
-            if (code !in 200..299) return@withContext null
+            val activeConn = conn ?: return@withContext null
             val maxBytes = 8 * 1024 * 1024
-            if (conn.contentLengthLong > maxBytes) return@withContext null
-            val bytes = conn.inputStream.buffered(16 * 1024).use { input ->
+            if (activeConn.contentLengthLong > maxBytes) return@withContext null
+            val bytes = activeConn.inputStream.buffered(16 * 1024).use { input ->
                 val out = java.io.ByteArrayOutputStream(32 * 1024)
                 val buf = ByteArray(16 * 1024)
                 var total = 0
@@ -123,9 +137,9 @@ object DhammaDownloadScraper {
                 }
                 out.toByteArray()
             }
-            val charset = detectCharset(conn.contentType)
+            val charset = detectCharset(activeConn.contentType)
             val html = String(bytes, charset)
-            val finalUrl = normalizeHttps(conn.url.toString()) ?: safeUrl
+            val finalUrl = normalizeHttps(activeConn.url.toString()) ?: currentUrl
             html to finalUrl
         } catch (_: Exception) {
             null
