@@ -337,7 +337,7 @@ interface CatalogDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios GROUP BY categoryId")
+    @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' GROUP BY categoryId")
     fun observeCategoryCounts(): Flow<List<CategoryCountRow>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -349,28 +349,34 @@ interface CatalogDao {
     @Query("DELETE FROM sayadaws WHERE id = :id")
     suspend fun deleteSayadawById(id: String)
 
+    @Query("DELETE FROM dhamma_audios WHERE sourceId LIKE '%-en'")
+    suspend fun pruneEnglishAudios()
+
+    @Query("DELETE FROM sayadaws WHERE language = 'en' OR sourceId LIKE '%-en'")
+    suspend fun pruneEnglishSayadaws()
+
     @Query("SELECT * FROM sayadaws WHERE id = :id LIMIT 1")
     suspend fun getSayadawById(id: String): SayadawEntity?
 
-    @Query("SELECT * FROM sayadaws ORDER BY priorityScore DESC, totalAudioCount DESC, name ASC")
+    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC, name ASC")
     fun observeAllSayadaws(): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws WHERE indexed = 1 OR featured = 1 ORDER BY priorityScore DESC, totalAudioCount DESC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE (indexed = 1 OR featured = 1) AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC LIMIT :limit")
     fun observeFeaturedSayadaws(limit: Int = 14): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws ORDER BY totalAudioCount DESC, priorityScore DESC, name ASC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY totalAudioCount DESC, priorityScore DESC, name ASC LIMIT :limit")
     fun observePopularSayadaws(limit: Int = 16): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws WHERE indexed = 0 ORDER BY priorityScore DESC, name ASC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE indexed = 0 AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, name ASC LIMIT :limit")
     suspend fun getTopUnindexedSayadaws(limit: Int): List<SayadawEntity>
 
-    @Query("SELECT COUNT(*) FROM sayadaws")
+    @Query("SELECT COUNT(*) FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en'")
     fun observeSayadawCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM sayadaws WHERE indexed = 1")
+    @Query("SELECT COUNT(*) FROM sayadaws WHERE indexed = 1 AND language != 'en' AND sourceId NOT LIKE '%-en'")
     fun observeIndexedSayadawCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM sayadaws WHERE photoUrl != ''")
+    @Query("SELECT COUNT(*) FROM sayadaws WHERE photoUrl != '' AND language != 'en' AND sourceId NOT LIKE '%-en'")
     fun observeSayadawsWithPhotosCount(): Flow<Int>
 
     @Query(
@@ -408,19 +414,19 @@ interface CatalogDao {
     @Query("DELETE FROM dhamma_audios WHERE id = :id")
     suspend fun deleteAudioById(id: String)
 
-    @Query("SELECT COUNT(*) FROM dhamma_audios")
+    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'")
     fun observeAudioCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = :sayadawId")
+    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en'")
     suspend fun countAudiosForSayadaw(sayadawId: String): Int
 
-    @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
+    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC LIMIT :limit")
     fun observeLatestAudios(limit: Int = 12): Flow<List<DhammaAudioEntity>>
 
     @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
     fun observeAllAudiosAdmin(limit: Int = 500): Flow<List<DhammaAudioEntity>>
 
-    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId ORDER BY publishedDate DESC, title ASC")
+    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC, title ASC")
     suspend fun getAudiosBySayadaw(sayadawId: String): List<DhammaAudioEntity>
 
     @Query("SELECT * FROM dhamma_audios WHERE id IN (:ids)")
@@ -437,7 +443,8 @@ interface CatalogDao {
 
     @Query(
         "SELECT * FROM dhamma_audios " +
-            "WHERE (:categoryId = 'all' OR categoryId = :categoryId) " +
+            "WHERE sourceId NOT LIKE '%-en' " +
+            "AND (:categoryId = 'all' OR categoryId = :categoryId) " +
             "AND (:q = '' OR searchBlob LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR sayadawName LIKE '%' || :q || '%') " +
             "ORDER BY " +
             "CASE WHEN :sort = 'title' THEN title END ASC, " +
@@ -455,14 +462,15 @@ interface CatalogDao {
 
     @Query(
         "SELECT COUNT(*) FROM dhamma_audios " +
-            "WHERE (:categoryId = 'all' OR categoryId = :categoryId) " +
+            "WHERE sourceId NOT LIKE '%-en' " +
+            "AND (:categoryId = 'all' OR categoryId = :categoryId) " +
             "AND (:q = '' OR searchBlob LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR sayadawName LIKE '%' || :q || '%')"
     )
     suspend fun countQueryAudios(categoryId: String, q: String): Int
 
     @Query(
         "SELECT COUNT(*) FROM dhamma_audios " +
-            "WHERE searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%'"
+            "WHERE sourceId NOT LIKE '%-en' AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%')"
     )
     suspend fun countKeywordMatches(keyword: String): Int
 
@@ -473,7 +481,7 @@ interface CatalogDao {
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :ratana || '%' OR title LIKE '%' || :ratana || '%' THEN 1 ELSE 0 END), 0) AS ratanaCount, " +
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :metta || '%' OR title LIKE '%' || :metta || '%' THEN 1 ELSE 0 END), 0) AS mettaCount, " +
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :dhammacakka || '%' OR title LIKE '%' || :dhammacakka || '%' THEN 1 ELSE 0 END), 0) AS dhammacakkaCount " +
-            "FROM dhamma_audios"
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'"
     )
     suspend fun countHomeSuttasSinglePass(
         paritta: String,
@@ -485,25 +493,25 @@ interface CatalogDao {
 
     @Query(
         "SELECT * FROM dhamma_audios " +
-            "WHERE searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%' " +
+            "WHERE sourceId NOT LIKE '%-en' AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%') " +
             "ORDER BY publishedDate DESC LIMIT :limit"
     )
     suspend fun searchByKeyword(keyword: String, limit: Int = 20): List<DhammaAudioEntity>
 
     @Query(
         "SELECT COUNT(*) || ':' || COALESCE(MAX(publishedDate), 0) || ':' || COALESCE(SUM(LENGTH(title)), 0) " +
-            "FROM dhamma_audios"
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'"
     )
     suspend fun getAudioIndexSignature(): String?
 
     @Query(
-        "SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(englishSlug)), 0) FROM sayadaws"
+        "SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(englishSlug)), 0) FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en'"
     )
     suspend fun getSayadawIndexSignature(): String?
 
     @Query(
         "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate " +
-            "FROM dhamma_audios ORDER BY publishedDate DESC"
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC"
     )
     suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
 

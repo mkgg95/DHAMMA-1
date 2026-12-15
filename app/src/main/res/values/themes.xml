@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.DhammaAudioPro" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">#F5FAFD</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>
 
     <style name="Theme.DhammaAudioPro.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#EAF6FF</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="windowSplashScreenBackground">#0C1B2A</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_dhamma_emblem</item>
         <item name="postSplashScreenTheme">@style/Theme.DhammaAudioPro</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>
 </resources>

@@ -179,7 +179,7 @@ fun MiniAudioPlayerDock(
     val capBrush = remember(isDark) {
         Brush.verticalGradient(
             if (isDark) listOf(ClayMidnightTop, ClayMidnightSurface)
-            else listOf(Color.White, Color(0xFFEAF7FC))
+            else listOf(Color(0xFFFFFDF9), Color(0xFFE7F3F5))
         )
     }
     val borderBrush = remember(isDark) {
@@ -240,7 +240,7 @@ fun MiniAudioPlayerDock(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
@@ -270,7 +270,7 @@ fun MiniAudioPlayerDock(
                             text = subText,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (state.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -688,8 +688,7 @@ fun FullAudioPlayerOverlay(
                                 text = track.teacherName,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = accentHighlight,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -701,20 +700,19 @@ fun FullAudioPlayerOverlay(
                         text = track.title,
                         style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
                         color = BannerCoolWhite,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center
                     )
 
-                    if (!track.section.isNullOrBlank()) {
+                    val sectionText = track.section?.takeIf {
+                        it.isNotBlank() && !track.title.contains(it, ignoreCase = true)
+                    }
+                    if (!sectionText.isNullOrBlank()) {
                         Spacer(Modifier.height(5.dp))
                         Text(
-                            text = track.section,
+                            text = sectionText,
                             style = MaterialTheme.typography.labelSmall,
                             color = BannerMintSubtitle,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -1482,8 +1480,6 @@ fun FullAudioPlayerOverlay(
                                                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                                                 ),
                                                 color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (active && state.isPlaying) {
@@ -1509,8 +1505,6 @@ fun FullAudioPlayerOverlay(
                                                 text = meta,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (active) {

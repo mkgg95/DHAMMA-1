@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -425,8 +427,9 @@ fun HomeScreen(
                 )
                 LazyRow(
                     state = showcaseRowState,
+                    flingBehavior = rememberSnapFlingBehavior(lazyListState = showcaseRowState),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
                 ) {
                     items(
                         items = showcaseItems,
@@ -538,16 +541,12 @@ fun HomeScreen(
                                 Text(
                                     text = continueItem.title,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = continueItem.teacherName,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
@@ -650,8 +649,9 @@ fun HomeScreen(
                     )
                     LazyRow(
                         state = sayadawRowState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = sayadawRowState),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
                     ) {
                         items(
                             items = featuredSayadaws,
@@ -684,8 +684,9 @@ fun HomeScreen(
                     )
                     LazyRow(
                         state = latestRowState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = latestRowState),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp)
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
                     ) {
                         items(
                             items = latestAudios.take(10),
@@ -779,9 +780,7 @@ fun HomeScreen(
                             Text(
                                 text = teacher.name,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(Modifier.height(3.dp))
                             Row(
@@ -869,9 +868,7 @@ fun HomeScreen(
                             Text(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             val sub = buildString {
                                 append(item.teacherName)
@@ -881,9 +878,7 @@ fun HomeScreen(
                             Text(
                                 text = sub,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -979,63 +974,63 @@ private fun HomeShowcasePastelCard(
         } else {
             when (slot) {
                 0 -> PastelDeckStyle(
-                    topBg = Color(0xFFBDF4FA),
-                    bottomBg = Color(0xFF7CE0EC),
-                    lipColor = Color(0xFF49B5C7),
-                    orbColor = Color(0xFF2894B7).copy(alpha = 0.14f),
-                    iconTint = Color(0xFF0E6C88),
+                    topBg = Color(0xFFC3F7F4),
+                    bottomBg = Color(0xFF7AD7DE),
+                    lipColor = Color(0xFF42A8B5),
+                    orbColor = Color(0xFF1E849A).copy(alpha = 0.14f),
+                    iconTint = Color(0xFF0E6476),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF124758),
+                    subtitleColor = Color(0xFF124652),
                     borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 1 -> PastelDeckStyle(
-                    topBg = Color(0xFFFEF3C6),
-                    bottomBg = Color(0xFFFDB5BA),
-                    lipColor = Color(0xFFE28C94),
-                    orbColor = Color(0xFFF49AB8).copy(alpha = 0.16f),
-                    iconTint = Color(0xFFB83D58),
+                    topBg = Color(0xFFFFF2C9),
+                    bottomBg = Color(0xFFF7CA7A),
+                    lipColor = Color(0xFFD69F45),
+                    orbColor = Color(0xFFC58A28).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF7B4E0C),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF662934),
+                    subtitleColor = Color(0xFF5C3A0B),
                     borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 2 -> PastelDeckStyle(
-                    topBg = Color(0xFFC9D6FE),
-                    bottomBg = Color(0xFF82D3ED),
-                    lipColor = Color(0xFF5AA6CC),
-                    orbColor = Color(0xFF7D9BF7).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF1C5A96),
+                    topBg = Color(0xFFD5EBF7),
+                    bottomBg = Color(0xFF93CCE6),
+                    lipColor = Color(0xFF5D9FC0),
+                    orbColor = Color(0xFF3E7CB1).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF1A5883),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF194169),
+                    subtitleColor = Color(0xFF17415F),
                     borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 3 -> PastelDeckStyle(
-                    topBg = Color(0xFFECD5FE),
-                    bottomBg = Color(0xFFF0B2DF),
-                    lipColor = Color(0xFFCD86BB),
-                    orbColor = Color(0xFFE48DF5).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF8A387F),
+                    topBg = Color(0xFFFFE5DA),
+                    bottomBg = Color(0xFFF6B7A9),
+                    lipColor = Color(0xFFD28779),
+                    orbColor = Color(0xFFEB5E6C).copy(alpha = 0.14f),
+                    iconTint = Color(0xFF92392F),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF592252),
+                    subtitleColor = Color(0xFF63261F),
                     borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 4 -> PastelDeckStyle(
-                    topBg = Color(0xFFD3F4FD),
-                    bottomBg = Color(0xFF9BE4F2),
-                    lipColor = Color(0xFF69BCCE),
-                    orbColor = Color(0xFF47D4D9).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF0E6E8A),
+                    topBg = Color(0xFFD4F5EC),
+                    bottomBg = Color(0xFF8CD9C7),
+                    lipColor = Color(0xFF53AD9A),
+                    orbColor = Color(0xFF2CB5AC).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF0F6B5D),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF154959),
+                    subtitleColor = Color(0xFF134B42),
                     borderColor = Color.White.copy(alpha = 0.94f)
                 )
                 else -> PastelDeckStyle(
-                    topBg = Color(0xFFFFFFFF),
-                    bottomBg = Color(0xFFE2E7FB),
-                    lipColor = Color(0xFFBFC8EB),
-                    orbColor = Color(0xFF7D9BF7).copy(alpha = 0.14f),
-                    iconTint = Color(0xFF3959BA),
+                    topBg = Color(0xFFFFFDF9),
+                    bottomBg = Color(0xFFE6EFEF),
+                    lipColor = Color(0xFFBED1D6),
+                    orbColor = Color(0xFF1E849A).copy(alpha = 0.14f),
+                    iconTint = Color(0xFF1E6D7F),
                     titleColor = InkCharcoal,
-                    subtitleColor = Color(0xFF273B78),
+                    subtitleColor = Color(0xFF264952),
                     borderColor = Color.White.copy(alpha = 0.96f)
                 )
             }
@@ -1312,7 +1307,7 @@ private fun HomeSpotlightCard(
                         lineHeight = 23.sp
                     ),
                     color = BannerCoolWhite,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -1327,7 +1322,7 @@ private fun HomeSpotlightCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = BannerMintSubtitle,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -1437,6 +1432,7 @@ private fun HomeLatestTalkCard(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
+                            .widthIn(max = 160.dp)
                     ) {
                         Text(
                             text = audio.categoryName,
@@ -1493,13 +1489,12 @@ private fun HomeLatestTalkCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = audio.title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
                         color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
+                        modifier = Modifier.weight(1f)
                     )
                     if (isPlaying) {
                         Spacer(Modifier.width(6.dp))
@@ -1527,7 +1522,8 @@ private fun HomeLatestTalkCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     if (audio.durationSec > 0) {
@@ -1545,7 +1541,9 @@ private fun HomeLatestTalkCard(
                             Text(
                                 text = formatTimeSec(audio.durationSec),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1570,15 +1568,15 @@ private fun HomeRankedTalkCard(
     val topThree = rank <= 3
     val rankLip = when {
         topThree && isDark -> WarmGoldShadow
-        topThree -> Color(0xFF2B9BB0)
+        topThree -> Color(0xFF218499)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val rankCap = when {
         topThree && isDark -> listOf(WarmGoldSoft, WarmGoldAccent)
-        topThree -> listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
+        topThree -> listOf(Color(0xFFC3F7F4), Color(0xFF3AC0CE))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-        else -> listOf(Color.White, SecondaryCapBottom)
+        else -> listOf(Color(0xFFFFFDF9), SecondaryCapBottom)
     }
     val rankTextColor = when {
         topThree && isDark -> DarkNavyBg
@@ -1641,8 +1639,6 @@ private fun HomeRankedTalkCard(
                         text = audio.title,
                         style = MaterialTheme.typography.titleSmall,
                         color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isPlaying) {
@@ -1658,9 +1654,7 @@ private fun HomeRankedTalkCard(
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(
@@ -1858,13 +1852,13 @@ private fun FeaturedSayadawCard(
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        lineHeight = 18.sp
+                        lineHeight = 19.sp
                     ),
                     textAlign = TextAlign.Start,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.height(38.dp)
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Box(

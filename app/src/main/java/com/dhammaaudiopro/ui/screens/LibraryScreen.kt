@@ -1,5 +1,6 @@
 package com.dhammaaudiopro.ui.screens
 
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,9 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -72,6 +75,7 @@ import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
+import com.dhammaaudiopro.ui.components.dhammaSmoothRowCard
 import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.LibraryUiState
@@ -116,6 +120,11 @@ fun LibraryScreen(
     var playlistTargetAudio by remember { mutableStateOf<DhammaAudio?>(null) }
 
     val listState = rememberLazyListState()
+    val topicsRowState = rememberLazyListState()
+    val historyRowState = rememberLazyListState()
+    val catPillsRowState = rememberLazyListState()
+    val matchedCatRowState = rememberLazyListState()
+    val matchedTeacherRowState = rememberLazyListState()
 
     val allCategoryChips = remember(categories) {
         buildList {
@@ -361,6 +370,8 @@ fun LibraryScreen(
             // Topic quick filters
             item(key = "topics") {
                 LazyRow(
+                    state = topicsRowState,
+                    flingBehavior = rememberSnapFlingBehavior(lazyListState = topicsRowState),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 14.dp)
                 ) {
@@ -397,7 +408,11 @@ fun LibraryScreen(
                                 Text("ရှင်းရန်", style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(
+                            state = historyRowState,
+                            flingBehavior = rememberSnapFlingBehavior(lazyListState = historyRowState),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             items(searchHistory.take(8), key = { it }) { term ->
                                 SuggestionChip(
                                     onClick = { onSubmitSearch(term) },
@@ -413,6 +428,8 @@ fun LibraryScreen(
         // Category pills
         item(key = "cat_pills") {
             LazyRow(
+                state = catPillsRowState,
+                flingBehavior = rememberSnapFlingBehavior(lazyListState = catPillsRowState),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 14.dp)
             ) {
@@ -471,7 +488,12 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(
+                        state = matchedCatRowState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = matchedCatRowState),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
                         items(matchedCategories, key = { "srch_cat_${it.id}" }) { cat ->
                             DhammaEmbossedCard(
                                 shapeRadius = 16.dp,
@@ -479,7 +501,9 @@ fun LibraryScreen(
                                     onQueryChange("")
                                     onCategoryChange(cat.id)
                                 },
-                                modifier = Modifier.testTag("search_result_cat_${cat.id}")
+                                modifier = Modifier
+                                    .dhammaSmoothRowCard(matchedCatRowState, "srch_cat_${cat.id}")
+                                    .testTag("search_result_cat_${cat.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -526,12 +550,19 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(
+                        state = matchedTeacherRowState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = matchedTeacherRowState),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
                         items(matchedTeachers, key = { "srch_t_${it.id}" }) { teacher ->
                             DhammaEmbossedCard(
                                 shapeRadius = 16.dp,
                                 onClick = { onSelectTeacher(teacher) },
-                                modifier = Modifier.testTag("search_result_teacher_${teacher.id}")
+                                modifier = Modifier
+                                    .dhammaSmoothRowCard(matchedTeacherRowState, "srch_t_${teacher.id}")
+                                    .testTag("search_result_teacher_${teacher.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -550,7 +581,7 @@ fun LibraryScreen(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.width(150.dp)
+                                            modifier = Modifier.widthIn(min = 120.dp, max = 210.dp)
                                         )
                                         Text(
                                             text = "${formatNumber(teacher.audioCount)} ပုဒ်",
@@ -686,10 +717,11 @@ fun LibraryScreen(
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                                     ),
                                     color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    minLines = 2,
                                     maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.height(40.dp)
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = audio.teacherName,
                                     style = MaterialTheme.typography.labelSmall,

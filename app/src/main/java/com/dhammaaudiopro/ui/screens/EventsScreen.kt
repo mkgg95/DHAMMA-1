@@ -67,6 +67,7 @@ import com.dhammaaudiopro.data.model.EventSourcePlatform
 import com.dhammaaudiopro.data.remote.DhammaEventProcessor
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
 import com.dhammaaudiopro.ui.components.BadgeTone
+import com.dhammaaudiopro.ui.components.DhammaAtmosphericBackdrop
 import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
@@ -107,22 +108,29 @@ fun EventsScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val liveCount = events.count { it.lifecycleStatus == EventLifecycleStatus.LIVE_NOW }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Top Header Bar
-        Row(
+    DhammaAtmosphericBackdrop(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
+            // Top Header Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (isDark) ClayMidnightSurface.copy(alpha = 0.88f)
+                        else Color(0xFFFFFDF9).copy(alpha = 0.86f)
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -315,6 +323,7 @@ fun EventsScreen(
                 }
             }
         }
+    }
     }
 }
 

@@ -127,6 +127,9 @@ import com.dhammaaudiopro.ui.theme.ClayOrangeAccent
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
 import com.dhammaaudiopro.ui.theme.CreamParchment
 import com.dhammaaudiopro.ui.theme.DangerCrimson
+import com.dhammaaudiopro.ui.theme.DarkBackdropBottom
+import com.dhammaaudiopro.ui.theme.DarkBackdropMid
+import com.dhammaaudiopro.ui.theme.DarkBackdropTop
 import com.dhammaaudiopro.ui.theme.DarkNavyBg
 import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
 import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
@@ -138,6 +141,13 @@ import com.dhammaaudiopro.ui.theme.EmeraldDoneBg
 import com.dhammaaudiopro.ui.theme.ForestGreenDeep
 import com.dhammaaudiopro.ui.theme.HeroBorderTeal
 import com.dhammaaudiopro.ui.theme.InkCharcoal
+import com.dhammaaudiopro.ui.theme.LightAmbientGoldGlow
+import com.dhammaaudiopro.ui.theme.LightAmbientJadeGlow
+import com.dhammaaudiopro.ui.theme.LightBackdropBottom
+import com.dhammaaudiopro.ui.theme.LightBackdropMid
+import com.dhammaaudiopro.ui.theme.LightBackdropTop
+import com.dhammaaudiopro.ui.theme.LightGoldAccent
+import com.dhammaaudiopro.ui.theme.LightSideFrameTint
 import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
@@ -147,6 +157,7 @@ import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
 import com.dhammaaudiopro.ui.theme.WarmGoldAccent
 import com.dhammaaudiopro.ui.theme.WarmGoldShadow
 import com.dhammaaudiopro.ui.theme.WarmGoldSoft
+import com.dhammaaudiopro.ui.theme.CardCoolWhite
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -212,6 +223,118 @@ fun coverBannerAlignmentForDrawable(@DrawableRes photoRes: Int): Alignment {
 }
 
 /**
+ * Layered atmospheric sanctuary canvas with multi-stop gradient, warm golden-hour & jade-mist
+ * radial glows, and subtle side-edge framing so the app backdrop has depth without clutter.
+ */
+@Composable
+fun DhammaAtmosphericBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val w = size.width
+                val h = size.height
+                if (isDark) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to DarkBackdropTop,
+                                0.48f to DarkBackdropMid,
+                                1.00f to DarkBackdropBottom
+                            )
+                        )
+                    )
+                    // Top-right warm temple-lantern glow
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                WarmGoldAccent.copy(alpha = 0.11f),
+                                WarmGoldAccent.copy(alpha = 0.03f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.88f, h * 0.08f),
+                            radius = (maxOf(w, h) * 0.62f).coerceAtLeast(1f)
+                        )
+                    )
+                    // Bottom-left & side-edge deep lagoon-teal aura
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                DarkNavyPrimaryTop.copy(alpha = 0.18f),
+                                DarkNavyPrimaryBottom.copy(alpha = 0.06f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.12f, h * 0.84f),
+                            radius = (maxOf(w, h) * 0.68f).coerceAtLeast(1f)
+                        )
+                    )
+                    // Subtle side-edge framing depth
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to DarkBackdropBottom.copy(alpha = 0.36f),
+                                0.12f to Color.Transparent,
+                                0.88f to Color.Transparent,
+                                1.00f to DarkBackdropBottom.copy(alpha = 0.36f)
+                            )
+                        )
+                    )
+                } else {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to LightBackdropTop,
+                                0.48f to LightBackdropMid,
+                                1.00f to LightBackdropBottom
+                            )
+                        )
+                    )
+                    // Top-right warm dawn sunlight halo
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                LightAmbientGoldGlow.copy(alpha = 0.28f),
+                                LightAmbientGoldGlow.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.88f, h * 0.07f),
+                            radius = (maxOf(w, h) * 0.60f).coerceAtLeast(1f)
+                        )
+                    )
+                    // Bottom-left serene lagoon-jade mist
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                LightAmbientJadeGlow.copy(alpha = 0.22f),
+                                LightAmbientJadeGlow.copy(alpha = 0.07f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.12f, h * 0.86f),
+                            radius = (maxOf(w, h) * 0.66f).coerceAtLeast(1f)
+                        )
+                    )
+                    // Subtle side-edge framing mist
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to LightSideFrameTint.copy(alpha = 0.28f),
+                                0.10f to Color.Transparent,
+                                0.90f to Color.Transparent,
+                                1.00f to LightSideFrameTint.copy(alpha = 0.28f)
+                            )
+                        )
+                    )
+                }
+            },
+        content = content
+    )
+}
+
+/**
  * Draw-phase scroll depth effect on LazyColumn items (zero extra recompositions/relayouts per frame).
  */
 fun Modifier.dhammaSmoothScrollCard(
@@ -239,19 +362,12 @@ fun Modifier.dhammaSmoothScrollCard(
         else -> 1f
     }.coerceIn(0f, 1f)
 
-    // Smoothstep curve eliminates sudden velocity snaps at edges
+    // Smoothstep curve eliminates sudden velocity snaps at edges without vertical spacing jitter
     val eased = edgeVisibility * edgeVisibility * (3f - 2f * edgeVisibility)
-    val scale = 0.965f + 0.035f * eased
+    val scale = 0.985f + 0.015f * eased
     scaleX = scale
     scaleY = scale
-    alpha = 0.88f + 0.12f * eased
-    val viewportCenter = (start + end) * 0.5f
-    val itemCenter = itemInfo.offset + itemSize * 0.5f
-    translationY = if (itemCenter >= viewportCenter) {
-        (1f - eased) * 10f
-    } else {
-        -(1f - eased) * 6f
-    }
+    alpha = 0.94f + 0.06f * eased
 }
 
 /**
@@ -276,10 +392,10 @@ fun Modifier.dhammaSmoothRowCard(
     }.coerceIn(0f, 1f)
 
     val eased = edgeVisibility * edgeVisibility * (3f - 2f * edgeVisibility)
-    val scale = 0.96f + 0.04f * eased
+    val scale = 0.975f + 0.025f * eased
     scaleX = scale
     scaleY = scale
-    alpha = 0.90f + 0.10f * eased
+    alpha = 0.94f + 0.06f * eased
 }
 
 private val MYANMAR_PAGODA_DRAWABLES = intArrayOf(
@@ -570,16 +686,16 @@ fun DhammaEmbossedCard(
     }
 
     val lipColor = when {
-        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF47B1C4)
+        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF288FA2)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capBrush = remember(isDark, highlighted) {
         val colors = when {
-            highlighted && isDark -> listOf(Color(0xFF1E374D), ClayMidnightSurface)
-            highlighted -> listOf(Color(0xFFFFFFFF), Color(0xFFE2F8FC), Color(0xFFCFF2F9))
+            highlighted && isDark -> listOf(Color(0xFF1E3950), ClayMidnightSurface)
+            highlighted -> listOf(CardCoolWhite, Color(0xFFE4F7F8), Color(0xFFD2EFF2))
             isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-            else -> listOf(Color.White, Color(0xFFF6F8FF), SecondaryCapBottom)
+            else -> listOf(CardCoolWhite, Color(0xFFF6F8F6), SecondaryCapBottom)
         }
         Brush.verticalGradient(colors)
     }
@@ -587,12 +703,12 @@ fun DhammaEmbossedCard(
         Brush.verticalGradient(
             listOf(
                 if (highlighted) {
-                    if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.98f)
+                    if (isDark) WarmGoldAccent.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.98f)
                 } else {
-                    Color.White.copy(alpha = if (isDark) 0.11f else 0.98f)
+                    if (isDark) WarmGoldAccent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.96f)
                 },
                 if (highlighted) {
-                    if (isDark) WarmGoldAccent.copy(alpha = 0.35f) else HeroBorderTeal
+                    if (isDark) WarmGoldAccent.copy(alpha = 0.36f) else HeroBorderTeal
                 } else {
                     outlineColor
                 }
@@ -735,21 +851,21 @@ fun AnimatedActionIconTile(
     )
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF43B4C7)
+        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF288FA2)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val topGrad = when {
         highlighted && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
-        highlighted -> listOf(Color(0xFFBDF7FD), Color(0xFF67DDE9))
+        highlighted -> listOf(Color(0xFFC5F7F4), Color(0xFF6ADBE3))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-        else -> listOf(Color.White, Color(0xFFE7ECFD))
+        else -> listOf(CardCoolWhite, SecondaryCapBottom)
     }
     val borderBrush = Brush.verticalGradient(
         listOf(
             when {
-                isDark && highlighted -> WarmGoldAccent.copy(alpha = 0.55f)
-                isDark -> Color.White.copy(alpha = 0.16f)
+                isDark && highlighted -> WarmGoldAccent.copy(alpha = 0.58f)
+                isDark -> WarmGoldAccent.copy(alpha = 0.16f)
                 else -> Color.White.copy(alpha = 0.96f)
             },
             if (highlighted) lipColor else MaterialTheme.colorScheme.outline
@@ -811,9 +927,9 @@ fun DhammaRaisedButton(
     val lipColor = when {
         isDestructive -> Color(0xFFB91C1C)
         isDark && useWarmGradient -> WarmGoldShadow
-        useWarmGradient -> Color(0xFFD67E8C)
+        useWarmGradient -> Color(0xFFD08F38)
         isDark -> DarkNavyPrimaryLip
-        else -> Color(0xFF2B9BB0)
+        else -> Color(0xFF218499)
     }
     val capBrush = when {
         isDestructive -> Brush.verticalGradient(
@@ -823,7 +939,7 @@ fun DhammaRaisedButton(
             listOf(WarmGoldSoft.copy(alpha = alphaMod), WarmGoldAccent.copy(alpha = alphaMod))
         )
         useWarmGradient -> Brush.verticalGradient(
-            listOf(Color(0xFFFFF6D6).copy(alpha = alphaMod), Color(0xFFFDB7BF).copy(alpha = alphaMod))
+            listOf(Color(0xFFFFF4D2).copy(alpha = alphaMod), Color(0xFFF7CA77).copy(alpha = alphaMod))
         )
         isDark -> Brush.verticalGradient(
             listOf(
@@ -833,9 +949,9 @@ fun DhammaRaisedButton(
         )
         else -> Brush.verticalGradient(
             listOf(
-                Color(0xFFBDF7FD).copy(alpha = alphaMod),
-                Color(0xFF6FE4EE).copy(alpha = alphaMod),
-                Color(0xFF45C6D8).copy(alpha = alphaMod)
+                Color(0xFFC3F7F4).copy(alpha = alphaMod),
+                Color(0xFF68DCE3).copy(alpha = alphaMod),
+                Color(0xFF3AC0CE).copy(alpha = alphaMod)
             )
         )
     }
@@ -846,8 +962,8 @@ fun DhammaRaisedButton(
         else -> InkCharcoal
     }
     val borderTopColor = when {
-        isDark && !isDestructive -> WarmGoldAccent.copy(alpha = 0.45f)
-        else -> Color.White.copy(alpha = 0.92f)
+        isDark && !isDestructive -> WarmGoldAccent.copy(alpha = 0.50f)
+        else -> Color.White.copy(alpha = 0.94f)
     }
 
     Box(
@@ -935,9 +1051,9 @@ fun DhammaEmbossedSecondaryButton(
     val capGrad = if (isDark) {
         listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
-        listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
+        listOf(CardCoolWhite, Color(0xFFF6F8F6), SecondaryCapBottom)
     }
-    val resolvedIconTint = iconTint ?: if (isDark) WarmGoldSoft else InkCharcoal
+    val resolvedIconTint = iconTint ?: if (isDark) WarmGoldSoft else LightGoldAccent.takeIf { false } ?: InkCharcoal
     val resolvedTextColor = textColor ?: if (isDark) MaterialTheme.colorScheme.onSurface else InkCharcoal
     val shape = RoundedCornerShape(19.dp)
     val capShape = RoundedCornerShape(18.dp)
@@ -1024,15 +1140,15 @@ fun DhammaEmbossedFilterPill(
     )
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        selected -> if (isDark) DarkNavyPrimaryLip else Color(0xFF2B9BB0)
+        selected -> if (isDark) DarkNavyPrimaryLip else Color(0xFF218499)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capGrad = when {
         selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
-        selected -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
+        selected -> listOf(Color(0xFFC3F7F4), Color(0xFF68DCE3), Color(0xFF3AC0CE))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
-        else -> listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
+        else -> listOf(CardCoolWhite, Color(0xFFF6F8F6), SecondaryCapBottom)
     }
     val labelInk = when {
         selected && isDark -> WarmGoldSoft
@@ -1106,14 +1222,14 @@ fun DhammaSearchBar(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hasQuery = value.isNotEmpty()
     val lipColor = when {
-        hasQuery -> if (isDark) DarkNavyPrimaryLip else Color(0xFF2B9BB0)
+        hasQuery -> if (isDark) DarkNavyPrimaryLip else Color(0xFF218499)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capGrad = if (isDark) {
         listOf(ClayMidnightTop, ClayMidnightSurface)
     } else {
-        listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
+        listOf(CardCoolWhite, Color(0xFFF6F8F6), SecondaryCapBottom)
     }
     val borderBrush = Brush.verticalGradient(
         listOf(
@@ -1241,14 +1357,14 @@ fun DhammaPlayOrb(
     val baseShadow = when {
         isDark && useEmeraldHighlight -> WarmGoldShadow
         isDark -> DarkNavyPrimaryLip
-        useEmeraldHighlight -> Color(0xFFD67E8C)
-        else -> Color(0xFF2B9BB0)
+        useEmeraldHighlight -> Color(0xFFD08F38)
+        else -> Color(0xFF218499)
     }
     val capBrush = when {
         isDark && useEmeraldHighlight -> Brush.verticalGradient(listOf(WarmGoldSoft, WarmGoldAccent))
         isDark -> Brush.verticalGradient(listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom))
-        useEmeraldHighlight -> Brush.verticalGradient(listOf(Color(0xFFFFF6D6), Color(0xFFFDB7BF)))
-        else -> Brush.verticalGradient(listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8)))
+        useEmeraldHighlight -> Brush.verticalGradient(listOf(Color(0xFFFFF4D2), Color(0xFFF7CA77)))
+        else -> Brush.verticalGradient(listOf(Color(0xFFC3F7F4), Color(0xFF68DCE3), Color(0xFF3AC0CE)))
     }
     val iconTint = when {
         isDark && useEmeraldHighlight -> DarkNavyBg
@@ -1652,115 +1768,132 @@ fun AudioTrackRow(
     val pillBorder = if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
     val isOfflineReady = downloadRecord?.status == "completed"
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onPlay)
-            .padding(start = 13.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
     ) {
-        if (indexNumber != null) {
-            Text(
-                text = String.format(Locale.US, "%02d", indexNumber),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(26.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .shadow(elevation = if (isActive) 5.dp else 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(
-                        width = if (isActive) 1.4.dp else 1.dp,
-                        color = if (isActive) HeroBorderTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center
-            ) {
-                DhammaCoverImage(
-                    categoryId = audio.categoryId,
-                    customUrl = audio.coverUrl,
-                    contentDescription = audio.teacherName,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(14.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (indexNumber != null) {
+                Text(
+                    text = String.format(Locale.US, "%02d", indexNumber),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(28.dp)
                 )
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(DeepTealPrimary.copy(alpha = 0.28f))
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
+            } else {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(3.dp)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isActive) DeepTealPrimary.copy(alpha = 0.94f)
-                            else ClayMidnightLip.copy(alpha = 0.78f)
+                        .size(52.dp)
+                        .shadow(elevation = if (isActive) 5.dp else 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(
+                            width = if (isActive) 1.4.dp else 1.dp,
+                            color = if (isActive) HeroBorderTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                            shape = RoundedCornerShape(14.dp)
                         )
-                        .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                        .clickable(onClick = onPlay),
                     contentAlignment = Alignment.Center
                 ) {
+                    DhammaCoverImage(
+                        categoryId = audio.categoryId,
+                        customUrl = audio.coverUrl,
+                        contentDescription = audio.teacherName,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    if (isActive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(DeepTealPrimary.copy(alpha = 0.28f))
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isActive) DeepTealPrimary.copy(alpha = 0.94f)
+                                else ClayMidnightLip.copy(alpha = 0.78f)
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isActive && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isActive && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = audio.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                            lineHeight = 20.sp
+                        ),
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isActive && isPlaying) {
+                        Spacer(Modifier.width(6.dp))
+                        EqualizerBars()
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Icon(
-                        imageVector = if (isActive && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isActive && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                        tint = Color.White,
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = if (isDark) WarmGoldAccent else EmeraldAccent,
                         modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = audio.teacherName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
         }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = audio.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                        lineHeight = 20.sp
-                    ),
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (isActive && isPlaying) {
-                    Spacer(Modifier.width(6.dp))
-                    EqualizerBars()
-                }
-            }
-
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RecordVoiceOver,
-                    contentDescription = null,
-                    tint = if (isDark) WarmGoldAccent else EmeraldAccent,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = audio.teacherName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1768,7 +1901,8 @@ fun AudioTrackRow(
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = pillBg,
-                        border = BorderStroke(0.8.dp, pillBorder)
+                        border = BorderStroke(0.8.dp, pillBorder),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Text(
                             text = audio.categoryName,
@@ -1804,7 +1938,8 @@ fun AudioTrackRow(
                             text = formatOrDuration,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1821,98 +1956,101 @@ fun AudioTrackRow(
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = EmeraldDone,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
-        }
 
-        if (onAddToPlaylist != null) {
-            IconButton(
-                onClick = onAddToPlaylist,
-                modifier = Modifier
-                    .size(44.dp)
-                    .testTag("add_playlist_${audio.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = "Playlist ထည့်ရန်",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
-        if (onDownload != null) {
-            val status = downloadRecord?.status
-            IconButton(
-                onClick = {
-                    if (status == "downloading") {
-                        onCancelDownload?.invoke()
-                    } else if (status != "completed") {
-                        onDownload()
-                    }
-                },
-                modifier = Modifier
-                    .size(44.dp)
-                    .testTag("download_${audio.id}")
-            ) {
-                when (status) {
-                    "completed" -> Box(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onAddToPlaylist != null) {
+                    IconButton(
+                        onClick = onAddToPlaylist,
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldDoneBg)
-                            .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
-                        contentAlignment = Alignment.Center
+                            .size(48.dp)
+                            .testTag("add_playlist_${audio.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Offline သိမ်းပြီး",
-                            tint = EmeraldDone,
-                            modifier = Modifier.size(15.dp)
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Playlist ထည့်ရန်",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
-                    "downloading" -> Text(
-                        text = "${downloadRecord.progress}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    "failed" -> Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "ပြန်လည် Download လုပ်ရန်",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    "paused" -> Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Download ဆက်လုပ်ရန်",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "Offline Download",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+
+                if (onDownload != null) {
+                    val status = downloadRecord?.status
+                    IconButton(
+                        onClick = {
+                            if (status == "downloading") {
+                                onCancelDownload?.invoke()
+                            } else if (status != "completed") {
+                                onDownload()
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("download_${audio.id}")
+                    ) {
+                        when (status) {
+                            "completed" -> Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldDoneBg)
+                                    .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Offline သိမ်းပြီး",
+                                    tint = EmeraldDone,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            "downloading" -> Text(
+                                text = "${downloadRecord.progress}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            "failed" -> Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "ပြန်လည် Download လုပ်ရန်",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            "paused" -> Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Download ဆက်လုပ်ရန်",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Offline Download",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("fav_${audio.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "အကြိုက်ဆုံး",
+                        tint = if (isFavorite) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp)
                     )
                 }
             }
-        }
-
-        IconButton(
-            onClick = onToggleFavorite,
-            modifier = Modifier
-                .size(44.dp)
-                .testTag("fav_${audio.id}")
-        ) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "အကြိုက်ဆုံး",
-                tint = if (isFavorite) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(19.dp)
-            )
         }
     }
 }
@@ -1941,9 +2079,7 @@ fun AddToPlaylistDialog(
                 Text(
                     text = audio.title,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 if (playlists.isNotEmpty()) {

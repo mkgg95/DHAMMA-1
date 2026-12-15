@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HeadsetMic
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -62,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -85,14 +83,9 @@ import com.dhammaaudiopro.ui.components.SacredPainterBadge
 import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
-import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
-import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
-import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
-import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.SageMintAccent
-import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 
 @Composable
 fun SettingsScreen(
@@ -110,14 +103,12 @@ fun SettingsScreen(
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
     onOpenSupportEmail: (subject: String, body: String) -> Unit,
-    onManageOfflineStorage: () -> Unit = {},
-    onOpenAdminPortal: () -> Unit = {}
+    onManageOfflineStorage: () -> Unit = {}
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var supportOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
-    var adminTapCount by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
     LazyColumn(
@@ -188,24 +179,15 @@ fun SettingsScreen(
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                 listOf("standard" to "ပုံမှန်", "high" to "အမြင့်").forEach { (key, label) ->
                                     val selected = settings.audioQuality == key
-                                    val pillLip = when {
-                                        !selected -> Color.Transparent
-                                        isDark -> DarkNavyPrimaryLip
-                                        else -> Color(0xFF2B9BB0)
+                                    val pillLip = if (selected) Color(0xFF218499) else Color.Transparent
+                                    val pillCap = if (selected) {
+                                        listOf(Color(0xFFC3F7F4), Color(0xFF3AC0CE))
+                                    } else {
+                                        listOf(Color.Transparent, Color.Transparent)
                                     }
-                                    val pillCap = when {
-                                        selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
-                                        selected -> listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
-                                        else -> listOf(Color.Transparent, Color.Transparent)
-                                    }
-                                    val pillText = when {
-                                        selected && isDark -> WarmGoldSoft
-                                        selected -> InkCharcoal
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
+                                    val pillText = if (selected) InkCharcoal else MaterialTheme.colorScheme.onSurface
                                     Box(
                                         modifier = Modifier
                                             .shadow(elevation = if (selected) 4.dp else 0.dp, shape = RoundedCornerShape(9.dp), clip = false)
@@ -267,41 +249,17 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingRowContainer(
-                            icon = Icons.Rounded.NightsStay,
-                            badgeTone = BadgeTone.MIDNIGHT_TEAL,
-                            title = "ညဘက်မြင်ကွင်း (Dark Mode)",
-                            subtitle = "ညဘက် တရားနာယူချိန် မျက်စိအေးစေရန်"
-                        ) {
-                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                            Switch(
-                                checked = settings.darkTheme,
-                                onCheckedChange = { checked -> onUpdateSettings { it.copy(darkTheme = checked) } },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
-                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    uncheckedBorderColor = Color.Transparent
-                                ),
-                                modifier = Modifier.testTag("settings_dark_switch")
-                            )
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        SettingRowContainer(
                             icon = Icons.Rounded.NotificationsActive,
                             badgeTone = BadgeTone.SUNSET_GRADIENT,
                             title = "အသံဖွင့် အသိပေးချက်",
                             subtitle = "Notification Bar နှင့် Lock Screen ထိန်းချုပ်မှုများ"
                         ) {
-                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Switch(
                                 checked = settings.notificationsEnabled,
                                 onCheckedChange = onToggleNotifications,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
-                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
                                     uncheckedThumbColor = Color.White,
                                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     uncheckedBorderColor = Color.Transparent
@@ -333,13 +291,12 @@ fun SettingsScreen(
                             title = "Wi-Fi ဖြင့်သာ Download လုပ်ရန်",
                             subtitle = "မိုဘိုင်းဒေတာ မကုန်စေရန် Wi-Fi ချိတ်မှသာ သိမ်းဆည်းမည်"
                         ) {
-                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Switch(
                                 checked = settings.wifiOnlyDownload,
                                 onCheckedChange = { checked -> onUpdateSettings { it.copy(wifiOnlyDownload = checked) } },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
-                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
                                     uncheckedThumbColor = Color.White,
                                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     uncheckedBorderColor = Color.Transparent
@@ -490,17 +447,7 @@ fun SettingsScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier
-                                    .clickable {
-                                        adminTapCount += 1
-                                        if (adminTapCount >= 5) {
-                                            adminTapCount = 0
-                                            aboutOpen = false
-                                            onOpenAdminPortal()
-                                        }
-                                    }
-                                    .testTag("about_version_admin_unlock")
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
                                     text = "v${DhammaCatalogConstants.APP_VERSION_NAME}",

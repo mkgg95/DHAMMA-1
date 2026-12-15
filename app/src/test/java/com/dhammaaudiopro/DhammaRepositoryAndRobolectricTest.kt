@@ -1871,4 +1871,199 @@ class DhammaRepositoryAndRobolectricTest {
             svcController.destroy()
         }
     }
+
+    @Test
+    fun naturalPartSorting_ordersMyanmarAndAsciiParts1To10AcrossSearchBrowsePaginationAndSayadaw() = runBlocking {
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-nat-1",
+                    name = "ပိုင်းလော့ဆရာတော်ဘုရားကြီး",
+                    englishSlug = "Pilot Sayadaw"
+                )
+            )
+        )
+
+        val myanmarDigits = listOf("၁", "၂", "၃", "၄", "၅", "၆", "၇", "၈", "၉", "၁၀")
+        // Intentionally scramble publishedDates so naive latest/SQLite sort would put part 10 before part 2
+        val partEntities = myanmarDigits.mapIndexed { idx, myNum ->
+            val partNum = idx + 1
+            DhammaAudioEntity(
+                id = "patthana-p-$partNum",
+                canonicalUrl = "dhammadownload.com/mp3/patthana-$partNum.mp3",
+                title = "ပစ္စယုဒ္ဒေသ ပဋ္ဌာန်းတရားတော် အပိုင်း ($myNum)",
+                sayadawId = "s-nat-1",
+                sayadawName = "ပိုင်းလော့ဆရာတော်ဘုရားကြီး",
+                audioUrl = "https://www.dhammadownload.com/mp3/patthana-$partNum.mp3",
+                categoryId = "cat-abhidhamma",
+                categoryName = "အဘိဓမ္မာတရား",
+                publishedDate = (partNum * 1000L), // part 10 has highest timestamp!
+                searchBlob = "ပစ္စယုဒ္ဒေသ ပဋ္ဌာန်းတရားတော် အပိုင်း ($myNum)"
+            )
+        }
+        val asciiPartEntities = (1..10).map { partNum ->
+            DhammaAudioEntity(
+                id = "vip-ascii-p-$partNum",
+                canonicalUrl = "dhammadownload.com/mp3/vip-part-$partNum.mp3",
+                title = "Vipassana Practice Part $partNum",
+                sayadawId = "s-nat-1",
+                sayadawName = "ပိုင်းလော့ဆရာတော်ဘုရားကြီး",
+                audioUrl = "https://www.dhammadownload.com/mp3/vip-part-$partNum.mp3",
+                categoryId = "cat-vipassana",
+                categoryName = "ဝိပဿနာတရား",
+                publishedDate = (50000L + partNum * 100L),
+                searchBlob = "vipassana practice part $partNum"
+            )
+        }
+        val nonPartTalk = DhammaAudioEntity(
+            id = "non-part-standalone",
+            canonicalUrl = "dhammadownload.com/mp3/standalone-nibbana.mp3",
+            title = "နိဗ္ဗာန်လမ်းစဉ် တရားတော်",
+            sayadawId = "s-nat-1",
+            sayadawName = "ပိုင်းလော့ဆရာတော်ဘုရားကြီး",
+            audioUrl = "https://www.dhammadownload.com/mp3/standalone-nibbana.mp3",
+            categoryId = "cat-abhidhamma",
+            categoryName = "အဘိဓမ္မာတရား",
+            publishedDate = 99999L,
+            searchBlob = "နိဗ္ဗာန်လမ်းစဉ် တရားတော်"
+        )
+
+        catalogDao.insertAudiosIgnoreDuplicates(partEntities.reversed() + asciiPartEntities.reversed() + nonPartTalk)
+
+        // 1. Search result keeps parts 1..10 in exact numeric sequence (never 1, 10, 2)
+        val (searchHits, searchTotal) = repo.queryAudios("all", "ပစ္စယုဒ္ဒေသ", "latest", 20, 0)
+        assertEquals(10, searchTotal)
+        assertEquals((1..10).map { "patthana-p-$it" }, searchHits.map { it.id })
+        assertEquals(
+            "https://www.dhammadownload.com/mp3/patthana-2.mp3",
+            searchHits[1].audioUrl
+        )
+        assertEquals("ပစ္စယုဒ္ဒေသ ပဋ္ဌာန်းတရားတော် အပိုင်း (၁၀)", searchHits[9].title)
+
+        // Broad keyword also keeps the 10-part title-matched series ordered 1..10 ahead of category-only matches
+        val (broadHits, broadTotal) = repo.queryAudios("all", "ပဋ္ဌာန်း", "latest", 20, 0)
+        assertEquals(11, broadTotal)
+        assertEquals((1..10).map { "patthana-p-$it" }, broadHits.take(10).map { it.id })
+        assertEquals("non-part-standalone", broadHits.last().id)
+
+        // 2. Category browse with LATEST preserves non-part talk first (newest) and orders series 1..10
+        val (catLatest, _) = repo.queryAudios("cat-abhidhamma", "", "latest", 20, 0)
+        assertEquals("non-part-standalone", catLatest.first().id)
+        assertEquals((1..10).map { "patthana-p-$it" }, catLatest.drop(1).map { it.id })
+
+        // 3. TITLE and SAYADAW sort modes order both Myanmar and ASCII 1..10 naturally
+        val (titleSorted, _) = repo.queryAudios("cat-vipassana", "", "title", 20, 0)
+        assertEquals((1..10).map { "vip-ascii-p-$it" }, titleSorted.map { it.id })
+
+        val (sayadawSorted, _) = repo.queryAudios("cat-abhidhamma", "", "sayadaw", 20, 0)
+        val patthanaOnly = sayadawSorted.filter { it.id.startsWith("patthana-p-") }
+        assertEquals((1..10).map { "patthana-p-$it" }, patthanaOnly.map { it.id })
+
+        // 4. Pagination slices (4 + 4 + 2) reconstruct exact 1..10 sequence cleanly
+        val (p1, _) = repo.queryAudios("all", "Vipassana Practice", "latest", 4, 0)
+        val (p2, _) = repo.queryAudios("all", "Vipassana Practice", "latest", 4, 4)
+        val (p3, _) = repo.queryAudios("all", "Vipassana Practice", "latest", 4, 8)
+        assertEquals((1..10).map { "vip-ascii-p-$it" }, (p1 + p2 + p3).map { it.id })
+
+        // 5. Sayadaw detail list orders parts 1..10 naturally
+        val sayadawAudios = repo.getAudiosForSayadaw("s-nat-1")
+        assertEquals((1..10).map { "patthana-p-$it" }, sayadawAudios.filter { it.id.startsWith("patthana-p-") }.map { it.id })
+        assertEquals((1..10).map { "vip-ascii-p-$it" }, sayadawAudios.filter { it.id.startsWith("vip-ascii-p-") }.map { it.id })
+
+        // 6. Date inside title does not override explicit part number 2 vs 10
+        val datedPart10 = DhammaAudio(
+            id = "d10",
+            title = "၂၁-၉-၂၀၁၃ မဟာသတိပဋ္ဌာနသုတ် အပိုင်း (၁၀)",
+            teacherId = "s-nat-1",
+            teacherName = "ပိုင်းလော့ဆရာတော်",
+            categoryId = "cat-sutta",
+            categoryName = "သုတ္တန်",
+            audioUrl = "https://www.dhammadownload.com/mp3/d10.mp3"
+        )
+        val datedPart2 = datedPart10.copy(
+            id = "d2",
+            title = "၂၁-၉-၂၀၁၃ မဟာသတိပဋ္ဌာနသုတ် အပိုင်း (၂)",
+            audioUrl = "https://www.dhammadownload.com/mp3/d2.mp3"
+        )
+        val orderedDated = com.dhammaaudiopro.data.model.DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(
+            listOf(datedPart10, datedPart2)
+        )
+        assertEquals(listOf("d2", "d10"), orderedDated.map { it.id })
+    }
+
+    @Test
+    fun naturalPartSorting_playingFromOrderedSeriesQueuesExactAudioUrlAndIndex() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val svc = svcController.get()
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, svc.onBind(svcIntent))
+
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            val orderedSeries = (1..10).map { partNum ->
+                DhammaAudio(
+                    id = "queue-p-$partNum",
+                    title = "မဟာသတိပဋ္ဌာနသုတ် အပိုင်း ($partNum)",
+                    teacherId = "t-q",
+                    teacherName = "မိုးကုတ်ဆရာတော်",
+                    categoryId = "cat-vipassana",
+                    categoryName = "ဝိပဿနာ",
+                    audioUrl = "https://www.dhammadownload.com/mp3/satipatthana-$partNum.mp3"
+                )
+            }
+            val part2 = orderedSeries[1]
+            vm.playAudio(part2, orderedSeries)
+            mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+
+            val ps = vm.playerState.value
+            assertEquals("queue-p-2", ps.currentTrack?.id)
+            assertEquals("https://www.dhammadownload.com/mp3/satipatthana-2.mp3", ps.currentTrack?.audioUrl)
+            assertEquals(1, ps.currentIndex)
+            assertEquals((1..10).map { "queue-p-$it" }, ps.queue.map { it.id })
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            svcController.destroy()
+        }
+    }
+
+    @Test
+    fun upgradedLayeredThemeTokens_haveMultiStopBackdropDepthAndZeroForbiddenHexes() {
+        val forbiddenHex = setOf(
+            0xFF7C3AED.toInt(),
+            0xFFA78BFA.toInt(),
+            0xFFEC4899.toInt(),
+            0xFF965CFF.toInt(),
+            0xFF531EB8.toInt(),
+            0xFF0E1220.toInt(),
+            0xFF1B2135.toInt(),
+            0xFF000000.toInt()
+        )
+        val newBackdropTokens = listOf(
+            com.dhammaaudiopro.ui.theme.LightBackdropTop,
+            com.dhammaaudiopro.ui.theme.LightBackdropMid,
+            com.dhammaaudiopro.ui.theme.LightBackdropBottom,
+            com.dhammaaudiopro.ui.theme.LightAmbientGoldGlow,
+            com.dhammaaudiopro.ui.theme.LightAmbientJadeGlow,
+            com.dhammaaudiopro.ui.theme.LightSideFrameTint,
+            com.dhammaaudiopro.ui.theme.DarkBackdropTop,
+            com.dhammaaudiopro.ui.theme.DarkBackdropMid,
+            com.dhammaaudiopro.ui.theme.DarkBackdropBottom,
+            com.dhammaaudiopro.ui.theme.LightDockTop,
+            com.dhammaaudiopro.ui.theme.LightDockSurface,
+            com.dhammaaudiopro.ui.theme.LightDockLip
+        )
+        newBackdropTokens.forEach { token ->
+            val argb = android.graphics.Color.valueOf(token.red, token.green, token.blue, token.alpha).toArgb()
+            assertFalse("Forbidden token hex 0x${Integer.toHexString(argb)}", forbiddenHex.contains(argb))
+        }
+        // Multi-stop gradients must not collapse to flat single-color backdrops
+        assertTrue(com.dhammaaudiopro.ui.theme.LightBackdropTop != com.dhammaaudiopro.ui.theme.LightBackdropBottom)
+        assertTrue(com.dhammaaudiopro.ui.theme.DarkBackdropTop != com.dhammaaudiopro.ui.theme.DarkBackdropBottom)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF111111), InkCharcoal)
+    }
 }

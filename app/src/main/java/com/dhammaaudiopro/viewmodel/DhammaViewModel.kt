@@ -263,7 +263,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val settings: StateFlow<UserAppSettings> = repo.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserAppSettings())
+        .map { it.copy(darkTheme = false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserAppSettings(darkTheme = false))
 
     private val _savedAudioCache = MutableStateFlow<Map<String, DhammaAudio>>(emptyMap())
     val savedAudioCache: StateFlow<Map<String, DhammaAudio>> = _savedAudioCache.asStateFlow()
@@ -1384,7 +1385,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         if (st.sortBy == AudioSortOption.OFFLINE) {
             val expanded = BilingualSearchMap.expandSearchQuery(st.query)
-            val completed = downloads.value.filter { it.status == "completed" }.map { d ->
+            val baseCompleted = downloads.value.filter { it.status == "completed" }.map { d ->
                 DhammaAudio(
                     id = d.audioId,
                     title = d.title,
@@ -1417,6 +1418,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     if (score > 0) a to score else null
                 }
             }.sortedByDescending { it.second }.map { it.first }
+            val queryHasExplicitDigit = expanded.normalized.any { it in '0'..'9' }
+            val completed = if (!queryHasExplicitDigit) {
+                com.dhammaaudiopro.data.model.DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(baseCompleted)
+            } else {
+                baseCompleted
+            }
             _libraryState.update {
                 it.copy(
                     items = completed.take(page * pageSize),
@@ -1873,19 +1880,32 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(track.audioUrl)
         val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
         val teacherPhotoUrl = resolveTeacherPhotoUrl(track, sayadaws)
+        val displayTitle = com.dhammaaudiopro.data.model.DhammaDisplayFormatter.formatAudioTitle(
+            rawTitle = track.title,
+            section = track.section,
+            categoryName = track.categoryName
+        )
+        val matchedSlug = sayadaws.firstOrNull {
+            (track.teacherId.isNotBlank() && it.id == track.teacherId) ||
+                it.name.equals(track.teacherName, ignoreCase = true)
+        }?.englishSlug.orEmpty()
+        val displayTeacher = com.dhammaaudiopro.data.model.DhammaDisplayFormatter.formatSayadawName(
+            rawName = track.teacherName,
+            englishSlug = matchedSlug
+        )
         val compositeArtworkUri = Uri.Builder()
             .scheme(DhammaPlaybackService.ARTWORK_SCHEME)
             .authority(DhammaPlaybackService.ARTWORK_HOST)
             .appendQueryParameter("photo", teacherPhotoUrl)
-            .appendQueryParameter("teacher", track.teacherName)
+            .appendQueryParameter("teacher", displayTeacher)
             .appendQueryParameter("category", track.categoryId)
             .appendQueryParameter("logo", R.drawable.dhamma_launcher_logo.toString())
             .build()
 
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.teacherName)
-            .setSubtitle(track.teacherName)
+            .setTitle(displayTitle)
+            .setArtist(displayTeacher)
+            .setSubtitle(displayTeacher)
             .setAlbumTitle("DHAMMA AUDIO · ${track.categoryName}")
             .setAlbumArtist("DHAMMA AUDIO")
             .setArtworkUri(compositeArtworkUri)
@@ -2507,7 +2527,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateSettings(transform: (UserAppSettings) -> UserAppSettings) {
-        val next = transform(settings.value).copy(updatedAt = System.currentTimeMillis())
+        val next = transform(settings.value).copy(
+            darkTheme = false,
+            updatedAt = System.currentTimeMillis()
+        )
         viewModelScope.launch {
             repo.saveSettings(next)
             mediaController?.setPlaybackSpeed(next.defaultSpeed)

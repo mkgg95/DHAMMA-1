@@ -377,7 +377,7 @@ fun SavedScreen(
                                     TeacherAvatar(name = teacher.name, photoUrl = teacher.photoUrl, size = 48.dp)
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(teacher.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(teacher.name, style = MaterialTheme.typography.titleSmall)
                                         Text("${teacher.audioCount} ပုဒ်", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     IconButton(onClick = { onToggleFavoriteTeacher(teacher) }) {
@@ -541,11 +541,13 @@ fun SavedScreen(
                                                 Text(
                                                     text = audio.title,
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    color = if (currentAudioId == audio.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    color = if (currentAudioId == audio.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                 )
-                                                Text(audio.teacherName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                                Text(
+                                                    text = audio.teacherName,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
                                             IconButton(onClick = { onRemoveFromPlaylist(pl.id, audio.id) }) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "ဖယ်ရှားရန်", modifier = Modifier.size(18.dp))
@@ -702,15 +704,12 @@ fun SavedScreen(
                                     Text(
                                         text = rec.title,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = rec.teacherName,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     when {

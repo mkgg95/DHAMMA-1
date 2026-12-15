@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -249,7 +250,7 @@ fun TeachersScreen(
             DhammaSearchBar(
                 value = dirQuery,
                 onValueChange = onDirQueryChange,
-                placeholder = "ဆရာတော်အမည် ရှာဖွေပါ (မြန်မာ / English)...",
+                placeholder = "ဆရာတော်အမည် ရှာဖွေပါ...",
                 testTag = "teachers_search_input"
             )
         }
@@ -338,9 +339,7 @@ fun TeachersScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = teacher.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.titleSmall
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -440,7 +439,7 @@ private fun TeacherDetailContent(
 
     val updatedLabel = remember(teacher.lastSyncedAt) {
         if (teacher.lastSyncedAt > 0L) {
-            SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(teacher.lastSyncedAt))
+            SimpleDateFormat("dd-MM-yyyy", Locale.US).format(Date(teacher.lastSyncedAt))
         } else ""
     }
 
@@ -507,13 +506,6 @@ private fun TeacherDetailContent(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(teacher.name, style = MaterialTheme.typography.titleLarge)
-                            if (teacher.englishSlug.isNotBlank() && !teacher.name.equals(teacher.englishSlug, true)) {
-                                Text(
-                                    text = teacher.englishSlug,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
                             Spacer(Modifier.height(4.dp))
                             val meta = buildString {
                                 append("တရားတော် ${formatNumber(state.allAudios.size.coerceAtLeast(teacher.audioCount))} ပုဒ်")
@@ -605,7 +597,10 @@ private fun TeacherDetailContent(
                         categories.filter { presentCatIds.contains(it.id) }.map { it.id to it.name }
                 }
                 if (chips.size > 2) {
+                    val detailCatRowState = rememberLazyListState()
                     LazyRow(
+                        state = detailCatRowState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = detailCatRowState),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(bottom = 14.dp)
                     ) {

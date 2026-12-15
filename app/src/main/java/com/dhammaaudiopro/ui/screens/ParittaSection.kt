@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -242,11 +241,6 @@ fun LazyListScope.parittaSectionItems(
                             text = sutta.name,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = sutta.paliName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
-                            color = if (isDark) WarmGoldAccent else MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -487,11 +481,6 @@ fun ParittaReaderSheet(
                         text = "${sutta.number}. ${sutta.name}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = sutta.paliName,
-                        style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
-                        color = if (isDark) WarmGoldAccent else MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(

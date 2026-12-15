@@ -5,7 +5,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -18,62 +17,76 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Glossy 3D Pastel Clay Palette inspired by reference image (Soft Periwinkle-Ice Backdrop, Turquoise-Aqua Primary, Cream-Peach & Soft Orchid Accents, Crisp Black Text Ink)
-val DeepTealPrimary = Color(0xFF2894B7)       // Glossy Turquoise-Aqua Primary #2894B7
-val ForestGreenDeep = Color(0xFF7D9BF7)       // Soft Periwinkle Blue #7D9BF7
-val EmeraldAccent = Color(0xFF47D4D9)         // Luminous Aqua-Cyan #47D4D9
-val SageMintAccent = Color(0xFF84EEF1)        // Pastel Ice-Mint #84EEF1
-val CreamParchment = Color(0xFFEEF0FC)        // Soft Periwinkle-Ice Backdrop #EEF0FC
+// Sacred Dawn Ivory & Jade-Lagoon Light Palette + Moonlit Indigo-Jade & Sanctuary Gold Dark Palette
+val DeepTealPrimary = Color(0xFF1E849A)       // Luminous Jade-Lagoon Primary
+val ForestGreenDeep = Color(0xFF3E7CB1)       // Clean Sapphire-Slate Accent
+val EmeraldAccent = Color(0xFF2CB5AC)         // Vibrant Lotus-Jade Accent
+val SageMintAccent = Color(0xFF91ECE6)        // Soft Jade-Mint Highlight
+val CreamParchment = Color(0xFFF6F2E8)        // Warm Dawn Ivory Silk
 
-// Pastel Orchid-Rose & Cream-Peach Accents from Reference Image
-val ClayPinkAccent = Color(0xFFF49AB8)        // Soft Orchid-Rose #F49AB8
-val ClayOrangeAccent = Color(0xFFFDE8B4)      // Luminous Cream-Peach #FDE8B4
-// Peaceful Deep Navy + Dark Charcoal + Soft Gold Night Tokens (zero pure black, zero purple)
-val DarkNavyBg = Color(0xFF0F1926)            // Restful Deep Navy Canvas
-val ClayMidnightSurface = Color(0xFF172334)   // Calm Navy-Charcoal Card Surface
-val ClayMidnightTop = Color(0xFF1F2E44)       // Subtle Elevated Navy-Charcoal Top Cap
+// Warm Lotus-Gold & Dawn-Rose Accents
+val ClayPinkAccent = Color(0xFFF299AE)        // Soft Dawn-Lotus Rose
+val ClayOrangeAccent = Color(0xFFFDE6B0)      // Luminous Amber-Cream
+val LightGoldAccent = Color(0xFFC58A28)       // Antique Pagoda Gold Accent
+val LightGoldSoft = Color(0xFFFBF0D9)         // Soft Dawn Gold Highlight
+
+// Layered Atmospheric Backdrop Gradient & Ambient Glow Tokens (Light Mode)
+val LightBackdropTop = Color(0xFFF9F4EA)      // Warm Dawn Ivory-Sand (frames Top Header)
+val LightBackdropMid = Color(0xFFF1F5F4)      // Serene Lotus-Jade Pearl
+val LightBackdropBottom = Color(0xFFE2EDF1)   // Calm Lagoon-Porcelain (frames Bottom Nav)
+val LightAmbientGoldGlow = Color(0xFFF3CF88)  // Top-right warm golden-hour aura
+val LightAmbientJadeGlow = Color(0xFF7FD4DF)  // Bottom-left & side jade mist aura
+val LightSideFrameTint = Color(0xFFD5E4EA)    // Subtle outer side-edge framing tint
+
+// Peaceful Deep Indigo-Slate + Soft Gold Night Tokens (zero pure black, zero purple)
+val DarkNavyBg = Color(0xFF0F1B2B)            // Restful Moonlit Indigo-Navy Canvas
+val DarkBackdropTop = Color(0xFF0F1B2B)       // Top Moonlit Indigo Sky
+val DarkBackdropMid = Color(0xFF132336)       // Mid Deep Slate-Teal Night
+val DarkBackdropBottom = Color(0xFF0B1522)    // Bottom Calm Abyssal Slate
+val ClayMidnightSurface = Color(0xFF162436)   // Calm Navy-Slate Card Surface
+val ClayMidnightTop = Color(0xFF1F3147)       // Elevated Navy-Slate Top Cap
 val ClayMidnightLip = Color(0xFF0A121D)       // Crisp Deep Navy Depth Lip
 
 val WarmGoldAccent = Color(0xFFE8C170)        // Soft Sanctuary Gold Accent
-val WarmGoldSoft = Color(0xFFF5D896)          // Luminous Warm Gold Highlight
-val WarmGoldShadow = Color(0xFF9E7A36)        // Warm Gold 3D Lip Shadow
-val WarmGoldContainer = Color(0xFF2B2418)     // Muted Gold-Charcoal Container
+val WarmGoldSoft = Color(0xFFF6DCA0)          // Luminous Warm Gold Highlight
+val WarmGoldShadow = Color(0xFF997530)        // Warm Gold 3D Lip Shadow
+val WarmGoldContainer = Color(0xFF2A2317)     // Muted Gold-Charcoal Container
 
-val DarkNavyPrimaryLip = Color(0xFF144B60)    // Peaceful Deep Teal-Navy Button Lip
-val DarkNavyPrimaryTop = Color(0xFF28738E)    // Peaceful Deep Teal-Navy Top Cap
-val DarkNavyPrimaryBottom = Color(0xFF1A576E) // Peaceful Deep Teal-Navy Bottom Cap
+val DarkNavyPrimaryLip = Color(0xFF124354)    // Peaceful Deep Teal-Navy Button Lip
+val DarkNavyPrimaryTop = Color(0xFF287C94)    // Peaceful Deep Teal-Navy Top Cap
+val DarkNavyPrimaryBottom = Color(0xFF1A5A6E) // Peaceful Deep Teal-Navy Bottom Cap
 
-// Light Mode Frosted Pearl Floating Dock / Search Tokens
-val LightDockTop = Color(0xFFFFFFFF)
-val LightDockSurface = Color(0xFFEEF1FC)
-val LightDockLip = Color(0xFFC5CEF0)
-val LightDockBorder = Color(0x386684E8)
+// Light Mode Frosted Porcelain Floating Dock / Search Tokens
+val LightDockTop = Color(0xFFFFFDF9)
+val LightDockSurface = Color(0xFFEBF2F4)
+val LightDockLip = Color(0xFFBDD1D8)
+val LightDockBorder = Color(0x452A869B)
 
-val CoolWhiteBg = Color(0xFFEEF0FC)
-val MistSurfaceLow = Color(0xFFE5E9FA)
-val MistSurface = Color(0xFFDCE2F8)
-val MistSurfaceHigh = Color(0xFFCFD7F5)
-val CardCoolWhite = Color(0xFFFFFFFF)
-val SoftMintContainer = Color(0xFFDDF4FA)
+val CoolWhiteBg = Color(0xFFF3F3EE)
+val MistSurfaceLow = Color(0xFFF0F4F3)
+val MistSurface = Color(0xFFE4ECEE)
+val MistSurfaceHigh = Color(0xFFD5E2E6)
+val CardCoolWhite = Color(0xFFFFFDF9)
+val SoftMintContainer = Color(0xFFDDF4F5)
 
-// Crisp Black Text Inks inside cards/screens as requested
+// Crisp Black Text Inks inside cards/screens for effortless contrast
 val InkCharcoal = Color(0xFF111111)
-val SlateSecondary = Color(0xFF334155)
-val SlateMuted = Color(0xFF526071)
-val HairlineTeal = Color(0x286D8CE8)
+val SlateSecondary = Color(0xFF314152)
+val SlateMuted = Color(0xFF516170)
+val HairlineTeal = Color(0x302B7A8C)
 
 // 3D Claymorphic Extruded Depth Tokens
-val PrimaryCapHighlight = Color(0xFF66DFEC)
-val PrimaryBaseShadow = Color(0xFF1E7594)
-val SecondaryCapBottom = Color(0xFFEEF1FC)
-val SecondaryBaseLip = Color(0xFFC5CEF0)
+val PrimaryCapHighlight = Color(0xFF6CDCE6)
+val PrimaryBaseShadow = Color(0xFF156275)
+val SecondaryCapBottom = Color(0xFFEDF3F4)
+val SecondaryBaseLip = Color(0xFFC3D5DA)
 
-val EmeraldDone = Color(0xFF2894B7)
-val EmeraldDoneBg = Color(0x1F38C6D9)
-val DangerCrimson = Color(0xFFEF6B78)
+val EmeraldDone = Color(0xFF1E849A)
+val EmeraldDoneBg = Color(0x222CB5AC)
+val DangerCrimson = Color(0xFFEB5E6C)
 
 // Translucent Sky-Aqua & Moonlit Navy Scrim / Player Tokens
-val HeroBorderTeal = Color(0x809EB7FA)
+val HeroBorderTeal = Color(0x805AAEC0)
 val ScrimTealTop = Color(0x18255773)
 val ScrimTealMid = Color(0x561E4B66)
 val ScrimTealBottom = Color(0x96163B52)
@@ -84,25 +97,25 @@ val BannerScrimTop = Color(0x1E255773)
 val BannerScrimMid = Color(0x5A1E4B66)
 val BannerScrimBottom = Color(0x98163B52)
 val BannerCoolWhite = Color(0xFFFFFFFF)
-val BannerMintSubtitle = Color(0xFFE8FAFD)
-val PlayerMintHighlight = Color(0xFF84EEF1)
-val PlayerEmeraldThumb = Color(0xFF47D4D9)
+val BannerMintSubtitle = Color(0xFFEBF9FC)
+val PlayerMintHighlight = Color(0xFF91ECE6)
+val PlayerEmeraldThumb = Color(0xFF2CB5AC)
 val PlayerDeepInk = Color(0xFFFFFFFF)
-val OfflineBannerTeal = Color(0xFF4384C9)
+val OfflineBannerTeal = Color(0xFF296E88)
 
 private val DhammaLightColors = lightColorScheme(
     primary = DeepTealPrimary,
     onPrimary = CardCoolWhite,
     primaryContainer = SoftMintContainer,
-    onPrimaryContainer = Color(0xFF0E4F6E),
-    secondary = ForestGreenDeep,
+    onPrimaryContainer = Color(0xFF0C4A5C),
+    secondary = LightGoldAccent,
     onSecondary = CardCoolWhite,
-    secondaryContainer = Color(0xFFE5EAFF),
-    onSecondaryContainer = Color(0xFF1E3A8A),
+    secondaryContainer = LightGoldSoft,
+    onSecondaryContainer = Color(0xFF5C3D0B),
     tertiary = EmeraldAccent,
     onTertiary = CardCoolWhite,
-    tertiaryContainer = Color(0xFFDDF7F8),
-    onTertiaryContainer = Color(0xFF0F565A),
+    tertiaryContainer = Color(0xFFDDF7F6),
+    onTertiaryContainer = Color(0xFF0E5456),
     background = CoolWhiteBg,
     onBackground = InkCharcoal,
     surface = CardCoolWhite,
@@ -114,38 +127,9 @@ private val DhammaLightColors = lightColorScheme(
     surfaceContainer = MistSurface,
     surfaceContainerHigh = MistSurfaceHigh,
     outline = HairlineTeal,
-    outlineVariant = Color(0x1F6D8CE8),
+    outlineVariant = Color(0x242B7A8C),
     error = DangerCrimson,
     onError = CardCoolWhite
-)
-
-private val DhammaDarkColors = darkColorScheme(
-    primary = Color(0xFF56D4E4),
-    onPrimary = Color(0xFF081F28),
-    primaryContainer = Color(0xFF173647),
-    onPrimaryContainer = Color(0xFFD5F4FA),
-    secondary = WarmGoldAccent,
-    onSecondary = Color(0xFF211706),
-    secondaryContainer = WarmGoldContainer,
-    onSecondaryContainer = WarmGoldSoft,
-    tertiary = WarmGoldSoft,
-    onTertiary = Color(0xFF1D1505),
-    tertiaryContainer = Color(0xFF253246),
-    onTertiaryContainer = Color(0xFFE6EDF5),
-    background = DarkNavyBg,
-    onBackground = Color(0xFFEBF1F7),
-    surface = ClayMidnightSurface,
-    onSurface = Color(0xFFEBF1F7),
-    surfaceVariant = Color(0xFF223146),
-    onSurfaceVariant = Color(0xFFA9BAC9),
-    surfaceContainerLowest = Color(0xFF0B131D),
-    surfaceContainerLow = Color(0xFF142030),
-    surfaceContainer = Color(0xFF1B293C),
-    surfaceContainerHigh = Color(0xFF23344A),
-    outline = Color(0xFF30435B),
-    outlineVariant = Color(0xFF233246),
-    error = Color(0xFFFCA5A5),
-    onError = Color(0xFF450F0F)
 )
 
 val DhammaShapes = Shapes(
@@ -251,6 +235,7 @@ private fun buildTypography(fontFamily: FontFamily): Typography = Typography(
     )
 )
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DhammaAudioTheme(
     darkTheme: Boolean = false,
@@ -261,7 +246,7 @@ fun DhammaAudioTheme(
     val typography = remember(fontFamily) { buildTypography(fontFamily) }
 
     MaterialTheme(
-        colorScheme = if (darkTheme) DhammaDarkColors else DhammaLightColors,
+        colorScheme = DhammaLightColors,
         typography = typography,
         shapes = DhammaShapes,
         content = content

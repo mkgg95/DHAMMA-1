@@ -85,17 +85,35 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -104,6 +122,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dhammaaudio.kmpzqx.R
@@ -115,8 +134,10 @@ import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.Teacher
 import androidx.compose.foundation.layout.PaddingValues
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.ui.components.DhammaAtmosphericBackdrop
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
+import com.dhammaaudiopro.ui.components.DhammaSplashOverlay
 import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
 import com.dhammaaudiopro.ui.screens.AdminDashboardScreen
@@ -126,6 +147,7 @@ import com.dhammaaudiopro.ui.screens.SavedScreen
 import com.dhammaaudiopro.ui.screens.SettingsScreen
 import com.dhammaaudiopro.ui.screens.TeachersScreen
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -157,19 +179,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        handleNotificationIntent(intent)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
+        handleSpecialIntents(intent)
 
         setContent {
-            val settings by viewModel.settings.collectAsStateWithLifecycle()
-            LaunchedEffect(settings.darkTheme) {
-                val barStyle = if (settings.darkTheme) {
-                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                }
-                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-            }
-            DhammaAudioTheme(darkTheme = settings.darkTheme) {
+            DhammaAudioTheme {
                 DhammaAppShell(
                     viewModel = viewModel,
                     onShareApp = { shareText(getString(R.string.share_app_text), getString(R.string.share_app_chooser)) },
@@ -186,12 +203,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleNotificationIntent(intent)
+        handleSpecialIntents(intent)
     }
 
-    private fun handleNotificationIntent(intent: Intent?) {
+    private fun handleSpecialIntents(intent: Intent?) {
         if (intent?.getBooleanExtra(DhammaPlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
             viewModel.requestOpenPlayerFromNotification()
+        }
+        if (intent?.action == ACTION_OPEN_ADMIN_PORTAL &&
+            intent.getBooleanExtra(EXTRA_AUTHORIZED_ADMIN, false)
+        ) {
+            viewModel.openAdminDashboard()
         }
     }
 
@@ -256,6 +278,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val ACTION_OPEN_ADMIN_PORTAL = "com.dhammaaudiopro.action.AUTHORIZED_ADMIN_PORTAL"
+        const val EXTRA_AUTHORIZED_ADMIN = "com.dhammaaudiopro.EXTRA_AUTHORIZED_ADMIN"
+
         internal fun sanitizeExternalLaunchUri(rawUrl: String): Uri? {
             val trimmed = rawUrl.trim()
             if (trimmed.isEmpty()) return null
@@ -328,6 +353,15 @@ private fun DhammaAppShell(
     val adminState by viewModel.adminState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
+    var showSplashOverlay by rememberSaveable {
+        mutableStateOf(!adminState.isOpen && !isPlayerExpanded)
+    }
+
+    LaunchedEffect(adminState.isOpen, isPlayerExpanded) {
+        if (adminState.isOpen || isPlayerExpanded) {
+            showSplashOverlay = false
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -424,7 +458,8 @@ private fun DhammaAppShell(
 
     // Back returns to Home tab from secondary tabs; on Home tab, confirms before exiting
     BackHandler(
-        enabled = activeTab != AppTab.HOME &&
+        enabled = !showSplashOverlay &&
+            activeTab != AppTab.HOME &&
             !isPlayerExpanded &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
@@ -433,7 +468,8 @@ private fun DhammaAppShell(
         viewModel.selectTab(AppTab.HOME)
     }
     BackHandler(
-        enabled = activeTab == AppTab.HOME &&
+        enabled = !showSplashOverlay &&
+            activeTab == AppTab.HOME &&
             !isPlayerExpanded &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
@@ -442,57 +478,62 @@ private fun DhammaAppShell(
         viewModel.requestExitDialog()
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 700.dp
-        val bottomListExtraDp = if (useRail) {
-            if (hasMiniPlayer) 24 else 12
-        } else {
-            16
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            if (useRail) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
-                    Spacer(Modifier.height(16.dp))
-                    NAV_TABS.forEach { item ->
-                        val selected = activeTab == item.tab
-                            val isRailDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                            NavigationRailItem(
-                            selected = selected,
-                            onClick = { viewModel.selectTab(item.tab) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                    contentDescription = stringResource(item.labelRes)
-                                )
-                            },
-                            label = { Text(stringResource(item.labelRes), maxLines = 1) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = if (isRailDark) WarmGoldSoft else Color.White,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = if (isRailDark) DarkNavyPrimaryBottom else DeepTealPrimary
-                            ),
-                            modifier = Modifier.testTag("nav_rail_${item.tab.name.lowercase()}")
-                        )
-                    }
-                }
+    DhammaAtmosphericBackdrop(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 700.dp
+            val bottomListExtraDp = if (useRail) {
+                if (hasMiniPlayer) 24 else 12
+            } else {
+                16
             }
 
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useRail) {
+                    val isRailDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    NavigationRail(
+                        containerColor = if (isRailDark) {
+                            ClayMidnightSurface.copy(alpha = 0.88f)
+                        } else {
+                            LightDockTop.copy(alpha = 0.84f)
+                        },
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                            )
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    ) {
+                        Spacer(Modifier.height(16.dp))
+                        NAV_TABS.forEach { item ->
+                            val selected = activeTab == item.tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(item.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = stringResource(item.labelRes)
+                                    )
+                                },
+                                label = { Text(stringResource(item.labelRes), maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = if (isRailDark) WarmGoldSoft else Color.White,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = if (isRailDark) DarkNavyPrimaryBottom else DeepTealPrimary
+                                ),
+                                modifier = Modifier.testTag("nav_rail_${item.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
@@ -744,8 +785,7 @@ private fun DhammaAppShell(
                                 onContactDeveloper = onContactDeveloper,
                                 onCopySupportEmail = onCopySupportEmail,
                                 onOpenSupportEmail = onOpenSupportEmail,
-                                onManageOfflineStorage = { viewModel.openSavedSection(SavedSection.DOWNLOADS) },
-                                onOpenAdminPortal = { viewModel.openAdminDashboard() }
+                                onManageOfflineStorage = { viewModel.openSavedSection(SavedSection.DOWNLOADS) }
                             )
                         }
                         }
@@ -886,6 +926,12 @@ private fun DhammaAppShell(
                 dismissButton = null
             )
         }
+
+        DhammaSplashOverlay(
+            visible = showSplashOverlay,
+            onFinished = { showSplashOverlay = false }
+        )
+    }
     }
 }
 
@@ -943,143 +989,397 @@ private fun FullPlayerOverlaySlot(
     )
 }
 
+private fun buildCurvedGlassDockPath(
+    width: Float,
+    height: Float,
+    cornerRadius: Float,
+    notchHalfWidth: Float,
+    cradleDepth: Float
+): Path {
+    val cx = width / 2f
+    val r = cornerRadius.coerceAtMost(minOf(width * 0.2f, height * 0.48f))
+    val nw = notchHalfWidth.coerceAtMost(width * 0.24f)
+    val depth = cradleDepth.coerceAtMost(height * 0.72f)
+
+    return Path().apply {
+        moveTo(0f, r)
+        arcTo(
+            rect = Rect(0f, 0f, r * 2f, r * 2f),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        lineTo(cx - nw, 0f)
+        // Smooth concave center cradle
+        cubicTo(
+            cx - nw * 0.58f, 0f,
+            cx - nw * 0.56f, depth,
+            cx, depth
+        )
+        cubicTo(
+            cx + nw * 0.56f, depth,
+            cx + nw * 0.58f, 0f,
+            cx + nw, 0f
+        )
+        lineTo(width - r, 0f)
+        arcTo(
+            rect = Rect(width - r * 2f, 0f, width, r * 2f),
+            startAngleDegrees = 270f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        lineTo(width, height - r)
+        arcTo(
+            rect = Rect(width - r * 2f, height - r * 2f, width, height),
+            startAngleDegrees = 0f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        lineTo(r, height)
+        arcTo(
+            rect = Rect(0f, height - r * 2f, r * 2f, height),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        close()
+    }
+}
+
+private class CurvedGlassDockShape(
+    private val cornerRadiusPx: Float,
+    private val notchHalfWidthPx: Float,
+    private val cradleDepthPx: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline = Outline.Generic(
+        buildCurvedGlassDockPath(
+            width = size.width,
+            height = size.height,
+            cornerRadius = cornerRadiusPx,
+            notchHalfWidth = notchHalfWidthPx,
+            cradleDepth = cradleDepthPx
+        )
+    )
+}
+
 @Composable
 private fun FloatingBottomNavBar(
     activeTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val dockShape = RoundedCornerShape(28.dp)
-    val dockCapShape = RoundedCornerShape(27.dp)
-    val dockLip = if (isDark) ClayMidnightLip else LightDockLip
-    val dockGrad = if (isDark) {
-        listOf(ClayMidnightTop, ClayMidnightSurface)
-    } else {
-        listOf(LightDockTop, LightDockSurface)
+    val density = LocalDensity.current
+    val cornerRadiusPx = with(density) { 26.dp.toPx() }
+    val notchHalfWidthPx = with(density) { 46.dp.toPx() }
+    val cradleDepthPx = with(density) { 38.dp.toPx() }
+    val dockShape = remember(cornerRadiusPx, notchHalfWidthPx, cradleDepthPx) {
+        CurvedGlassDockShape(cornerRadiusPx, notchHalfWidthPx, cradleDepthPx)
     }
-    val dockBorderTop = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.98f)
-    val dockBorderBottom = if (isDark) ClayMidnightLip else LightDockBorder
+
+    val homeTab = remember { NAV_TABS.first { it.tab == AppTab.HOME } }
+    val leftTabs = remember { NAV_TABS.filter { it.tab == AppTab.DHAMMA || it.tab == AppTab.TEACHERS } }
+    val rightTabs = remember { NAV_TABS.filter { it.tab == AppTab.SAVED || it.tab == AppTab.SETTINGS } }
+
+    val homeSelected = activeTab == AppTab.HOME
+    val homeOrbScale by animateFloatAsState(
+        targetValue = if (homeSelected) 1.04f else 0.97f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "homeOrbScale"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(elevation = 14.dp, shape = dockShape, clip = false)
-            .clip(dockShape)
-            .background(dockLip)
-            .testTag("floating_bottom_nav")
+            .height(88.dp)
+            .testTag("floating_bottom_nav"),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Row(
+        // Translucent 3D Iridescent Glass Dock Deck (no opaque white background)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 3.5.dp)
-                .clip(dockCapShape)
-                .background(Brush.verticalGradient(dockGrad))
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            dockBorderTop,
-                            dockBorderBottom
+                .height(66.dp)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = dockShape,
+                    clip = false,
+                    ambientColor = Color(0xFF2874C8).copy(alpha = 0.22f),
+                    spotColor = Color(0xFF1E849A).copy(alpha = 0.26f)
+                )
+                .clip(dockShape)
+                .drawBehind {
+                    val path = buildCurvedGlassDockPath(
+                        width = size.width,
+                        height = size.height,
+                        cornerRadius = cornerRadiusPx,
+                        notchHalfWidth = notchHalfWidthPx,
+                        cradleDepth = cradleDepthPx
+                    )
+                    // Translucent cool prism-glass fill (alpha ~0.42–0.56)
+                    drawPath(
+                        path = path,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0x7898E4FA),
+                                Color(0x64C7CEFC),
+                                Color(0x5CF2CBE8),
+                                Color(0x6EBEEFF9)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
                         )
-                    ),
-                    dockCapShape
-                )
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                    )
+                    // Top glass specular sheen fading smoothly downward
+                    drawPath(
+                        path = path,
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = 0.36f),
+                                0.38f to Color.White.copy(alpha = 0.10f),
+                                0.85f to Color(0x143384B8),
+                                1.00f to Color(0x361E6B88)
+                            )
+                        )
+                    )
+                    // Crisp iridescent crystal bevel rim along the curved contour & notch
+                    drawPath(
+                        path = path,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xE09CF2FF),
+                                Color(0xF5FFFFFF),
+                                Color(0xCCDDB4FF),
+                                Color(0xD9FFE1B5),
+                                Color(0xE08AE6FA)
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height)
+                        ),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
         ) {
-            NAV_TABS.forEach { item ->
-                val selected = activeTab == item.tab
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.12f else 1f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "navIconScale"
-                )
-                val pillElevation = if (selected) 9.dp else 0.dp
-                val pillLip = when {
-                    !selected -> Color.Transparent
-                    isDark -> DarkNavyPrimaryLip
-                    else -> Color(0xFF2B9BB0)
-                }
-                val pillGrad = when {
-                    selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
-                    selected -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
-                    else -> listOf(Color.Transparent, Color.Transparent)
-                }
-                val iconTint = when {
-                    selected && isDark -> WarmGoldSoft
-                    selected -> InkCharcoal
-                    isDark -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> InkCharcoal
-                }
-                val labelColor = when {
-                    selected && isDark -> WarmGoldSoft
-                    selected -> InkCharcoal
-                    isDark -> MaterialTheme.colorScheme.onSurface
-                    else -> InkCharcoal
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    leftTabs.forEach { item ->
+                        GlassDockTabItem(
+                            item = item,
+                            selected = activeTab == item.tab,
+                            onClick = { onSelectTab(item.tab) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(60.dp)
-                        .padding(horizontal = 2.dp)
-                        .shadow(elevation = pillElevation, shape = RoundedCornerShape(19.dp), clip = false)
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(pillLip)
+                // Clear center space beneath the curved notch cradle
+                Spacer(modifier = Modifier.width(82.dp))
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = if (selected) 3.dp else 0.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Brush.verticalGradient(pillGrad))
-                            .then(
-                                if (selected) {
-                                    Modifier.border(
-                                        1.dp,
-                                        if (isDark) WarmGoldAccent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.35f),
-                                        RoundedCornerShape(18.dp)
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                onClick = { onSelectTab(item.tab) }
-                            )
-                            .padding(horizontal = 4.dp, vertical = 5.dp)
-                            .testTag("nav_tab_${item.tab.name.lowercase()}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = stringResource(item.labelRes),
-                            tint = iconTint,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(item.labelRes),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = labelColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    rightTabs.forEach { item ->
+                        GlassDockTabItem(
+                            item = item,
+                            selected = activeTab == item.tab,
+                            onClick = { onSelectTab(item.tab) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
+
+        // Elevated Center Glowing Home Orb sitting inside the curved glass cradle
+        val homeInteraction = remember { MutableInteractionSource() }
+        val homeLabel = stringResource(homeTab.labelRes)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 1.dp)
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = homeOrbScale
+                    scaleY = homeOrbScale
+                }
+                .drawBehind {
+                    val r = size.minDimension * 0.5f
+                    // Ambient luminous sapphire-cyan halo under & around the orb
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(if (homeSelected) 0x802E8BFF else 0x523AA8D8),
+                                Color(if (homeSelected) 0x45635BFF else 0x265A76E0),
+                                Color.Transparent
+                            ),
+                            center = Offset(center.x, center.y + 4.dp.toPx()),
+                            radius = r * 1.48f
+                        ),
+                        center = Offset(center.x, center.y + 4.dp.toPx()),
+                        radius = r * 1.48f
+                    )
+                }
+                .shadow(
+                    elevation = if (homeSelected) 12.dp else 7.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = Color(0xFF2874F0),
+                    spotColor = Color(0xFF4F46E5)
+                )
+                .clip(CircleShape)
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = if (homeSelected) {
+                            listOf(
+                                Color(0xFF39C9F6),
+                                Color(0xFF2772F0),
+                                Color(0xFF5647E8)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFF66CFE8).copy(alpha = 0.92f),
+                                Color(0xFF3B86DA).copy(alpha = 0.92f),
+                                Color(0xFF5258C9).copy(alpha = 0.92f)
+                            )
+                        },
+                        start = Offset(0f, 0f),
+                        end = Offset(140f, 140f)
+                    )
+                )
+                .drawBehind {
+                    // Glossy top crystal sheen inside the sphere
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = 0.44f),
+                                0.45f to Color.White.copy(alpha = 0.05f),
+                                1.00f to Color.Transparent
+                            )
+                        )
+                    )
+                }
+                .border(
+                    width = 1.4.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.88f),
+                            Color(0xFFA2EBFF).copy(alpha = 0.72f),
+                            Color(0xFFE7B6FF).copy(alpha = 0.55f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .semantics { contentDescription = homeLabel }
+                .clickable(
+                    interactionSource = homeInteraction,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = { onSelectTab(homeTab.tab) }
+                )
+                .testTag("nav_tab_${homeTab.tab.name.lowercase()}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (homeSelected) homeTab.selectedIcon else homeTab.unselectedIcon,
+                contentDescription = homeLabel,
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassDockTabItem(
+    item: NavTabItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navIconScale"
+    )
+    val pillShape = RoundedCornerShape(16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val labelText = stringResource(item.labelRes)
+
+    Column(
+        modifier = modifier
+            .height(54.dp)
+            .padding(horizontal = 2.dp)
+            .clip(pillShape)
+            .then(
+                if (selected) {
+                    Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0x8CE3FCFF),
+                                    Color(0x706FD8E5)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.85f),
+                                    Color(0x8835B0C4)
+                                )
+                            ),
+                            shape = pillShape
+                        )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .testTag("nav_tab_${item.tab.name.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+            contentDescription = labelText,
+            tint = if (selected) Color(0xFF0A394A) else InkCharcoal,
+            modifier = Modifier
+                .size(21.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = labelText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 10.sp
+            ),
+            color = if (selected) Color(0xFF0A394A) else InkCharcoal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
