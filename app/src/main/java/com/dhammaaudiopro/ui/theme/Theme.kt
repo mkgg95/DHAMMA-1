@@ -28,10 +28,20 @@ val CreamParchment = Color(0xFFEEF0FC)        // Soft Periwinkle-Ice Backdrop #E
 // Pastel Orchid-Rose & Cream-Peach Accents from Reference Image
 val ClayPinkAccent = Color(0xFFF49AB8)        // Soft Orchid-Rose #F49AB8
 val ClayOrangeAccent = Color(0xFFFDE8B4)      // Luminous Cream-Peach #FDE8B4
-// Calm Deep Slate Night Surface Tokens (Uncluttered, restful matte slate — zero pure black)
-val ClayMidnightSurface = Color(0xFF19222B)   // Calm Deep Slate Card Surface
-val ClayMidnightTop = Color(0xFF212C37)       // Subtle Matte Slate Top Cap
-val ClayMidnightLip = Color(0xFF10171E)       // Crisp Slate Depth Lip
+// Peaceful Deep Navy + Dark Charcoal + Soft Gold Night Tokens (zero pure black, zero purple)
+val DarkNavyBg = Color(0xFF0F1926)            // Restful Deep Navy Canvas
+val ClayMidnightSurface = Color(0xFF172334)   // Calm Navy-Charcoal Card Surface
+val ClayMidnightTop = Color(0xFF1F2E44)       // Subtle Elevated Navy-Charcoal Top Cap
+val ClayMidnightLip = Color(0xFF0A121D)       // Crisp Deep Navy Depth Lip
+
+val WarmGoldAccent = Color(0xFFE8C170)        // Soft Sanctuary Gold Accent
+val WarmGoldSoft = Color(0xFFF5D896)          // Luminous Warm Gold Highlight
+val WarmGoldShadow = Color(0xFF9E7A36)        // Warm Gold 3D Lip Shadow
+val WarmGoldContainer = Color(0xFF2B2418)     // Muted Gold-Charcoal Container
+
+val DarkNavyPrimaryLip = Color(0xFF144B60)    // Peaceful Deep Teal-Navy Button Lip
+val DarkNavyPrimaryTop = Color(0xFF28738E)    // Peaceful Deep Teal-Navy Top Cap
+val DarkNavyPrimaryBottom = Color(0xFF1A576E) // Peaceful Deep Teal-Navy Bottom Cap
 
 // Light Mode Frosted Pearl Floating Dock / Search Tokens
 val LightDockTop = Color(0xFFFFFFFF)
@@ -62,11 +72,14 @@ val EmeraldDone = Color(0xFF2894B7)
 val EmeraldDoneBg = Color(0x1F38C6D9)
 val DangerCrimson = Color(0xFFEF6B78)
 
-// Translucent Sky-Aqua Scrim & Player Tokens
+// Translucent Sky-Aqua & Moonlit Navy Scrim / Player Tokens
 val HeroBorderTeal = Color(0x809EB7FA)
 val ScrimTealTop = Color(0x18255773)
 val ScrimTealMid = Color(0x561E4B66)
 val ScrimTealBottom = Color(0x96163B52)
+val DarkPlayerScrimTop = Color(0x660B1522)
+val DarkPlayerScrimMid = Color(0xAA0D1826)
+val DarkPlayerScrimBottom = Color(0xE009111C)
 val BannerScrimTop = Color(0x1E255773)
 val BannerScrimMid = Color(0x5A1E4B66)
 val BannerScrimBottom = Color(0x98163B52)
@@ -108,27 +121,29 @@ private val DhammaLightColors = lightColorScheme(
 
 private val DhammaDarkColors = darkColorScheme(
     primary = Color(0xFF56D4E4),
-    onPrimary = Color(0xFF0A2229),
-    primaryContainer = Color(0xFF1C3E4A),
-    onPrimaryContainer = Color(0xFFCFF3FC),
-    secondary = Color(0xFF8EA7F9),
-    onSecondary = Color(0xFF10204A),
-    secondaryContainer = Color(0xFF212D48),
-    onSecondaryContainer = Color(0xFFDCE4FF),
-    tertiary = Color(0xFF6AE3E6),
-    onTertiary = Color(0xFF0A2B2C),
-    background = Color(0xFF121820),
-    onBackground = Color(0xFFEAF1F5),
+    onPrimary = Color(0xFF081F28),
+    primaryContainer = Color(0xFF173647),
+    onPrimaryContainer = Color(0xFFD5F4FA),
+    secondary = WarmGoldAccent,
+    onSecondary = Color(0xFF211706),
+    secondaryContainer = WarmGoldContainer,
+    onSecondaryContainer = WarmGoldSoft,
+    tertiary = WarmGoldSoft,
+    onTertiary = Color(0xFF1D1505),
+    tertiaryContainer = Color(0xFF253246),
+    onTertiaryContainer = Color(0xFFE6EDF5),
+    background = DarkNavyBg,
+    onBackground = Color(0xFFEBF1F7),
     surface = ClayMidnightSurface,
-    onSurface = Color(0xFFEAF1F5),
-    surfaceVariant = Color(0xFF232F3B),
-    onSurfaceVariant = Color(0xFF9FB2BE),
-    surfaceContainerLowest = Color(0xFF0E141A),
-    surfaceContainerLow = Color(0xFF172029),
-    surfaceContainer = Color(0xFF1E2934),
-    surfaceContainerHigh = Color(0xFF263442),
-    outline = Color(0xFF2E3D4C),
-    outlineVariant = Color(0xFF222E3A),
+    onSurface = Color(0xFFEBF1F7),
+    surfaceVariant = Color(0xFF223146),
+    onSurfaceVariant = Color(0xFFA9BAC9),
+    surfaceContainerLowest = Color(0xFF0B131D),
+    surfaceContainerLow = Color(0xFF142030),
+    surfaceContainer = Color(0xFF1B293C),
+    surfaceContainerHigh = Color(0xFF23344A),
+    outline = Color(0xFF30435B),
+    outlineVariant = Color(0xFF233246),
     error = Color(0xFFFCA5A5),
     onError = Color(0xFF450F0F)
 )

@@ -1,9 +1,14 @@
 package com.dhammaaudiopro.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -126,6 +131,13 @@ import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
+import com.dhammaaudiopro.ui.theme.DarkNavyBg
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
+import com.dhammaaudiopro.ui.theme.DarkPlayerScrimBottom
+import com.dhammaaudiopro.ui.theme.DarkPlayerScrimMid
+import com.dhammaaudiopro.ui.theme.DarkPlayerScrimTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.EmeraldDone
@@ -139,6 +151,9 @@ import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.ScrimTealBottom
 import com.dhammaaudiopro.ui.theme.ScrimTealMid
 import com.dhammaaudiopro.ui.theme.ScrimTealTop
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldShadow
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 import com.dhammaaudiopro.viewmodel.PlayerUiState
 
 @Composable
@@ -170,8 +185,8 @@ fun MiniAudioPlayerDock(
     val borderBrush = remember(isDark) {
         Brush.verticalGradient(
             listOf(
-                if (isDark) HeroBorderTeal.copy(alpha = 0.5f) else Color.White,
-                HeroBorderTeal.copy(alpha = if (isDark) 0.45f else 0.55f)
+                if (isDark) WarmGoldAccent.copy(alpha = 0.28f) else Color.White,
+                if (isDark) ClayMidnightLip else HeroBorderTeal.copy(alpha = 0.55f)
             )
         )
     }
@@ -291,26 +306,33 @@ fun MiniAudioPlayerDock(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             } else {
+                                val orbLip = if (isDark) WarmGoldShadow else PrimaryBaseShadow
+                                val orbGrad = if (isDark) {
+                                    listOf(WarmGoldSoft, WarmGoldAccent)
+                                } else {
+                                    listOf(PrimaryCapHighlight, DeepTealPrimary)
+                                }
+                                val orbIconTint = if (isDark) DarkNavyBg else Color.White
                                 Box(
                                     modifier = Modifier
                                         .size(playOrbSize)
                                         .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
                                         .clip(CircleShape)
-                                        .background(PrimaryBaseShadow)
+                                        .background(orbLip)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(bottom = 2.dp)
                                             .clip(CircleShape)
-                                            .background(Brush.verticalGradient(listOf(PrimaryCapHighlight, DeepTealPrimary)))
+                                            .background(Brush.verticalGradient(orbGrad))
                                             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                             contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                                            tint = Color.White,
+                                            tint = orbIconTint,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -402,6 +424,9 @@ fun FullAudioPlayerOverlay(
     val displayPos = if (isScrubbing) scrubValue.toInt() else state.positionSec
     val sliderMax = state.durationSec.coerceAtLeast(1).toFloat()
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val accentHighlight = if (isDark) WarmGoldSoft else PlayerMintHighlight
+    val accentBorder = if (isDark) WarmGoldAccent.copy(alpha = 0.45f) else HeroBorderTeal
     val playerContext = LocalContext.current
     val playerDensity = LocalDensity.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -415,7 +440,7 @@ fun FullAudioPlayerOverlay(
                 .crossfade(false)
                 .build()
         }
-        // Authentic Bagan Pagodas sunrise backdrop
+        // Authentic Bagan Pagodas sunrise backdrop with adaptive Light/Dark sanctuary scrim
         AsyncImage(
             model = bgRequest,
             contentDescription = "Bagan pagodas at sunrise",
@@ -429,11 +454,11 @@ fun FullAudioPlayerOverlay(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            ScrimTealTop,
-                            ScrimTealMid,
-                            ScrimTealBottom
-                        )
+                        if (isDark) {
+                            listOf(DarkPlayerScrimTop, DarkPlayerScrimMid, DarkPlayerScrimBottom)
+                        } else {
+                            listOf(ScrimTealTop, ScrimTealMid, ScrimTealBottom)
+                        }
                     )
                 )
         )
@@ -473,8 +498,8 @@ fun FullAudioPlayerOverlay(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = ClayMidnightSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, HeroBorderTeal)
+                        color = ClayMidnightSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, accentBorder)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -485,7 +510,7 @@ fun FullAudioPlayerOverlay(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (state.isOfflineSource) PlayerMintHighlight else SageMintAccent)
+                                    .background(if (state.isOfflineSource) accentHighlight else if (isDark) WarmGoldAccent else SageMintAccent)
                             )
                             Text(
                                 text = if (state.isOfflineSource) "OFFLINE ဖွင့်နေသည်" else "တိုက်ရိုက်နာယူနေသည်",
@@ -498,7 +523,7 @@ fun FullAudioPlayerOverlay(
                     Text(
                         text = track.categoryName,
                         style = MaterialTheme.typography.labelMedium,
-                        color = BannerMintSubtitle,
+                        color = if (isDark) WarmGoldSoft.copy(alpha = 0.90f) else BannerMintSubtitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -507,132 +532,192 @@ fun FullAudioPlayerOverlay(
                 PlayerGlassOrbButton(
                     icon = Icons.Rounded.Share,
                     contentDescription = "မျှဝေရန်",
-                    iconTint = PlayerMintHighlight,
+                    iconTint = accentHighlight,
                     iconSize = 20.dp,
                     onClick = { onShare(track) }
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // 3D Layered Artwork Frame with Queue & Format Badges
-            Box(
-                modifier = Modifier
-                    .size(248.dp)
-                    .shadow(elevation = 20.dp, shape = RoundedCornerShape(28.dp), clip = false)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(ClayMidnightLip)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 4.dp)
-                        .clip(RoundedCornerShape(27.dp))
-                        .border(
-                            1.5.dp,
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.55f),
-                                    HeroBorderTeal
-                                )
-                            ),
-                            RoundedCornerShape(27.dp)
-                        )
+            AnimatedContent(
+                targetState = track.id,
+                transitionSpec = {
+                    fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                },
+                label = "playerHeroTrack"
+            ) { _ ->
+                val currentArtwork = track.coverUrl.ifBlank { teacherPhotoUrl }
+                val currentSayadawPhoto = teacherPhotoUrl.ifBlank { track.coverUrl }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    DhammaCoverImage(
-                        categoryId = track.categoryId,
-                        customUrl = effectiveArtwork,
-                        contentDescription = track.title,
-                        shape = RoundedCornerShape(27.dp),
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    if (state.queue.size > 1) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ClayMidnightSurface.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    // Paired Pagoda / Cover Artwork + Prominent Uncropped Sayadaw Portrait Medallion
+                    Box(
+                        modifier = Modifier
+                            .width(264.dp)
+                            .height(266.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
+                                .fillMaxWidth()
+                                .height(222.dp)
+                                .shadow(elevation = 20.dp, shape = RoundedCornerShape(26.dp), clip = false)
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(ClayMidnightLip)
                         ) {
-                            Text(
-                                text = "${state.currentIndex + 1} / ${state.queue.size}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = BannerCoolWhite,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 4.dp)
+                                    .clip(RoundedCornerShape(25.dp))
+                                    .border(
+                                        1.5.dp,
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                if (isDark) WarmGoldAccent.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.55f),
+                                                accentBorder
+                                            )
+                                        ),
+                                        RoundedCornerShape(25.dp)
+                                    )
+                            ) {
+                                DhammaCoverImage(
+                                    categoryId = track.categoryId,
+                                    customUrl = currentArtwork,
+                                    contentDescription = track.title,
+                                    shape = RoundedCornerShape(25.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    DarkNavyBg.copy(alpha = 0.42f)
+                                                )
+                                            )
+                                        )
+                                )
+
+                                if (state.queue.size > 1) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = ClayMidnightSurface.copy(alpha = 0.88f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "${state.currentIndex + 1} / ${state.queue.size}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = BannerCoolWhite,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ClayMidnightSurface.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, accentHighlight.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${track.format} · ${if (state.isOfflineSource) "Offline" else "Online"}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = accentHighlight,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Large uncropped Sayadaw portrait anchored at the bottom center of artwork
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .size(94.dp)
+                                .shadow(elevation = 14.dp, shape = CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(if (isDark) DarkNavyBg else Color.White)
+                                .border(
+                                    2.dp,
+                                    if (isDark) WarmGoldAccent else DeepTealPrimary.copy(alpha = 0.75f),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TeacherAvatar(
+                                name = track.teacherName,
+                                photoUrl = currentSayadawPhoto,
+                                size = 86.dp
                             )
                         }
                     }
 
+                    Spacer(Modifier.height(12.dp))
+
+                    // Clear Sayadaw Name Pill
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(99.dp),
                         color = ClayMidnightSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, PlayerMintHighlight.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
+                        border = BorderStroke(1.dp, accentBorder)
                     ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = accentHighlight,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = track.teacherName,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = accentHighlight,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Track Title
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
+                        color = BannerCoolWhite,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (!track.section.isNullOrBlank()) {
+                        Spacer(Modifier.height(5.dp))
                         Text(
-                            text = "${track.format} · ${if (state.isOfflineSource) "Offline" else "Online"}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = PlayerMintHighlight,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            text = track.section,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BannerMintSubtitle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            // Track Title
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
-                color = BannerCoolWhite,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            // Clear Sayadaw Portrait & Name Pill
-            Surface(
-                shape = RoundedCornerShape(99.dp),
-                color = ClayMidnightSurface.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, HeroBorderTeal)
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    TeacherAvatar(
-                        name = track.teacherName,
-                        photoUrl = resolvedTeacherPhoto,
-                        size = 32.dp
-                    )
-                    Text(
-                        text = track.teacherName,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = PlayerMintHighlight,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            if (!track.section.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = track.section,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BannerMintSubtitle,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
             // Error notice
@@ -733,7 +818,7 @@ fun FullAudioPlayerOverlay(
                             .background(BannerCoolWhite.copy(alpha = 0.22f))
                     )
 
-                    // Soft emerald-amber aura behind active progress
+                    // Soft aura behind active progress
                     if (trackFraction > 0f) {
                         Box(
                             modifier = Modifier
@@ -742,15 +827,22 @@ fun FullAudioPlayerOverlay(
                                 .clip(RoundedCornerShape(99.dp))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(
-                                            DeepTealPrimary.copy(alpha = 0.34f),
-                                            ClayPinkAccent.copy(alpha = 0.44f)
-                                        )
+                                        if (isDark) {
+                                            listOf(
+                                                DarkNavyPrimaryTop.copy(alpha = 0.42f),
+                                                WarmGoldAccent.copy(alpha = 0.48f)
+                                            )
+                                        } else {
+                                            listOf(
+                                                DeepTealPrimary.copy(alpha = 0.34f),
+                                                ClayPinkAccent.copy(alpha = 0.44f)
+                                            )
+                                        }
                                     )
                                 )
                         )
 
-                        // Active luminous gradient track (Emerald Teal -> Saffron Gold -> Luminous Mint)
+                        // Active luminous gradient track
                         Box(
                             modifier = Modifier
                                 .width(activeWidth)
@@ -758,24 +850,32 @@ fun FullAudioPlayerOverlay(
                                 .clip(RoundedCornerShape(99.dp))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(
-                                            DeepTealPrimary,
-                                            ClayPinkAccent,
-                                            PlayerMintHighlight
-                                        )
+                                        if (isDark) {
+                                            listOf(
+                                                DeepTealPrimary,
+                                                WarmGoldAccent,
+                                                WarmGoldSoft
+                                            )
+                                        } else {
+                                            listOf(
+                                                DeepTealPrimary,
+                                                ClayPinkAccent,
+                                                PlayerMintHighlight
+                                            )
+                                        }
                                     )
                                 )
                         )
                     }
 
-                    // Glowing circular pearl thumb with soft mint halo
+                    // Glowing circular pearl thumb with soft halo
                     Box(
                         modifier = Modifier
                             .graphicsLayer { translationX = thumbOffsetX.toPx() }
                             .size(thumbHaloSize)
                             .clip(CircleShape)
                             .background(
-                                PlayerMintHighlight.copy(
+                                accentHighlight.copy(
                                     alpha = if (isScrubbing || state.isPlaying) 0.34f else 0.22f
                                 )
                             ),
@@ -787,7 +887,7 @@ fun FullAudioPlayerOverlay(
                                 .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
                                 .clip(CircleShape)
                                 .background(Color.White)
-                                .border(1.5.dp, PlayerMintHighlight, CircleShape)
+                                .border(1.5.dp, accentHighlight, CircleShape)
                         )
                     }
                 }
@@ -808,14 +908,25 @@ fun FullAudioPlayerOverlay(
                         ),
                         color = BannerCoolWhite
                     )
+                    if (hasDuration) {
+                        Text(
+                            text = "-${formatTimeSec(remaining)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = BannerMintSubtitle.copy(alpha = 0.78f)
+                        )
+                    }
                     Text(
-                        text = if (hasDuration) "-${formatTimeSec(remaining)}" else "--:--",
+                        text = if (hasDuration) formatTimeSec(state.durationSec) else "--:--",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = BannerMintSubtitle
+                        color = if (hasDuration) accentHighlight else BannerMintSubtitle
                     )
                 }
             }
@@ -838,7 +949,7 @@ fun FullAudioPlayerOverlay(
                 PlayerSeek15OrbButton(
                     isForward = false,
                     contentDescription = "၁၅ စက္ကန့် နောက်ပြန်",
-                    iconTint = PlayerMintHighlight,
+                    iconTint = accentHighlight,
                     onClick = { onSeekDelta(-15) },
                     modifier = Modifier.testTag("full_player_seek_back_15")
                 )
@@ -850,12 +961,20 @@ fun FullAudioPlayerOverlay(
                     animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "fullPlayOrb"
                 )
+                val mainOrbLip = if (isDark) WarmGoldShadow else PrimaryBaseShadow
+                val mainOrbGrad = if (isDark) {
+                    listOf(WarmGoldSoft, WarmGoldAccent)
+                } else {
+                    listOf(PrimaryCapHighlight, DeepTealPrimary)
+                }
+                val mainOrbIconTint = if (isDark) DarkNavyBg else PlayerDeepInk
+
                 Box(
                     modifier = Modifier
                         .size(74.dp)
                         .shadow(elevation = if (orbPressed) 4.dp else 14.dp, shape = CircleShape, clip = false)
                         .clip(CircleShape)
-                        .background(PrimaryBaseShadow)
+                        .background(mainOrbLip)
                 ) {
                     Box(
                         modifier = Modifier
@@ -863,17 +982,13 @@ fun FullAudioPlayerOverlay(
                             .padding(bottom = 4.dp)
                             .graphicsLayer { translationY = orbOffset.dp.toPx() }
                             .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(PrimaryCapHighlight, DeepTealPrimary)
-                                )
-                            )
+                            .background(Brush.verticalGradient(mainOrbGrad))
                             .border(
                                 1.5.dp,
                                 Brush.verticalGradient(
                                     listOf(
                                         Color.White.copy(alpha = 0.55f),
-                                        PrimaryBaseShadow
+                                        mainOrbLip
                                     )
                                 ),
                                 CircleShape
@@ -890,13 +1005,13 @@ fun FullAudioPlayerOverlay(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
                                 strokeWidth = 3.dp,
-                                color = PlayerDeepInk
+                                color = mainOrbIconTint
                             )
                         } else {
                             Icon(
                                 imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
-                                tint = PlayerDeepInk,
+                                tint = mainOrbIconTint,
                                 modifier = Modifier.size(38.dp)
                             )
                         }
@@ -906,7 +1021,7 @@ fun FullAudioPlayerOverlay(
                 PlayerSeek15OrbButton(
                     isForward = true,
                     contentDescription = "၁၅ စက္ကန့် ရှေ့တိုး",
-                    iconTint = PlayerMintHighlight,
+                    iconTint = accentHighlight,
                     onClick = { onSeekDelta(15) },
                     modifier = Modifier.testTag("full_player_seek_forward_15")
                 )
@@ -1582,6 +1697,7 @@ private fun PlayerMiniActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressDp by animateFloatAsState(
@@ -1589,11 +1705,15 @@ private fun PlayerMiniActionTile(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "miniTilePress"
     )
-    val lipColor = if (active) PrimaryBaseShadow else ClayMidnightLip
-    val capGrad = if (active) {
-        listOf(PrimaryCapHighlight, DeepTealPrimary)
-    } else {
-        listOf(ClayMidnightTop.copy(alpha = 0.86f), ClayMidnightSurface.copy(alpha = 0.92f))
+    val lipColor = when {
+        active && isDark -> DarkNavyPrimaryLip
+        active -> PrimaryBaseShadow
+        else -> ClayMidnightLip
+    }
+    val capGrad = when {
+        active && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+        active -> listOf(PrimaryCapHighlight, DeepTealPrimary)
+        else -> listOf(ClayMidnightTop.copy(alpha = 0.88f), ClayMidnightSurface.copy(alpha = 0.94f))
     }
 
     Box(
@@ -1612,7 +1732,11 @@ private fun PlayerMiniActionTile(
                 .background(Brush.verticalGradient(capGrad))
                 .border(
                     1.dp,
-                    if (active) Color.White.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.16f),
+                    if (active) {
+                        if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.40f)
+                    } else {
+                        Color.White.copy(alpha = 0.16f)
+                    },
                     RoundedCornerShape(13.dp)
                 )
                 .clickable(
@@ -1627,7 +1751,12 @@ private fun PlayerMiniActionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) Color.White else SageMintAccent,
+                tint = when {
+                    active && isDark -> WarmGoldSoft
+                    active -> Color.White
+                    isDark -> WarmGoldAccent
+                    else -> SageMintAccent
+                },
                 modifier = Modifier.size(19.dp)
             )
             Spacer(Modifier.height(2.dp))
@@ -1653,6 +1782,7 @@ private fun PlayerPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressDp by animateFloatAsState(
@@ -1660,11 +1790,15 @@ private fun PlayerPillButton(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "pillBtnPress"
     )
-    val lipColor = if (active) PrimaryBaseShadow else ClayMidnightLip
-    val capGrad = if (active) {
-        listOf(PrimaryCapHighlight, DeepTealPrimary)
-    } else {
-        listOf(ClayMidnightTop.copy(alpha = 0.88f), ClayMidnightSurface.copy(alpha = 0.92f))
+    val lipColor = when {
+        active && isDark -> DarkNavyPrimaryLip
+        active -> PrimaryBaseShadow
+        else -> ClayMidnightLip
+    }
+    val capGrad = when {
+        active && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+        active -> listOf(PrimaryCapHighlight, DeepTealPrimary)
+        else -> listOf(ClayMidnightTop.copy(alpha = 0.88f), ClayMidnightSurface.copy(alpha = 0.94f))
     }
 
     Box(
@@ -1683,7 +1817,11 @@ private fun PlayerPillButton(
                 .background(Brush.verticalGradient(capGrad))
                 .border(
                     1.dp,
-                    if (active) Color.White.copy(alpha = 0.42f) else BannerCoolWhite.copy(alpha = 0.18f),
+                    if (active) {
+                        if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.42f)
+                    } else {
+                        BannerCoolWhite.copy(alpha = 0.18f)
+                    },
                     RoundedCornerShape(14.dp)
                 )
                 .clickable(
@@ -1698,7 +1836,12 @@ private fun PlayerPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) Color.White else PlayerMintHighlight,
+                tint = when {
+                    active && isDark -> WarmGoldSoft
+                    active -> Color.White
+                    isDark -> WarmGoldSoft
+                    else -> PlayerMintHighlight
+                },
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(4.dp))

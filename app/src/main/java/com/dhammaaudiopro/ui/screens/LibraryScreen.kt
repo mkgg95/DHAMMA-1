@@ -53,6 +53,7 @@ import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.ParittaSuttaDef
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
@@ -191,6 +192,7 @@ fun LibraryScreen(
 
     var openParittaTextId by remember { mutableStateOf<String?>(null) }
     var expandedParittaAudioId by remember { mutableStateOf<String?>(null) }
+    var readerParittaSutta by remember { mutableStateOf<ParittaSuttaDef?>(null) }
 
     LazyColumn(
         state = listState,
@@ -583,7 +585,8 @@ fun LibraryScreen(
                 onToggleFavorite = onToggleFavorite,
                 onDownload = onDownload,
                 onCancelDownload = onCancelDownload,
-                onAddToPlaylist = { playlistTargetAudio = it }
+                onAddToPlaylist = { playlistTargetAudio = it },
+                onOpenFullReader = { readerParittaSutta = it }
             )
         } else if (state.isLoading && state.items.isEmpty()) {
             item(key = "loading") {
@@ -758,6 +761,16 @@ fun LibraryScreen(
             onDismiss = { playlistTargetAudio = null },
             onAddToExisting = { plId -> onAddToPlaylist(plId, audio.id) },
             onCreateAndAdd = { name -> onCreatePlaylistWithAudio(name, audio.id) }
+        )
+    }
+
+    readerParittaSutta?.let { sutta ->
+        ParittaReaderSheet(
+            sutta = sutta,
+            matchedAudios = state.parittaBySutta[sutta.id].orEmpty(),
+            fullSetAudios = state.parittaFullSet,
+            onDismiss = { readerParittaSutta = null },
+            onPlayAudio = onPlayAudio
         )
     }
 }

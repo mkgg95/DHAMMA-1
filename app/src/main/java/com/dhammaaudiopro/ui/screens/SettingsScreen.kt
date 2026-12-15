@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -84,10 +85,14 @@ import com.dhammaaudiopro.ui.components.SacredPainterBadge
 import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
 import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.SageMintAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 
 @Composable
 fun SettingsScreen(
@@ -183,24 +188,35 @@ fun SettingsScreen(
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
+                                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                                 listOf("standard" to "ပုံမှန်", "high" to "အမြင့်").forEach { (key, label) ->
                                     val selected = settings.audioQuality == key
+                                    val pillLip = when {
+                                        !selected -> Color.Transparent
+                                        isDark -> DarkNavyPrimaryLip
+                                        else -> Color(0xFF2B9BB0)
+                                    }
+                                    val pillCap = when {
+                                        selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+                                        selected -> listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
+                                        else -> listOf(Color.Transparent, Color.Transparent)
+                                    }
+                                    val pillText = when {
+                                        selected && isDark -> WarmGoldSoft
+                                        selected -> InkCharcoal
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .shadow(elevation = if (selected) 4.dp else 0.dp, shape = RoundedCornerShape(9.dp), clip = false)
                                             .clip(RoundedCornerShape(9.dp))
-                                            .background(if (selected) Color(0xFF2B9BB0) else Color.Transparent)
+                                            .background(pillLip)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .padding(bottom = if (selected) 2.5.dp else 0.dp)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        if (selected) listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
-                                                        else listOf(Color.Transparent, Color.Transparent)
-                                                    )
-                                                )
+                                                .background(Brush.verticalGradient(pillCap))
                                                 .clickable { onUpdateSettings { it.copy(audioQuality = key) } }
                                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                                             contentAlignment = Alignment.Center
@@ -208,7 +224,7 @@ fun SettingsScreen(
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = if (selected) InkCharcoal else MaterialTheme.colorScheme.onSurface
+                                                color = pillText
                                             )
                                         }
                                     }
@@ -256,12 +272,13 @@ fun SettingsScreen(
                             title = "ညဘက်မြင်ကွင်း (Dark Mode)",
                             subtitle = "ညဘက် တရားနာယူချိန် မျက်စိအေးစေရန်"
                         ) {
+                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Switch(
                                 checked = settings.darkTheme,
                                 onCheckedChange = { checked -> onUpdateSettings { it.copy(darkTheme = checked) } },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = DeepTealPrimary,
+                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
+                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
                                     uncheckedThumbColor = Color.White,
                                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     uncheckedBorderColor = Color.Transparent
@@ -278,12 +295,13 @@ fun SettingsScreen(
                             title = "အသံဖွင့် အသိပေးချက်",
                             subtitle = "Notification Bar နှင့် Lock Screen ထိန်းချုပ်မှုများ"
                         ) {
+                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Switch(
                                 checked = settings.notificationsEnabled,
                                 onCheckedChange = onToggleNotifications,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = DeepTealPrimary,
+                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
+                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
                                     uncheckedThumbColor = Color.White,
                                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     uncheckedBorderColor = Color.Transparent
@@ -315,12 +333,13 @@ fun SettingsScreen(
                             title = "Wi-Fi ဖြင့်သာ Download လုပ်ရန်",
                             subtitle = "မိုဘိုင်းဒေတာ မကုန်စေရန် Wi-Fi ချိတ်မှသာ သိမ်းဆည်းမည်"
                         ) {
+                            val isSwitchDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                             Switch(
                                 checked = settings.wifiOnlyDownload,
                                 onCheckedChange = { checked -> onUpdateSettings { it.copy(wifiOnlyDownload = checked) } },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = DeepTealPrimary,
+                                    checkedThumbColor = if (isSwitchDark) WarmGoldSoft else Color.White,
+                                    checkedTrackColor = if (isSwitchDark) DarkNavyPrimaryBottom else DeepTealPrimary,
                                     uncheckedThumbColor = Color.White,
                                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     uncheckedBorderColor = Color.Transparent

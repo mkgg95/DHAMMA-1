@@ -127,6 +127,10 @@ import com.dhammaaudiopro.ui.theme.ClayOrangeAccent
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
 import com.dhammaaudiopro.ui.theme.CreamParchment
 import com.dhammaaudiopro.ui.theme.DangerCrimson
+import com.dhammaaudiopro.ui.theme.DarkNavyBg
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.EmeraldDone
@@ -140,6 +144,9 @@ import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
 import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldShadow
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -396,27 +403,47 @@ private fun SacredBadgeShell(
     val resolvedTone = tone ?: if (highlighted) BadgeTone.TEAL else BadgeTone.CREAM_MINT
 
     val (lipColor, startColor, endColor, topBorder, iconTint) = when (resolvedTone) {
-        BadgeTone.TEAL -> BadgeColors(
-            lip = PrimaryBaseShadow,
-            top = PrimaryCapHighlight,
-            bottom = DeepTealPrimary,
-            borderTop = Color.White.copy(alpha = 0.45f),
-            tint = Color.White
-        )
-        BadgeTone.EMERALD -> BadgeColors(
-            lip = Color(0xFF219E92),
-            top = Color(0xFF7BE8DC),
-            bottom = EmeraldAccent,
-            borderTop = Color.White.copy(alpha = 0.58f),
-            tint = Color.White
-        )
+        BadgeTone.TEAL -> if (isDark) {
+            BadgeColors(
+                lip = DarkNavyPrimaryLip,
+                top = DarkNavyPrimaryTop,
+                bottom = DarkNavyPrimaryBottom,
+                borderTop = WarmGoldAccent.copy(alpha = 0.45f),
+                tint = WarmGoldSoft
+            )
+        } else {
+            BadgeColors(
+                lip = PrimaryBaseShadow,
+                top = PrimaryCapHighlight,
+                bottom = DeepTealPrimary,
+                borderTop = Color.White.copy(alpha = 0.45f),
+                tint = Color.White
+            )
+        }
+        BadgeTone.EMERALD -> if (isDark) {
+            BadgeColors(
+                lip = DarkNavyPrimaryLip,
+                top = Color(0xFF1F636B),
+                bottom = Color(0xFF154950),
+                borderTop = WarmGoldAccent.copy(alpha = 0.40f),
+                tint = Color(0xFFD6F7F4)
+            )
+        } else {
+            BadgeColors(
+                lip = Color(0xFF219E92),
+                top = Color(0xFF7BE8DC),
+                bottom = EmeraldAccent,
+                borderTop = Color.White.copy(alpha = 0.58f),
+                tint = Color.White
+            )
+        }
         BadgeTone.CREAM_MINT -> if (isDark) {
             BadgeColors(
                 lip = ClayMidnightLip,
                 top = ClayMidnightTop,
                 bottom = ClayMidnightSurface,
-                borderTop = Color.White.copy(alpha = 0.10f),
-                tint = Color(0xFF7FD5EB)
+                borderTop = Color.White.copy(alpha = 0.12f),
+                tint = WarmGoldAccent
             )
         } else {
             BadgeColors(
@@ -429,11 +456,11 @@ private fun SacredBadgeShell(
         }
         BadgeTone.MIDNIGHT_TEAL -> if (isDark) {
             BadgeColors(
-                lip = Color(0xFF2B6CB0),
-                top = Color(0xFF7CC4FA),
-                bottom = Color(0xFF3B9DF8),
-                borderTop = Color.White.copy(alpha = 0.42f),
-                tint = Color.White
+                lip = DarkNavyPrimaryLip,
+                top = Color(0xFF28476B),
+                bottom = Color(0xFF1B3350),
+                borderTop = WarmGoldAccent.copy(alpha = 0.40f),
+                tint = WarmGoldSoft
             )
         } else {
             BadgeColors(
@@ -444,13 +471,23 @@ private fun SacredBadgeShell(
                 tint = Color(0xFF0284C7)
             )
         }
-        BadgeTone.SUNSET_GRADIENT -> BadgeColors(
-            lip = Color(0xFFD97736),
-            top = ClayOrangeAccent,
-            bottom = ClayPinkAccent,
-            borderTop = Color.White.copy(alpha = 0.62f),
-            tint = Color.White
-        )
+        BadgeTone.SUNSET_GRADIENT -> if (isDark) {
+            BadgeColors(
+                lip = WarmGoldShadow,
+                top = WarmGoldSoft,
+                bottom = WarmGoldAccent,
+                borderTop = Color.White.copy(alpha = 0.55f),
+                tint = DarkNavyBg
+            )
+        } else {
+            BadgeColors(
+                lip = Color(0xFFD97736),
+                top = ClayOrangeAccent,
+                bottom = ClayPinkAccent,
+                borderTop = Color.White.copy(alpha = 0.62f),
+                tint = Color.White
+            )
+        }
         BadgeTone.WARM_CRIMSON -> if (isDark) {
             BadgeColors(
                 lip = Color(0xFFB91C1C),
@@ -533,13 +570,13 @@ fun DhammaEmbossedCard(
     }
 
     val lipColor = when {
-        highlighted -> if (isDark) PrimaryBaseShadow.copy(alpha = 0.85f) else Color(0xFF47B1C4)
+        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF47B1C4)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capBrush = remember(isDark, highlighted) {
         val colors = when {
-            highlighted && isDark -> listOf(Color(0xFF21424E), ClayMidnightSurface)
+            highlighted && isDark -> listOf(Color(0xFF1E374D), ClayMidnightSurface)
             highlighted -> listOf(Color(0xFFFFFFFF), Color(0xFFE2F8FC), Color(0xFFCFF2F9))
             isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
             else -> listOf(Color.White, Color(0xFFF6F8FF), SecondaryCapBottom)
@@ -549,8 +586,16 @@ fun DhammaEmbossedCard(
     val borderBrush = remember(isDark, highlighted, outlineColor) {
         Brush.verticalGradient(
             listOf(
-                if (highlighted) Color.White.copy(alpha = if (isDark) 0.35f else 0.98f) else Color.White.copy(alpha = if (isDark) 0.10f else 0.98f),
-                if (highlighted) HeroBorderTeal else outlineColor
+                if (highlighted) {
+                    if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.98f)
+                } else {
+                    Color.White.copy(alpha = if (isDark) 0.11f else 0.98f)
+                },
+                if (highlighted) {
+                    if (isDark) WarmGoldAccent.copy(alpha = 0.35f) else HeroBorderTeal
+                } else {
+                    outlineColor
+                }
             )
         )
     }
@@ -624,18 +669,20 @@ fun DhammaMiniOrbArrow(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        highlighted -> PrimaryBaseShadow
+        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF47B1C4)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capGrad = when {
+        highlighted && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
         highlighted -> listOf(PrimaryCapHighlight, DeepTealPrimary)
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
         else -> listOf(Color.White, SecondaryCapBottom)
     }
     val iconTint = when {
+        highlighted && isDark -> WarmGoldSoft
         highlighted -> Color.White
-        isDark -> SageMintAccent
+        isDark -> WarmGoldAccent
         else -> DeepTealPrimary
     }
     Box(
@@ -688,19 +735,23 @@ fun AnimatedActionIconTile(
     )
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        highlighted -> if (isDark) PrimaryBaseShadow else Color(0xFF43B4C7)
+        highlighted -> if (isDark) DarkNavyPrimaryLip else Color(0xFF43B4C7)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val topGrad = when {
-        highlighted && isDark -> listOf(PrimaryCapHighlight, DeepTealPrimary)
+        highlighted && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
         highlighted -> listOf(Color(0xFFBDF7FD), Color(0xFF67DDE9))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
         else -> listOf(Color.White, Color(0xFFE7ECFD))
     }
     val borderBrush = Brush.verticalGradient(
         listOf(
-            Color.White.copy(alpha = if (isDark && !highlighted) 0.22f else 0.96f),
+            when {
+                isDark && highlighted -> WarmGoldAccent.copy(alpha = 0.55f)
+                isDark -> Color.White.copy(alpha = 0.16f)
+                else -> Color.White.copy(alpha = 0.96f)
+            },
             if (highlighted) lipColor else MaterialTheme.colorScheme.outline
         )
     )
@@ -752,21 +803,33 @@ fun DhammaRaisedButton(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "raisedBtnPress"
     )
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val shape = RoundedCornerShape(19.dp)
     val capShape = RoundedCornerShape(18.dp)
     val alphaMod = if (enabled) 1f else 0.55f
 
     val lipColor = when {
         isDestructive -> Color(0xFFB91C1C)
+        isDark && useWarmGradient -> WarmGoldShadow
         useWarmGradient -> Color(0xFFD67E8C)
+        isDark -> DarkNavyPrimaryLip
         else -> Color(0xFF2B9BB0)
     }
     val capBrush = when {
         isDestructive -> Brush.verticalGradient(
             listOf(Color(0xFFFCA5A5).copy(alpha = alphaMod), Color(0xFFEF4444).copy(alpha = alphaMod))
         )
+        isDark && useWarmGradient -> Brush.verticalGradient(
+            listOf(WarmGoldSoft.copy(alpha = alphaMod), WarmGoldAccent.copy(alpha = alphaMod))
+        )
         useWarmGradient -> Brush.verticalGradient(
             listOf(Color(0xFFFFF6D6).copy(alpha = alphaMod), Color(0xFFFDB7BF).copy(alpha = alphaMod))
+        )
+        isDark -> Brush.verticalGradient(
+            listOf(
+                DarkNavyPrimaryTop.copy(alpha = alphaMod),
+                DarkNavyPrimaryBottom.copy(alpha = alphaMod)
+            )
         )
         else -> Brush.verticalGradient(
             listOf(
@@ -776,7 +839,16 @@ fun DhammaRaisedButton(
             )
         )
     }
-    val contentTint = if (isDestructive) Color.White else InkCharcoal
+    val contentTint = when {
+        isDestructive -> Color.White
+        isDark && useWarmGradient -> DarkNavyBg
+        isDark -> Color.White
+        else -> InkCharcoal
+    }
+    val borderTopColor = when {
+        isDark && !isDestructive -> WarmGoldAccent.copy(alpha = 0.45f)
+        else -> Color.White.copy(alpha = 0.92f)
+    }
 
     Box(
         modifier = modifier
@@ -800,7 +872,7 @@ fun DhammaRaisedButton(
                     1.4.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.92f),
+                            borderTopColor,
                             lipColor.copy(alpha = 0.55f)
                         )
                     ),
@@ -865,8 +937,8 @@ fun DhammaEmbossedSecondaryButton(
     } else {
         listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
     }
-    val resolvedIconTint = iconTint ?: if (isDark) SageMintAccent else InkCharcoal
-    val resolvedTextColor = textColor ?: if (isDark) Color.White else InkCharcoal
+    val resolvedIconTint = iconTint ?: if (isDark) WarmGoldSoft else InkCharcoal
+    val resolvedTextColor = textColor ?: if (isDark) MaterialTheme.colorScheme.onSurface else InkCharcoal
     val shape = RoundedCornerShape(19.dp)
     val capShape = RoundedCornerShape(18.dp)
     val alphaMod = if (enabled) 1f else 0.55f
@@ -952,18 +1024,20 @@ fun DhammaEmbossedFilterPill(
     )
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val lipColor = when {
-        selected -> if (isDark) PrimaryBaseShadow else Color(0xFF2B9BB0)
+        selected -> if (isDark) DarkNavyPrimaryLip else Color(0xFF2B9BB0)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
     val capGrad = when {
+        selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
         selected -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
         isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
         else -> listOf(Color.White, Color(0xFFF3F6FE), SecondaryCapBottom)
     }
     val labelInk = when {
+        selected && isDark -> WarmGoldSoft
         selected -> InkCharcoal
-        isDark -> Color(0xFFE5EDF3)
+        isDark -> MaterialTheme.colorScheme.onSurface
         else -> InkCharcoal
     }
     val outerShape = RoundedCornerShape(16.dp)
@@ -986,7 +1060,11 @@ fun DhammaEmbossedFilterPill(
                     1.2.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (isDark && !selected) 0.14f else 0.96f),
+                            when {
+                                isDark && selected -> WarmGoldAccent.copy(alpha = 0.60f)
+                                isDark -> Color.White.copy(alpha = 0.14f)
+                                else -> Color.White.copy(alpha = 0.96f)
+                            },
                             lipColor.copy(alpha = 0.55f)
                         )
                     ),
@@ -1028,7 +1106,7 @@ fun DhammaSearchBar(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hasQuery = value.isNotEmpty()
     val lipColor = when {
-        hasQuery -> Color(0xFF2B9BB0)
+        hasQuery -> if (isDark) DarkNavyPrimaryLip else Color(0xFF2B9BB0)
         isDark -> ClayMidnightLip
         else -> SecondaryBaseLip
     }
@@ -1040,19 +1118,21 @@ fun DhammaSearchBar(
     val borderBrush = Brush.verticalGradient(
         listOf(
             when {
+                hasQuery && isDark -> WarmGoldAccent.copy(alpha = 0.50f)
                 hasQuery -> Color.White.copy(alpha = 0.96f)
-                isDark -> Color.White.copy(alpha = 0.10f)
+                isDark -> Color.White.copy(alpha = 0.12f)
                 else -> Color.White
             },
             when {
+                hasQuery && isDark -> DarkNavyPrimaryLip
                 hasQuery -> DeepTealPrimary.copy(alpha = 0.65f)
                 isDark -> ClayMidnightLip
                 else -> MaterialTheme.colorScheme.outline
             }
         )
     )
-    val textInk = if (isDark) Color.White else InkCharcoal
-    val hintInk = if (isDark) Color(0xFF9FB2BE) else MaterialTheme.colorScheme.onSurfaceVariant
+    val textInk = if (isDark) MaterialTheme.colorScheme.onSurface else InkCharcoal
+    val hintInk = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
@@ -1101,7 +1181,7 @@ fun DhammaSearchBar(
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = textInk
                     ),
-                    cursorBrush = SolidColor(if (isDark) SageMintAccent else InkCharcoal),
+                    cursorBrush = SolidColor(if (isDark) WarmGoldSoft else InkCharcoal),
                     keyboardOptions = KeyboardOptions(
                         imeAction = if (onSubmit != null) ImeAction.Search else ImeAction.Done
                     ),
@@ -1157,12 +1237,25 @@ fun DhammaPlayOrb(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "orbPress"
     )
-    val baseShadow = if (useEmeraldHighlight) Color(0xFFD67E8C) else Color(0xFF2B9BB0)
-    val capBrush = if (useEmeraldHighlight) {
-        Brush.verticalGradient(listOf(Color(0xFFFFF6D6), Color(0xFFFDB7BF)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8)))
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val baseShadow = when {
+        isDark && useEmeraldHighlight -> WarmGoldShadow
+        isDark -> DarkNavyPrimaryLip
+        useEmeraldHighlight -> Color(0xFFD67E8C)
+        else -> Color(0xFF2B9BB0)
     }
+    val capBrush = when {
+        isDark && useEmeraldHighlight -> Brush.verticalGradient(listOf(WarmGoldSoft, WarmGoldAccent))
+        isDark -> Brush.verticalGradient(listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom))
+        useEmeraldHighlight -> Brush.verticalGradient(listOf(Color(0xFFFFF6D6), Color(0xFFFDB7BF)))
+        else -> Brush.verticalGradient(listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8)))
+    }
+    val iconTint = when {
+        isDark && useEmeraldHighlight -> DarkNavyBg
+        isDark -> WarmGoldSoft
+        else -> InkCharcoal
+    }
+    val borderTop = if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.92f)
 
     Box(
         modifier = modifier
@@ -1182,7 +1275,7 @@ fun DhammaPlayOrb(
                     1.3.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.92f),
+                            borderTop,
                             baseShadow
                         )
                     ),
@@ -1198,7 +1291,7 @@ fun DhammaPlayOrb(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = InkCharcoal,
+                tint = iconTint,
                 modifier = Modifier.size(iconSize)
             )
         }
@@ -1655,7 +1748,7 @@ fun AudioTrackRow(
                 Icon(
                     imageVector = Icons.Rounded.RecordVoiceOver,
                     contentDescription = null,
-                    tint = if (isDark) SageMintAccent else EmeraldAccent,
+                    tint = if (isDark) WarmGoldAccent else EmeraldAccent,
                     modifier = Modifier.size(13.dp)
                 )
                 Text(

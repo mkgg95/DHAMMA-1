@@ -118,6 +118,7 @@ import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
 import com.dhammaaudiopro.ui.theme.DangerCrimson
+import com.dhammaaudiopro.ui.theme.DarkNavyBg
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.EmeraldDone
@@ -131,6 +132,9 @@ import com.dhammaaudiopro.ui.theme.ScrimTealBottom
 import com.dhammaaudiopro.ui.theme.ScrimTealTop
 import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
 import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldShadow
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 import java.util.Calendar
 import java.util.Locale
 
@@ -306,7 +310,7 @@ fun HomeScreen(
                                 imageVector = if (notificationsEnabled) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
                                 contentDescription = if (notificationsEnabled) "အသိပေးချက် ပိတ်ရန်" else "အသိပေးချက် ဖွင့်ရန်",
                                 tint = if (notificationsEnabled) {
-                                    if (isDark) InkCharcoal else InkCharcoal
+                                    if (isDark) WarmGoldSoft else InkCharcoal
                                 } else {
                                     if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else InkCharcoal
                                 },
@@ -912,64 +916,64 @@ private fun HomeShowcasePastelCard(
         if (isDark) {
             when (slot) {
                 0 -> PastelDeckStyle(
-                    topBg = Color(0xFF1A3A47),
-                    bottomBg = Color(0xFF132C36),
-                    lipColor = Color(0xFF0C1E26),
-                    orbColor = Color(0xFF66DFEC).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF84EEF1),
-                    titleColor = Color(0xFFEAF6FA),
-                    subtitleColor = Color(0xFFAAD2DE),
-                    borderColor = Color(0xFF396C7E)
+                    topBg = Color(0xFF1A3447),
+                    bottomBg = Color(0xFF122534),
+                    lipColor = Color(0xFF0B1823),
+                    orbColor = WarmGoldAccent.copy(alpha = 0.16f),
+                    iconTint = Color(0xFF7BE4EC),
+                    titleColor = Color(0xFFEDF5FA),
+                    subtitleColor = Color(0xFFA9CADB),
+                    borderColor = Color(0xFF315A73)
                 )
                 1 -> PastelDeckStyle(
-                    topBg = Color(0xFF3E262E),
-                    bottomBg = Color(0xFF2D1B22),
-                    lipColor = Color(0xFF1B1014),
-                    orbColor = Color(0xFFF49AB8).copy(alpha = 0.16f),
-                    iconTint = Color(0xFFF9B4C9),
-                    titleColor = Color(0xFFFCF0F4),
-                    subtitleColor = Color(0xFFD9B0BE),
-                    borderColor = Color(0xFF6E4351)
+                    topBg = Color(0xFF28261C),
+                    bottomBg = Color(0xFF1D1B14),
+                    lipColor = Color(0xFF12100B),
+                    orbColor = WarmGoldAccent.copy(alpha = 0.18f),
+                    iconTint = WarmGoldSoft,
+                    titleColor = Color(0xFFFAF5E8),
+                    subtitleColor = Color(0xFFD6C59C),
+                    borderColor = Color(0xFF5D5031)
                 )
                 2 -> PastelDeckStyle(
-                    topBg = Color(0xFF1F2F4C),
-                    bottomBg = Color(0xFF17233A),
-                    lipColor = Color(0xFF0E1626),
-                    orbColor = Color(0xFF8EA7F9).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF9EB5FA),
-                    titleColor = Color(0xFFEDF2FE),
-                    subtitleColor = Color(0xFFB3C3EC),
-                    borderColor = Color(0xFF3D5787)
+                    topBg = Color(0xFF1E2D45),
+                    bottomBg = Color(0xFF152033),
+                    lipColor = Color(0xFF0C1420),
+                    orbColor = Color(0xFF7FA6DA).copy(alpha = 0.16f),
+                    iconTint = WarmGoldSoft,
+                    titleColor = Color(0xFFEEF3FA),
+                    subtitleColor = Color(0xFFB1C4DC),
+                    borderColor = Color(0xFF385075)
                 )
                 3 -> PastelDeckStyle(
-                    topBg = Color(0xFF342746),
-                    bottomBg = Color(0xFF261C34),
-                    lipColor = Color(0xFF171120),
-                    orbColor = Color(0xFFDFB8FA).copy(alpha = 0.16f),
-                    iconTint = Color(0xFFE6C3FB),
-                    titleColor = Color(0xFFF6EEFC),
-                    subtitleColor = Color(0xFFCDB5DF),
-                    borderColor = Color(0xFF5D467C)
+                    topBg = Color(0xFF1C343A),
+                    bottomBg = Color(0xFF13262B),
+                    lipColor = Color(0xFF0B171B),
+                    orbColor = Color(0xFF6CDAD3).copy(alpha = 0.16f),
+                    iconTint = Color(0xFF88ECE5),
+                    titleColor = Color(0xFFEAF7F7),
+                    subtitleColor = Color(0xFFA6CECC),
+                    borderColor = Color(0xFF2F5E66)
                 )
                 4 -> PastelDeckStyle(
-                    topBg = Color(0xFF1A383A),
-                    bottomBg = Color(0xFF132A2C),
-                    lipColor = Color(0xFF0B1A1B),
-                    orbColor = Color(0xFF7CE7DC).copy(alpha = 0.16f),
-                    iconTint = Color(0xFF84EEF1),
-                    titleColor = Color(0xFFEAF8F7),
-                    subtitleColor = Color(0xFFA9D1CE),
-                    borderColor = Color(0xFF34676A)
+                    topBg = Color(0xFF222D3D),
+                    bottomBg = Color(0xFF17202D),
+                    lipColor = Color(0xFF0D141D),
+                    orbColor = WarmGoldAccent.copy(alpha = 0.16f),
+                    iconTint = WarmGoldAccent,
+                    titleColor = Color(0xFFF0F4FA),
+                    subtitleColor = Color(0xFFB3C2D6),
+                    borderColor = Color(0xFF3E516B)
                 )
                 else -> PastelDeckStyle(
-                    topBg = Color(0xFF253042),
-                    bottomBg = Color(0xFF1B2433),
-                    lipColor = Color(0xFF101620),
-                    orbColor = Color(0xFFC5CEF0).copy(alpha = 0.16f),
-                    iconTint = Color(0xFFD0D9F7),
-                    titleColor = Color(0xFFF0F3FC),
-                    subtitleColor = Color(0xFFB4C0DC),
-                    borderColor = Color(0xFF425472)
+                    topBg = Color(0xFF1B303E),
+                    bottomBg = Color(0xFF13222D),
+                    lipColor = Color(0xFF0A141C),
+                    orbColor = Color(0xFF7CD4E6).copy(alpha = 0.16f),
+                    iconTint = WarmGoldSoft,
+                    titleColor = Color(0xFFEFF5FA),
+                    subtitleColor = Color(0xFFAEC5D6),
+                    borderColor = Color(0xFF33546B)
                 )
             }
         } else {
@@ -1280,8 +1284,11 @@ private fun HomeSpotlightCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = DeepTealPrimary.copy(alpha = 0.82f),
-                    border = BorderStroke(1.dp, SageMintAccent.copy(alpha = 0.60f))
+                    color = if (isDark) ClayMidnightSurface.copy(alpha = 0.88f) else DeepTealPrimary.copy(alpha = 0.82f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else SageMintAccent.copy(alpha = 0.60f)
+                    )
                 ) {
                     Text(
                         text = if (heroAudio != null) {
@@ -1359,7 +1366,7 @@ private fun HomeSpotlightCard(
                                     Icon(
                                         imageVector = Icons.Rounded.Share,
                                         contentDescription = "တရားတော် မျှဝေရန်",
-                                        tint = if (isDark) SageMintAccent else InkCharcoal,
+                                        tint = if (isDark) WarmGoldSoft else InkCharcoal,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1512,7 +1519,7 @@ private fun HomeLatestTalkCard(
                         Icon(
                             imageVector = Icons.Rounded.RecordVoiceOver,
                             contentDescription = null,
-                            tint = if (isDark) SageMintAccent else EmeraldAccent,
+                            tint = if (isDark) WarmGoldAccent else EmeraldAccent,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
@@ -1532,7 +1539,7 @@ private fun HomeLatestTalkCard(
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
-                                tint = if (isDark) SageMintAccent else EmeraldAccent,
+                                tint = if (isDark) WarmGoldAccent else EmeraldAccent,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
@@ -1561,15 +1568,23 @@ private fun HomeRankedTalkCard(
     modifier: Modifier = Modifier
 ) {
     val topThree = rank <= 3
-    val rankLip = if (topThree) Color(0xFF2B9BB0) else if (isDark) ClayMidnightLip else SecondaryBaseLip
-    val rankCap = if (topThree) {
-        listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
-    } else if (isDark) {
-        listOf(ClayMidnightTop, ClayMidnightSurface)
-    } else {
-        listOf(Color.White, SecondaryCapBottom)
+    val rankLip = when {
+        topThree && isDark -> WarmGoldShadow
+        topThree -> Color(0xFF2B9BB0)
+        isDark -> ClayMidnightLip
+        else -> SecondaryBaseLip
     }
-    val rankTextColor = if (topThree) InkCharcoal else MaterialTheme.colorScheme.onSurface
+    val rankCap = when {
+        topThree && isDark -> listOf(WarmGoldSoft, WarmGoldAccent)
+        topThree -> listOf(Color(0xFFBDF7FD), Color(0xFF45C6D8))
+        isDark -> listOf(ClayMidnightTop, ClayMidnightSurface)
+        else -> listOf(Color.White, SecondaryCapBottom)
+    }
+    val rankTextColor = when {
+        topThree && isDark -> DarkNavyBg
+        topThree -> InkCharcoal
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     DhammaEmbossedCard(
         shapeRadius = 22.dp,

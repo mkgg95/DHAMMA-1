@@ -132,6 +132,9 @@ import androidx.compose.ui.graphics.luminance
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.DhammaAudioTheme
 import com.dhammaaudiopro.ui.theme.InkCharcoal
@@ -144,6 +147,8 @@ import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.SlateSecondary
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 
 class MainActivity : ComponentActivity() {
@@ -461,7 +466,8 @@ private fun DhammaAppShell(
                     Spacer(Modifier.height(16.dp))
                     NAV_TABS.forEach { item ->
                         val selected = activeTab == item.tab
-                        NavigationRailItem(
+                            val isRailDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                            NavigationRailItem(
                             selected = selected,
                             onClick = { viewModel.selectTab(item.tab) },
                             icon = {
@@ -472,11 +478,11 @@ private fun DhammaAppShell(
                             },
                             label = { Text(stringResource(item.labelRes), maxLines = 1) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = Color.White,
+                                selectedIconColor = if (isRailDark) WarmGoldSoft else Color.White,
                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = DeepTealPrimary
+                                indicatorColor = if (isRailDark) DarkNavyPrimaryBottom else DeepTealPrimary
                             ),
                             modifier = Modifier.testTag("nav_rail_${item.tab.name.lowercase()}")
                         )
@@ -992,22 +998,24 @@ private fun FloatingBottomNavBar(
                 val pillElevation = if (selected) 9.dp else 0.dp
                 val pillLip = when {
                     !selected -> Color.Transparent
-                    isDark -> PrimaryBaseShadow
+                    isDark -> DarkNavyPrimaryLip
                     else -> Color(0xFF2B9BB0)
                 }
-                val pillGrad = if (selected) {
-                    listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
-                } else {
-                    listOf(Color.Transparent, Color.Transparent)
+                val pillGrad = when {
+                    selected && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+                    selected -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
+                    else -> listOf(Color.Transparent, Color.Transparent)
                 }
                 val iconTint = when {
+                    selected && isDark -> WarmGoldSoft
                     selected -> InkCharcoal
-                    isDark -> Color(0xFF93AAB7)
+                    isDark -> MaterialTheme.colorScheme.onSurfaceVariant
                     else -> InkCharcoal
                 }
                 val labelColor = when {
+                    selected && isDark -> WarmGoldSoft
                     selected -> InkCharcoal
-                    isDark -> Color(0xFFDCE6EC)
+                    isDark -> MaterialTheme.colorScheme.onSurface
                     else -> InkCharcoal
                 }
 
@@ -1031,7 +1039,7 @@ private fun FloatingBottomNavBar(
                                 if (selected) {
                                     Modifier.border(
                                         1.dp,
-                                        Color.White.copy(alpha = 0.35f),
+                                        if (isDark) WarmGoldAccent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.35f),
                                         RoundedCornerShape(18.dp)
                                     )
                                 } else {

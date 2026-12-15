@@ -77,12 +77,15 @@ import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayOrangeAccent
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
 import com.dhammaaudiopro.ui.theme.DangerCrimson
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.ForestGreenDeep
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 
 @Composable
 fun EventsScreen(
@@ -218,10 +221,18 @@ fun EventsScreen(
                         val chipShape = RoundedCornerShape(14.dp)
                         Surface(
                             shape = chipShape,
-                            color = if (selected) DeepTealPrimary else MaterialTheme.colorScheme.surface,
+                            color = when {
+                                selected && isDark -> DarkNavyPrimaryBottom
+                                selected -> DeepTealPrimary
+                                else -> MaterialTheme.colorScheme.surface
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                if (selected) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
+                                when {
+                                    selected && isDark -> WarmGoldAccent.copy(alpha = 0.55f)
+                                    selected -> Color.White.copy(alpha = 0.35f)
+                                    else -> MaterialTheme.colorScheme.outline
+                                }
                             ),
                             shadowElevation = if (selected) 5.dp else 2.dp,
                             modifier = Modifier
@@ -239,7 +250,11 @@ fun EventsScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     ),
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    color = when {
+                                        selected && isDark -> WarmGoldSoft
+                                        selected -> Color.White
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
                             }
                         }

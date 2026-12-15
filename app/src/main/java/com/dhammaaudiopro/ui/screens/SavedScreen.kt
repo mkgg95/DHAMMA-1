@@ -83,6 +83,9 @@ import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayMidnightTop
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.EmeraldDone
 import com.dhammaaudiopro.ui.theme.InkCharcoal
@@ -90,6 +93,8 @@ import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.SageMintAccent
 import com.dhammaaudiopro.ui.theme.SecondaryBaseLip
 import com.dhammaaudiopro.ui.theme.SecondaryCapBottom
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 
 @Composable
 fun SavedScreen(
@@ -248,20 +253,22 @@ fun SavedScreen(
                         val active = subTab == tab
                         val lipColor = when {
                             !active -> Color.Transparent
-                            isDark -> PrimaryBaseShadow
+                            isDark -> DarkNavyPrimaryLip
                             else -> Color(0xFF2B9BB0)
                         }
-                        val capGrad = if (active) {
-                            listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
-                        } else {
-                            listOf(Color.Transparent, Color.Transparent)
+                        val capGrad = when {
+                            active && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+                            active -> listOf(Color(0xFFBDF7FD), Color(0xFF6FE4EE), Color(0xFF45C6D8))
+                            else -> listOf(Color.Transparent, Color.Transparent)
                         }
                         val iconTint = when {
+                            active && isDark -> WarmGoldSoft
                             active -> InkCharcoal
-                            isDark -> SageMintAccent.copy(alpha = 0.85f)
+                            isDark -> WarmGoldAccent.copy(alpha = 0.85f)
                             else -> InkCharcoal
                         }
                         val labelColor = when {
+                            active && isDark -> WarmGoldSoft
                             active -> InkCharcoal
                             isDark -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> InkCharcoal
@@ -285,7 +292,7 @@ fun SavedScreen(
                                         if (active) {
                                             Modifier.border(
                                                 1.dp,
-                                                Color.White.copy(alpha = 0.35f),
+                                                if (isDark) WarmGoldAccent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.35f),
                                                 RoundedCornerShape(15.dp)
                                             )
                                         } else {

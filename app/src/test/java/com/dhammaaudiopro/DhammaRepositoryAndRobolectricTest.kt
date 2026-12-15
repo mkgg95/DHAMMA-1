@@ -40,11 +40,19 @@ import com.dhammaaudiopro.ui.components.coverDrawableForCategory
 import com.dhammaaudiopro.ui.theme.ClayMidnightLip
 import com.dhammaaudiopro.ui.theme.ClayMidnightSurface
 import com.dhammaaudiopro.ui.theme.ClayPinkAccent
+import com.dhammaaudiopro.ui.theme.DarkNavyBg
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryBottom
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryLip
+import com.dhammaaudiopro.ui.theme.DarkNavyPrimaryTop
 import com.dhammaaudiopro.ui.theme.DeepTealPrimary
 import com.dhammaaudiopro.ui.theme.InkCharcoal
 import com.dhammaaudiopro.ui.theme.PrimaryBaseShadow
 import com.dhammaaudiopro.ui.theme.PrimaryCapHighlight
 import com.dhammaaudiopro.ui.theme.SageMintAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldAccent
+import com.dhammaaudiopro.ui.theme.WarmGoldContainer
+import com.dhammaaudiopro.ui.theme.WarmGoldShadow
+import com.dhammaaudiopro.ui.theme.WarmGoldSoft
 import com.dhammaaudiopro.ui.theme.loadPaOhMyanmarFontFamily
 import com.dhammaaudiopro.viewmodel.DhammaViewModel
 import com.dhammaaudiopro.worker.DhammaDownloadManager
@@ -1729,6 +1737,135 @@ class DhammaRepositoryAndRobolectricTest {
             mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
             assertEquals(com.dhammaaudiopro.data.model.AppTab.DHAMMA, vm.activeTab.value)
             assertEquals("all", vm.libraryState.value.categoryId)
+        } finally {
+            DhammaViewModel.skipAutoSyncForTesting = false
+            svcController.destroy()
+        }
+    }
+
+    @Test
+    fun paritta11Suttas_allHaveCompleteBurmesePaliVersesMyanmarTranslationsAndZeroForeignOcrGlyphs() {
+        val suttas = DhammaCatalogConstants.PARITTA_11_SUTTAS
+        assertEquals(11, suttas.size)
+        assertEquals((1..11).toList(), suttas.map { it.number })
+
+        val foreignIndicOrSeaRegex = Regex("[\\u0900-\\u097F\\u0980-\\u09FF\\u0C00-\\u0C7F\\u0C80-\\u0CFF\\u0D80-\\u0DFF\\u0E00-\\u0E7F\\u1780-\\u17FF]")
+
+        suttas.forEach { sutta ->
+            assertTrue("${sutta.id} must have non-empty name", sutta.name.isNotBlank())
+            assertTrue("${sutta.id} must have non-empty paliName", sutta.paliName.isNotBlank())
+            assertTrue("${sutta.id} must have sourceNote", sutta.sourceNote.isNotBlank())
+            assertTrue("${sutta.id} must have verses", sutta.verses.isNotEmpty())
+            assertTrue("${sutta.id} paliFullText must not be blank", sutta.paliFullText.isNotBlank())
+            assertTrue("${sutta.id} myanmarFullText must not be blank", sutta.myanmarFullText.isNotBlank())
+
+            sutta.verses.forEachIndexed { idx, verse ->
+                assertTrue("${sutta.id} verse $idx pali blank", verse.pali.isNotBlank())
+                assertTrue("${sutta.id} verse $idx myanmar blank", verse.myanmar.isNotBlank())
+                assertFalse(
+                    "${sutta.id} verse $idx pali contains non-Burmese OCR glyph: ${verse.pali}",
+                    foreignIndicOrSeaRegex.containsMatchIn(verse.pali)
+                )
+                assertFalse(
+                    "${sutta.id} verse $idx myanmar contains non-Burmese OCR glyph: ${verse.myanmar}",
+                    foreignIndicOrSeaRegex.containsMatchIn(verse.myanmar)
+                )
+            }
+        }
+
+        // Verify distinct canonical opening Pāḷi phrases across key suttas
+        assertTrue(suttas[0].paliFullText.contains("အသေဝနာ စ ဗာလာနံ"))
+        assertTrue(suttas[1].paliFullText.contains("ယာနီဓ ဘူတာနိ သမာဂတာနိ"))
+        assertTrue(suttas[2].paliFullText.contains("ကရဏီယမတ္ထကုသလေန"))
+        assertTrue(suttas[3].paliFullText.contains("ဆဗျာပုတ္တေဟိ"))
+        assertTrue(suttas[7].paliFullText.contains("ဝိပဿိဿ စ နမတ္ထု"))
+        assertTrue(suttas[8].paliFullText.contains("ယတောဟံ ဘဂိနိ အရိယာယ ဇာတိယာ ဇာတော"))
+        assertTrue(suttas[9].paliFullText.contains("သံသာရေ သံသရန္တာနံ"))
+        assertTrue(suttas[10].paliFullText.contains("ယံ ဒုန္နိမိတ္တံ"))
+        assertTrue(suttas[10].paliFullText.contains("သုနက္ခတ္တံ သုမင်္ဂလံ"))
+    }
+
+    @Test
+    fun darkModeNavyAndSoftGoldTokens_areCalmNonBlackAndFreeOfPurpleHexes() {
+        val forbiddenHex = setOf(
+            0xFF7C3AED.toInt(),
+            0xFFA78BFA.toInt(),
+            0xFFEC4899.toInt(),
+            0xFF965CFF.toInt(),
+            0xFF531EB8.toInt(),
+            0xFF0E1220.toInt(),
+            0xFF1B2135.toInt(),
+            0xFF000000.toInt()
+        )
+        listOf(
+            DarkNavyBg,
+            ClayMidnightSurface,
+            ClayMidnightLip,
+            WarmGoldAccent,
+            WarmGoldSoft,
+            WarmGoldShadow,
+            WarmGoldContainer,
+            DarkNavyPrimaryLip,
+            DarkNavyPrimaryTop,
+            DarkNavyPrimaryBottom
+        ).forEach { token ->
+            val argb = android.graphics.Color.valueOf(token.red, token.green, token.blue, token.alpha).toArgb()
+            assertFalse("Forbidden dark token hex 0x${Integer.toHexString(argb)}", forbiddenHex.contains(argb))
+        }
+    }
+
+    @Test
+    fun viewModelTrackSwitching_updatesCurrentTrackAndTeacherMetadataCleanly() {
+        val app = ApplicationProvider.getApplicationContext<DhammaApplication>()
+        val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+        val svcController = Robolectric.buildService(DhammaPlaybackService::class.java).create()
+        val service = svcController.get()
+        val svcComponent = ComponentName(app, DhammaPlaybackService::class.java)
+        val svcIntent = Intent("androidx.media3.session.MediaSessionService").setPackage(app.packageName)
+        val binder = service.onBind(svcIntent)
+        Shadows.shadowOf(app).setComponentNameAndServiceForBindService(svcComponent, binder)
+
+        DhammaViewModel.skipAutoSyncForTesting = true
+        val vm = DhammaViewModel(app)
+        try {
+            val t1 = DhammaAudio(
+                id = "switch-1",
+                title = "မင်္ဂလသုတ် ပရိတ်တော်",
+                teacherId = "teacher-a",
+                teacherName = "ဆရာတော် ဦးကောသလ္လ",
+                categoryId = "cat-paritta",
+                categoryName = "ပရိတ်ကြီး ၁၁ သုတ်",
+                audioUrl = "https://www.dhammadownload.com/mp3/switch-1.mp3",
+                durationSec = 320,
+                coverUrl = "https://www.dhammadownload.com/images/teacher_a.jpg"
+            )
+            val t2 = DhammaAudio(
+                id = "switch-2",
+                title = "ရတနသုတ် ပရိတ်တော်",
+                teacherId = "teacher-b",
+                teacherName = "ပါမောက္ခချုပ်ဆရာတော်ကြီး",
+                categoryId = "cat-paritta",
+                categoryName = "ပရိတ်ကြီး ၁၁ သုတ်",
+                audioUrl = "https://www.dhammadownload.com/mp3/switch-2.mp3",
+                durationSec = 540,
+                coverUrl = "https://www.dhammadownload.com/images/teacher_b.jpg"
+            )
+
+            vm.playAudio(t1, listOf(t1, t2))
+            mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals("switch-1", vm.playerState.value.currentTrack?.id)
+            assertEquals("ဆရာတော် ဦးကောသလ္လ", vm.playerState.value.currentTrack?.teacherName)
+            assertEquals(320, vm.playerState.value.durationSec)
+
+            vm.skipNext()
+            mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals("switch-2", vm.playerState.value.currentTrack?.id)
+            assertEquals("ပါမောက္ခချုပ်ဆရာတော်ကြီး", vm.playerState.value.currentTrack?.teacherName)
+            assertEquals(540, vm.playerState.value.durationSec)
+
+            vm.skipPrevious()
+            mainLooper.idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals("switch-1", vm.playerState.value.currentTrack?.id)
         } finally {
             DhammaViewModel.skipAutoSyncForTesting = false
             svcController.destroy()
