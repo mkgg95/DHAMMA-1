@@ -22,6 +22,7 @@ import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DhammaTitleNaturalSort
 import com.dhammaaudiopro.data.model.DhammaEvent
 import com.dhammaaudiopro.data.model.DiscoveryLogEntry
@@ -41,6 +42,7 @@ import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import com.dhammaaudiopro.data.remote.DhammaEventProcessor
 import com.dhammaaudiopro.data.remote.DhammaEventsApi
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
+import com.dhammaaudiopro.data.remote.ParsedMediaLink
 import com.dhammaaudiopro.data.remote.WebsiteAudioDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -81,6 +83,7 @@ class DhammaRepository(
 
     private data class IndexedAudioEntry(
         val id: String,
+        val mediaType: DhammaMediaType,
         val title: String,
         val sayadawId: String,
         val sayadawName: String,
@@ -97,9 +100,11 @@ class DhammaRepository(
 
     // ----- Reactive Streams -----
 
-    val categoriesFlow: Flow<List<DhammaCategory>> = combine(
+    val categoriesFlow: Flow<List<DhammaCategory>> = categoriesForTypeFlow(DhammaMediaType.AUDIO)
+
+    fun categoriesForTypeFlow(mediaType: DhammaMediaType): Flow<List<DhammaCategory>> = combine(
         catalogDao.observeCategories(),
-        catalogDao.observeCategoryCounts()
+        catalogDao.observeCategoryCountsByType(mediaType.name)
     ) { cats, counts ->
         val countMap = counts.associate { it.categoryId to it.count }
         val base = if (cats.isNotEmpty()) cats.map { it.toModel() } else DhammaCatalogConstants.CANONICAL_CATEGORIES
@@ -122,6 +127,8 @@ class DhammaRepository(
     val indexedSayadawCountFlow: Flow<Int> = catalogDao.observeIndexedSayadawCount().distinctUntilChanged()
     val sayadawsWithPhotosCountFlow: Flow<Int> = catalogDao.observeSayadawsWithPhotosCount().distinctUntilChanged()
     val audioCountFlow: Flow<Int> = catalogDao.observeAudioCount().distinctUntilChanged()
+    val videoCountFlow: Flow<Int> = catalogDao.observeMediaCount(DhammaMediaType.VIDEO.name).distinctUntilChanged()
+    val pdfCountFlow: Flow<Int> = catalogDao.observeMediaCount(DhammaMediaType.PDF.name).distinctUntilChanged()
 
     val suttaCountsFlow: Flow<Map<String, Int>> = audioCountFlow.map {
         withContext(Dispatchers.IO) {
@@ -208,8 +215,10 @@ class DhammaRepository(
 
     // ----- Initial Seed & Live Sync -----
 
-    suspend fun getLocalCatalogSnapshotCounts(): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val audios = catalogDao.countQueryAudios("all", "")
+    suspend fun getLocalCatalogSnapshotCounts(
+        mediaType: DhammaMediaType = DhammaMediaType.AUDIO
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val audios = catalogDao.countQueryAudios("all", "", mediaType.name)
         val sayadaws = catalogDao.observeSayadawCount().first()
         audios to sayadaws
     }
@@ -523,6 +532,231 @@ class DhammaRepository(
             newlyInserted
         }
 
+    /**
+     * Crawls verified Video (`VideoInMyanmar.htm`) and eBook PDF (`eBook-Myanmar.htm`) archives
+     * from `dhammadownload.com`, deduplicating by canonical URL and persisting Myanmar-only titles.
+     */
+    suspend fun syncVideoAndPdfCatalog(
+        maxVideoSayadaws: Int = 18,
+        maxPdfSayadaws: Int = 18
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            ensureCanonicalCategories()
+            val existingSayadaws = catalogDao.observeAllSayadaws().first()
+            val sayadawByNormName = existingSayadaws.associateBy {
+                BilingualSearchMap.normalizeForSearch(it.name)
+            }
+
+            var totalInserted = 0
+
+            suspend fun persistMediaLinks(
+                links: List<ParsedMediaLink>,
+                sourceId: String,
+                sourceName: String,
+                fallbackSayadawPhoto: String = "",
+                preferredSayadawId: String? = null
+            ): Int {
+                val filtered = links.filter { link ->
+                    val formattedTitle = DhammaDisplayFormatter.formatAudioTitle(
+                        rawTitle = link.title,
+                        section = link.section,
+                        categoryName = link.category.name
+                    )
+                    val formattedTeacher = DhammaDisplayFormatter.formatSayadawName(link.sayadawName)
+                    DhammaDisplayFormatter.hasMyanmarScript(formattedTitle) &&
+                        DhammaDisplayFormatter.hasMyanmarScript(formattedTeacher)
+                }
+                if (filtered.isEmpty()) return 0
+
+                val parentEntities = mutableListOf<SayadawEntity>()
+                val audioEntities = mutableListOf<DhammaAudioEntity>()
+
+                filtered.forEachIndexed { idx, link ->
+                    val cleanTeacher = DhammaDisplayFormatter.formatSayadawName(link.sayadawName)
+                    val normTeacher = BilingualSearchMap.normalizeForSearch(cleanTeacher)
+                    val matchedSayadaw = preferredSayadawId?.let { id ->
+                        existingSayadaws.firstOrNull { it.id == id }
+                    } ?: sayadawByNormName[normTeacher]
+
+                    val resolvedSayadawId = matchedSayadaw?.id
+                        ?: DhammaDownloadScraper.makeStableId("media-sayadaw:$normTeacher")
+                    val resolvedSayadawName = matchedSayadaw?.name ?: cleanTeacher
+                    val resolvedPhoto = link.thumbnailUrl
+                        .ifBlank { fallbackSayadawPhoto }
+                        .ifBlank { matchedSayadaw?.photoUrl.orEmpty() }
+
+                    if (matchedSayadaw == null) {
+                        parentEntities.add(
+                            SayadawEntity(
+                                id = resolvedSayadawId,
+                                name = resolvedSayadawName,
+                                photoUrl = resolvedPhoto,
+                                verified = true,
+                                indexed = true,
+                                priorityScore = 150,
+                                sourceId = sourceId,
+                                sourceName = sourceName,
+                                language = "my",
+                                lastSyncedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
+
+                    val blob = BilingualSearchMap.normalizeNfc(
+                        "${link.title} $resolvedSayadawName ${link.section.orEmpty()} ${link.category.name} ${link.format} ${link.mediaType.label}"
+                    )
+                    audioEntities.add(
+                        DhammaAudioEntity(
+                            id = link.id,
+                            canonicalUrl = link.canonicalKey,
+                            title = link.title,
+                            sayadawId = resolvedSayadawId,
+                            sayadawName = resolvedSayadawName,
+                            section = link.section,
+                            audioUrl = link.mediaUrl,
+                            durationSec = 0,
+                            categoryId = link.category.id,
+                            categoryName = link.category.name,
+                            thumbnailUrl = resolvedPhoto,
+                            sourceId = sourceId,
+                            sourceName = sourceName,
+                            format = link.format,
+                            publishedDate = stableFallbackPublishedDate(link.canonicalKey.ifBlank { link.id }, idx),
+                            downloadable = true,
+                            searchBlob = blob,
+                            mediaType = link.mediaType.name,
+                            fileSizeBytes = link.estimatedSizeBytes,
+                            pageCount = link.pageCount,
+                            available = true
+                        )
+                    )
+                }
+
+                return db.withTransaction {
+                    if (parentEntities.isNotEmpty()) {
+                        catalogDao.insertSayadawsIgnore(parentEntities.distinctBy { it.id })
+                    }
+                    catalogDao.insertAudiosIgnoreDuplicates(audioEntities).count { it != -1L }
+                }
+            }
+
+            coroutineScope {
+                val videoJob = async(Dispatchers.IO) {
+                    val fetchedDir = networkSemaphore.withPermit {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.VIDEO_IN_MYANMAR_URL)
+                    } ?: return@async 0
+                    val (entries, directLinks) = DhammaDownloadScraper.parseVideoOrPdfDirectory(
+                        html = fetchedDir.first,
+                        directoryUrl = fetchedDir.second,
+                        sourceId = "dhammadownload-video-mm",
+                        sourceName = "Dhamma Download Video (Myanmar)",
+                        targetMediaType = DhammaMediaType.VIDEO
+                    )
+                    var count = persistMediaLinks(
+                        links = directLinks,
+                        sourceId = "dhammadownload-video-mm",
+                        sourceName = "Dhamma Download Video (Myanmar)"
+                    )
+                    val myEntries = entries.mapNotNull { e ->
+                        val myName = resolveMyanmarSayadawNameOrNull(
+                            rawName = e.name,
+                            englishSlug = e.englishSlug,
+                            sourceId = e.sourceId,
+                            sourceName = e.sourceName,
+                            language = "my"
+                        ) ?: return@mapNotNull null
+                        e.copy(name = myName)
+                    }.sortedByDescending { it.priorityScore }.take(maxVideoSayadaws)
+
+                    val pageInserted = myEntries.map { entry ->
+                        async(Dispatchers.IO) {
+                            val pageHtml = networkSemaphore.withPermit {
+                                DhammaDownloadScraper.fetchHtml(entry.pageUrl)
+                            } ?: return@async 0
+                            val parsed = DhammaDownloadScraper.parseMediaSayadawPage(
+                                html = pageHtml.first,
+                                pageUrl = pageHtml.second,
+                                fallbackSayadaw = entry.name,
+                                englishSlug = entry.englishSlug,
+                                targetMediaType = DhammaMediaType.VIDEO,
+                                sourceIdHint = entry.sourceId
+                            )
+                            persistMediaLinks(
+                                links = parsed.links,
+                                sourceId = entry.sourceId,
+                                sourceName = entry.sourceName,
+                                fallbackSayadawPhoto = parsed.portraitUrl
+                            )
+                        }
+                    }.awaitAll().sum()
+                    count += pageInserted
+                    count
+                }
+
+                val pdfJob = async(Dispatchers.IO) {
+                    val fetchedDir = networkSemaphore.withPermit {
+                        DhammaDownloadScraper.fetchHtml(DhammaDownloadScraper.EBOOK_IN_MYANMAR_URL)
+                    } ?: return@async 0
+                    val (entries, directLinks) = DhammaDownloadScraper.parseVideoOrPdfDirectory(
+                        html = fetchedDir.first,
+                        directoryUrl = fetchedDir.second,
+                        sourceId = "dhammadownload-pdf-mm",
+                        sourceName = "Dhamma Download eBook (Myanmar)",
+                        targetMediaType = DhammaMediaType.PDF
+                    )
+                    var count = persistMediaLinks(
+                        links = directLinks,
+                        sourceId = "dhammadownload-pdf-mm",
+                        sourceName = "Dhamma Download eBook (Myanmar)"
+                    )
+                    val myEntries = entries.mapNotNull { e ->
+                        val myName = resolveMyanmarSayadawNameOrNull(
+                            rawName = e.name,
+                            englishSlug = e.englishSlug,
+                            sourceId = e.sourceId,
+                            sourceName = e.sourceName,
+                            language = "my"
+                        ) ?: return@mapNotNull null
+                        e.copy(name = myName)
+                    }.sortedByDescending { it.priorityScore }.take(maxPdfSayadaws)
+
+                    val pageInserted = myEntries.map { entry ->
+                        async(Dispatchers.IO) {
+                            val pageHtml = networkSemaphore.withPermit {
+                                DhammaDownloadScraper.fetchHtml(entry.pageUrl)
+                            } ?: return@async 0
+                            val parsed = DhammaDownloadScraper.parseMediaSayadawPage(
+                                html = pageHtml.first,
+                                pageUrl = pageHtml.second,
+                                fallbackSayadaw = entry.name,
+                                englishSlug = entry.englishSlug,
+                                targetMediaType = DhammaMediaType.PDF,
+                                sourceIdHint = entry.sourceId
+                            )
+                            persistMediaLinks(
+                                links = parsed.links,
+                                sourceId = entry.sourceId,
+                                sourceName = entry.sourceName,
+                                fallbackSayadawPhoto = parsed.portraitUrl
+                            )
+                        }
+                    }.awaitAll().sum()
+                    count += pageInserted
+                    count
+                }
+
+                totalInserted = videoJob.await() + pdfJob.await()
+            }
+
+            if (totalInserted > 0) {
+                catalogDao.refreshSayadawCountsFromAudios()
+            }
+            Result.success(totalInserted)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun indexSayadawIfNeeded(teacherId: String, forceRefresh: Boolean = false): Teacher? =
         withContext(Dispatchers.IO) {
             val entity = catalogDao.getSayadawById(teacherId) ?: return@withContext null
@@ -691,9 +925,12 @@ class DhammaRepository(
     // ----- Queries -----
 
     suspend fun getAudiosForSayadaw(sayadawId: String): List<DhammaAudio> =
+        getMediaForSayadaw(sayadawId, DhammaMediaType.AUDIO)
+
+    suspend fun getMediaForSayadaw(sayadawId: String, mediaType: DhammaMediaType): List<DhammaAudio> =
         withContext(Dispatchers.IO) {
             val slug = catalogDao.getSayadawById(sayadawId)?.englishSlug.orEmpty()
-            val rawEntities = catalogDao.getAudiosBySayadaw(sayadawId)
+            val rawEntities = catalogDao.getMediaBySayadawAndType(sayadawId, mediaType.name)
             val orderedEntities = DhammaTitleNaturalSort.orderSeriesNaturallyPreservingBaseOrder(
                 items = rawEntities,
                 teacherKeySelector = { it.sayadawId.ifBlank { it.sayadawName } },
@@ -733,6 +970,7 @@ class DhammaRepository(
                 )
                 IndexedAudioEntry(
                     id = row.id,
+                    mediaType = DhammaMediaType.fromRaw(row.mediaType),
                     title = row.title,
                     sayadawId = row.sayadawId,
                     sayadawName = row.sayadawName,
@@ -758,10 +996,15 @@ class DhammaRepository(
         query: String,
         sort: String,
         limit: Int,
-        offset: Int
+        offset: Int,
+        mediaType: DhammaMediaType = DhammaMediaType.AUDIO
     ): Pair<List<DhammaAudio>, Int> = withContext(Dispatchers.IO) {
-        val virtualSutta = DhammaCatalogConstants.HOME_SUTTA_CARDS
-            .firstOrNull { it.id == categoryId && it.id != "cat-paritta" }
+        val virtualSutta = if (mediaType == DhammaMediaType.AUDIO) {
+            DhammaCatalogConstants.HOME_SUTTA_CARDS
+                .firstOrNull { it.id == categoryId && it.id != "cat-paritta" }
+        } else {
+            null
+        }
         val effectiveCat = if (virtualSutta != null) "all" else categoryId
         val rawQ = when {
             virtualSutta != null && query.isNotBlank() -> "${virtualSutta.keyword} $query"
@@ -771,7 +1014,7 @@ class DhammaRepository(
         val expanded = BilingualSearchMap.expandSearchQuery(rawQ)
         val normQ = expanded.normalized
 
-        val index = getOrBuildSearchIndex()
+        val index = getOrBuildSearchIndex().filter { it.mediaType == mediaType }
 
         // Blank browse query: sort naturally across categories/sort modes while preserving consistent pagination
         if (normQ.isEmpty()) {
@@ -1062,6 +1305,23 @@ class DhammaRepository(
             if (durationSec > 0) catalogDao.updateDurationIfUnknown(audioId, durationSec)
         }
 
+    suspend fun updatePdfPageCount(mediaId: String, pageCount: Int) =
+        withContext(Dispatchers.IO) {
+            if (pageCount > 0) catalogDao.updatePdfPageCount(mediaId, pageCount)
+        }
+
+    suspend fun updateMediaOfflineMetadata(
+        mediaId: String,
+        localFilePath: String,
+        fileSizeBytes: Long,
+        fileHash: String
+    ) = withContext(Dispatchers.IO) {
+        catalogDao.updateMediaOfflineMetadata(mediaId, localFilePath, fileSizeBytes, fileHash)
+    }
+
+    suspend fun getPlaybackProgress(mediaId: String): PlaybackProgress? =
+        withContext(Dispatchers.IO) { progressDao.getById(mediaId)?.toModel() }
+
     // ----- Local Personal Data CRUD -----
 
     suspend fun toggleFavoriteAudio(audio: DhammaAudio, currentlyFavorite: Boolean) =
@@ -1171,7 +1431,10 @@ class DhammaRepository(
                 bytesDownloaded = record.bytesDownloaded,
                 totalBytes = record.totalBytes,
                 errorMessage = record.errorMessage,
-                downloadedAt = record.downloadedAt
+                downloadedAt = record.downloadedAt,
+                mediaType = record.mediaType.name,
+                pageCount = record.pageCount,
+                fileHash = record.fileHash
             )
         )
     }
@@ -1204,7 +1467,9 @@ class DhammaRepository(
         audio: DhammaAudio,
         positionSec: Int,
         durationSec: Int,
-        completed: Boolean
+        completed: Boolean,
+        lastReadPage: Int = 0,
+        totalPages: Int = audio.pageCount
     ) = withContext(Dispatchers.IO) {
         progressDao.upsert(
             PlaybackProgressEntity(
@@ -1220,7 +1485,10 @@ class DhammaRepository(
                 positionSec = positionSec,
                 durationSec = durationSec,
                 completed = completed,
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                mediaType = audio.mediaType.name,
+                lastReadPage = lastReadPage.coerceAtLeast(0),
+                totalPages = totalPages.coerceAtLeast(0)
             )
         )
     }
@@ -1291,7 +1559,13 @@ class DhammaRepository(
         downloadable = downloadable,
         sourceId = sourceId,
         sourceName = sourceName,
-        publishedAt = publishedDate
+        publishedAt = publishedDate,
+        mediaType = DhammaMediaType.fromRaw(mediaType),
+        fileSizeBytes = fileSizeBytes,
+        pageCount = pageCount,
+        localFilePath = localFilePath,
+        fileHash = fileHash,
+        available = available
     )
 
     private fun FavoriteEntity.toModel() = FavoriteItem(
@@ -1331,7 +1605,10 @@ class DhammaRepository(
         bytesDownloaded = bytesDownloaded,
         totalBytes = totalBytes,
         errorMessage = errorMessage,
-        downloadedAt = downloadedAt
+        downloadedAt = downloadedAt,
+        mediaType = DhammaMediaType.fromRaw(mediaType),
+        pageCount = pageCount,
+        fileHash = fileHash
     )
 
     private fun PlaybackProgressEntity.toModel() = PlaybackProgress(
@@ -1347,7 +1624,10 @@ class DhammaRepository(
         positionSec = positionSec,
         durationSec = durationSec,
         completed = completed,
-        updatedAt = updatedAt
+        updatedAt = updatedAt,
+        mediaType = DhammaMediaType.fromRaw(mediaType),
+        lastReadPage = lastReadPage,
+        totalPages = totalPages
     )
 
     // ----- Dhamma Live & Events + Standalone Admin CRUD -----
@@ -1634,12 +1914,17 @@ class DhammaRepository(
         audioUrl: String,
         coverUrl: String,
         durationSec: Int,
-        format: String
+        format: String,
+        mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+        fileSizeBytes: Long = 0L,
+        pageCount: Int = 0,
+        fileHash: String = ""
     ): Result<DhammaAudio> = withContext(Dispatchers.IO) {
         val cleanTitle = title.trim()
-        val cleanAudioUrl = sanitizeOptionalHttpsUrl(audioUrl)
+        val rawSafeUrl = sanitizeOptionalHttpsUrl(audioUrl)
+        val cleanAudioUrl = DhammaDownloadScraper.encodeAnyHttpsUrl(rawSafeUrl) ?: rawSafeUrl
         if (cleanTitle.isEmpty() || cleanAudioUrl.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("တရားခေါင်းစဉ်နှင့် HTTPS Audio URL ဖြည့်သွင်းပါ"))
+            return@withContext Result.failure(IllegalArgumentException("တရားခေါင်းစဉ်နှင့် HTTPS URL ဖြည့်သွင်းပါ"))
         }
         val sayadaw = catalogDao.getSayadawById(sayadawId)
             ?: return@withContext Result.failure(IllegalArgumentException("ဆရာတော် ရွေးချယ်ပါ"))
@@ -1649,19 +1934,38 @@ class DhammaRepository(
             ?: DhammaCatalogConstants.CANONICAL_CATEGORIES.firstOrNull { it.id == categoryId }
             ?: DhammaCatalogConstants.CANONICAL_CATEGORIES.last()
 
-        val resolvedId = existing?.id ?: "aud_${UUID.randomUUID().toString().take(12)}"
+        val idPrefix = when (mediaType) {
+            DhammaMediaType.VIDEO -> "vid_"
+            DhammaMediaType.PDF -> "pdf_"
+            DhammaMediaType.AUDIO -> "aud_"
+        }
+        val resolvedId = existing?.id ?: "$idPrefix${UUID.randomUUID().toString().take(12)}"
         val resolvedCanonical = DhammaDownloadScraper.canonicalizeUrl(cleanAudioUrl).ifBlank { "admin/$resolvedId" }
+        val cleanHash = fileHash.trim()
         if (existing == null) {
             val duplicateByUrl = catalogDao.getAudioByCanonicalUrl(resolvedCanonical)
             if (duplicateByUrl != null) {
                 return@withContext Result.failure(
-                    IllegalArgumentException("ဤ Audio URL ဖြင့် တရားတော် စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
+                    IllegalArgumentException("ဤ URL ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
                 )
             }
+            if (cleanHash.isNotEmpty()) {
+                val duplicateByHash = catalogDao.getAudioByFileHash(cleanHash)
+                if (duplicateByHash != null) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("ဤ File Hash ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
+                    )
+                }
+            }
+        }
+        val defaultFmt = when (mediaType) {
+            DhammaMediaType.VIDEO -> "MP4"
+            DhammaMediaType.PDF -> "PDF"
+            DhammaMediaType.AUDIO -> "MP3"
         }
         val now = System.currentTimeMillis()
         val searchBlob = BilingualSearchMap.normalizeForSearch(
-            "$cleanTitle ${sayadaw.name} ${sayadaw.englishSlug} ${category.name}"
+            "$cleanTitle ${sayadaw.name} ${sayadaw.englishSlug} ${category.name} ${mediaType.label}"
         )
         val entity = DhammaAudioEntity(
             id = resolvedId,
@@ -1677,10 +1981,16 @@ class DhammaRepository(
             thumbnailUrl = sanitizeOptionalHttpsUrl(coverUrl),
             sourceId = existing?.sourceId ?: "admin-local",
             sourceName = existing?.sourceName ?: "Admin Standalone",
-            format = format.trim().ifBlank { "MP3" }.uppercase(),
+            format = format.trim().ifBlank { defaultFmt }.uppercase(),
             publishedDate = existing?.publishedDate?.takeIf { it > 0L } ?: now,
             downloadable = true,
-            searchBlob = searchBlob
+            searchBlob = searchBlob,
+            mediaType = mediaType.name,
+            fileSizeBytes = fileSizeBytes.coerceAtLeast(existing?.fileSizeBytes ?: 0L),
+            pageCount = pageCount.coerceAtLeast(existing?.pageCount ?: 0),
+            localFilePath = existing?.localFilePath.orEmpty(),
+            fileHash = cleanHash.ifBlank { existing?.fileHash.orEmpty() },
+            available = true
         )
         db.withTransaction {
             catalogDao.upsertAudio(entity)

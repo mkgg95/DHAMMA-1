@@ -20,7 +20,12 @@ class DhammaDownloadManager(context: Context) {
         mkdirs()
     }
 
-    fun enqueueSingle(audioId: String, remoteUrl: String, wifiOnly: Boolean = false) {
+    fun enqueueSingle(
+        audioId: String,
+        remoteUrl: String,
+        wifiOnly: Boolean = false,
+        mediaType: com.dhammaaudiopro.data.model.DhammaMediaType = com.dhammaaudiopro.data.model.DhammaMediaType.AUDIO
+    ) {
         val safeId = sanitizeId(audioId) ?: return
         val wm = workManager ?: return
         val constraints = Constraints.Builder()
@@ -33,7 +38,8 @@ class DhammaDownloadManager(context: Context) {
             .setInputData(
                 workDataOf(
                     AudioDownloadWorker.KEY_AUDIO_ID to audioId,
-                    AudioDownloadWorker.KEY_REMOTE_URL to remoteUrl
+                    AudioDownloadWorker.KEY_REMOTE_URL to remoteUrl,
+                    AudioDownloadWorker.KEY_MEDIA_TYPE to mediaType.name
                 )
             )
             .addTag(TAG_ALL_DOWNLOADS)
@@ -128,6 +134,9 @@ class DhammaDownloadManager(context: Context) {
     companion object {
         const val TAG_ALL_DOWNLOADS = "dhamma_offline_downloads"
         private const val MIN_VALID_AUDIO_BYTES = 1024L
-        private val SUPPORTED_EXTS = listOf("mp3", "m4a", "aac", "wav", "ogg", "flac")
+        private val SUPPORTED_EXTS = listOf(
+            "mp3", "m4a", "aac", "wav", "ogg", "flac",
+            "mp4", "m4v", "webm", "mkv", "pdf"
+        )
     }
 }

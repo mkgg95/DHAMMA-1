@@ -2,6 +2,7 @@ package com.dhammaaudiopro.data.remote
 
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -39,15 +40,43 @@ data class ParsedSayadawPage(
     val links: List<ParsedAudioLink>
 )
 
+data class ParsedMediaLink(
+    val id: String,
+    val canonicalKey: String,
+    val title: String,
+    val sayadawName: String,
+    val section: String?,
+    val format: String,
+    val mediaUrl: String,
+    val thumbnailUrl: String,
+    val category: DhammaCategory,
+    val mediaType: DhammaMediaType,
+    val estimatedSizeBytes: Long = 0L,
+    val pageCount: Int = 0
+)
+
+data class ParsedMediaPage(
+    val pageTitle: String,
+    val portraitUrl: String,
+    val links: List<ParsedMediaLink>
+)
+
+data class RemoteMediaProbe(
+    val available: Boolean,
+    val contentLengthBytes: Long = 0L,
+    val contentType: String = ""
+)
+
 /**
- * Direct native HTML crawler & parser for dhammadownload.com (Myanmar & English directories).
- * Faithfully ports server/sources/DhammaDownloadParser.ts and server/libraryIndex.ts.
+ * Direct native HTML crawler & parser for dhammadownload.com (Myanmar Audio, Video, and eBook PDF archives).
  */
 object DhammaDownloadScraper {
     const val MYANMAR_DIR_URL = "https://www.dhammadownload.com/AudioInMyanmar.htm"
     const val ENGLISH_DIR_URL = "https://www.dhammadownload.com/AudioInEnglish.htm"
     const val ABHIDHAMMA_MM_DIR_URL = "https://www.dhammadownload.com/AbhidhammaInMyanmar.htm"
     const val ABHIDHAMMA_EN_DIR_URL = "https://www.dhammadownload.com/AbhidhammaInEnglish.htm"
+    const val VIDEO_IN_MYANMAR_URL = "https://www.dhammadownload.com/VideoInMyanmar.htm"
+    const val EBOOK_IN_MYANMAR_URL = "https://www.dhammadownload.com/eBook-Myanmar.htm"
 
     private const val USER_AGENT = "DhammaAudioPro/1.0 (Android; Native Library Reader)"
     private const val CONNECT_TIMEOUT_MS = 12_000
@@ -65,10 +94,12 @@ object DhammaDownloadScraper {
     )
 
     private val AUDIO_EXT_RE = Regex("\\.(mp3|m4a|wav|ogg|aac|flac)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val VIDEO_EXT_RE = Regex("\\.(mp4|m4v|webm|mkv)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val PDF_EXT_RE = Regex("\\.(pdf)(?:$|[?#])", RegexOption.IGNORE_CASE)
     private val HTML_EXT_RE = Regex("\\.htm[l]?$", RegexOption.IGNORE_CASE)
     private val VIDEO_EBOOK_RE = Regex("(?:video|ebook|vcd|dvd|pdf)", RegexOption.IGNORE_CASE)
     private val AUDIO_HINT_RE = Regex("(?:mp3|audio|wma)", RegexOption.IGNORE_CASE)
-    private val GENERIC_ANCHOR_RE = Regex("^(mp3|wma|m4a|download|play|audio|listen|\\d+\\.?)$", RegexOption.IGNORE_CASE)
+    private val GENERIC_ANCHOR_RE = Regex("^(mp3|wma|m4a|mp4|m4v|webm|mkv|video|pdf|ebook|download|play|read|audio|listen|watch|\\d+\\.?)$", RegexOption.IGNORE_CASE)
 
     private val NON_PORTRAIT_PATH_RE = Regex("(?:ebook/|quantserve|pixel\\.)", RegexOption.IGNORE_CASE)
     private val NON_PORTRAIT_FILE_RE = Regex(
@@ -162,6 +193,26 @@ object DhammaDownloadScraper {
         return Charsets.UTF_8
     }
 
+    fun encodeAnyHttpsUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val upgraded = when {
+            trimmed.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
+                trimmed.startsWith("http://www.dhammadownload.com/", ignoreCase = true) ->
+                "https://" + trimmed.substringAfter("://")
+            trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            else -> return null
+        }
+        return try {
+            val uri = URI(upgraded.replace(" ", "%20"))
+            val host = uri.host?.lowercase() ?: return null
+            if (host.isBlank()) return null
+            uri.toASCIIString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun normalizeHttps(rawUrl: String): String? {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return null
@@ -185,6 +236,62 @@ object DhammaDownloadScraper {
         } catch (_: Exception) {
             null
         }
+    }
+
+    suspend fun probeRemoteMedia(rawUrl: String): RemoteMediaProbe = withContext(Dispatchers.IO) {
+        val safeUrl = encodeAnyHttpsUrl(rawUrl) ?: return@withContext RemoteMediaProbe(available = false)
+        var conn: HttpURLConnection? = null
+        try {
+            var current = safeUrl
+            repeat(4) {
+                conn?.disconnect()
+                conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 7_000
+                    readTimeout = 7_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", USER_AGENT)
+                }
+                val code = conn!!.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val loc = conn!!.getHeaderField("Location")?.trim() ?: return@withContext RemoteMediaProbe(false)
+                    current = encodeAnyHttpsUrl(URL(URL(current), loc).toString())
+                        ?: return@withContext RemoteMediaProbe(false)
+                    return@repeat
+                }
+                if (code == HttpURLConnection.HTTP_BAD_METHOD) {
+                    conn?.disconnect()
+                    conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 7_000
+                        readTimeout = 7_000
+                        setRequestProperty("User-Agent", USER_AGENT)
+                        setRequestProperty("Range", "bytes=0-15")
+                    }
+                    val rangeCode = conn!!.responseCode
+                    val ok = rangeCode in listOf(200, 206)
+                    val len = parseContentRangeTotal(conn!!.getHeaderField("Content-Range"))
+                        .takeIf { it > 0L } ?: conn!!.contentLengthLong.coerceAtLeast(0L)
+                    return@withContext RemoteMediaProbe(ok, len, conn!!.contentType.orEmpty())
+                }
+                val ok = code in 200..299
+                return@withContext RemoteMediaProbe(
+                    available = ok,
+                    contentLengthBytes = conn!!.contentLengthLong.coerceAtLeast(0L),
+                    contentType = conn!!.contentType.orEmpty()
+                )
+            }
+            RemoteMediaProbe(false)
+        } catch (_: Exception) {
+            RemoteMediaProbe(false)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun parseContentRangeTotal(header: String?): Long {
+        val totalStr = header?.substringAfterLast('/')?.trim() ?: return 0L
+        return totalStr.toLongOrNull() ?: 0L
     }
 
     private fun resolveUrl(href: String, baseUrl: String): String? {
@@ -223,7 +330,7 @@ object DhammaDownloadScraper {
             .trim()
 
     private fun humanizeSlug(filename: String): String {
-        val noExt = filename.replace(Regex("\\.(htm|html|mp3|m4a|wma|wav|ogg)$", RegexOption.IGNORE_CASE), "")
+        val noExt = filename.replace(Regex("\\.(htm|html|mp3|m4a|wma|wav|ogg|mp4|m4v|webm|mkv|pdf)$", RegexOption.IGNORE_CASE), "")
         val decoded = try {
             URLDecoder.decode(noExt, "UTF-8")
         } catch (_: Exception) {
@@ -232,7 +339,7 @@ object DhammaDownloadScraper {
         return sanitizeText(
             decoded
                 .replace(Regex("[-_]+"), " ")
-                .replace(Regex("\\b(mp3|inmyanmar|myanmar|english|audio|wma)\\b", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\b(mp3|mp4|pdf|inmyanmar|myanmar|english|audio|video|ebook|wma)\\b", RegexOption.IGNORE_CASE), "")
         )
     }
 
@@ -446,6 +553,312 @@ object DhammaDownloadScraper {
             portraitUrl = portraitUrl,
             links = links
         )
+    }
+
+    fun parseVideoOrPdfDirectory(
+        html: String,
+        directoryUrl: String,
+        sourceId: String,
+        sourceName: String,
+        targetMediaType: DhammaMediaType
+    ): Pair<List<ParsedDirectoryEntry>, List<ParsedMediaLink>> {
+        val doc = Jsoup.parse(html, directoryUrl)
+        val byPageUrl = linkedMapOf<String, ParsedDirectoryEntry>()
+        val directLinks = mutableListOf<ParsedMediaLink>()
+        val seenDirectKeys = hashSetOf<String>()
+        val targetRegex = when (targetMediaType) {
+            DhammaMediaType.VIDEO -> VIDEO_EXT_RE
+            DhammaMediaType.PDF -> PDF_EXT_RE
+            DhammaMediaType.AUDIO -> AUDIO_EXT_RE
+        }
+
+        for (el in doc.select("a[href]")) {
+            val rawHref = el.attr("href").trim()
+            if (rawHref.isEmpty() || rawHref.startsWith("#") || rawHref.startsWith("mailto:")) continue
+            val pathPart = rawHref.substringBefore('?').substringBefore('#')
+
+            if (targetRegex.containsMatchIn(pathPart)) {
+                val resolved = resolveUrl(rawHref, directoryUrl) ?: continue
+                val canonical = canonicalizeUrl(resolved)
+                if (!seenDirectKeys.add(canonical)) continue
+                val format = targetRegex.find(resolved)?.groupValues?.get(1)?.uppercase() ?: targetMediaType.badge
+                val rawFile = resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
+                val anchorText = sanitizeText(el.text())
+                val title = if (anchorText.length >= 2 && !GENERIC_ANCHOR_RE.matches(anchorText)) {
+                    anchorText
+                } else {
+                    humanizeSlug(rawFile).ifEmpty { rawFile }
+                }
+                val rowText = sanitizeText(el.parent()?.text().orEmpty())
+                val sayadawGuess = extractDirectorySayadawName(rowText, title)
+                val cat = classifyCategory(title, null, sayadawGuess, sourceId)
+                directLinks.add(
+                    ParsedMediaLink(
+                        id = makeStableId("${targetMediaType.name}:$canonical"),
+                        canonicalKey = canonical,
+                        title = title,
+                        sayadawName = sayadawGuess,
+                        section = null,
+                        format = format,
+                        mediaUrl = resolved,
+                        thumbnailUrl = extractRowThumbnail(el, directoryUrl),
+                        category = cat,
+                        mediaType = targetMediaType,
+                        estimatedSizeBytes = parseEstimatedBytes(rowText),
+                        pageCount = parseEstimatedPageCount(rowText)
+                    )
+                )
+                continue
+            }
+
+            if (!HTML_EXT_RE.containsMatchIn(pathPart)) continue
+            val resolved = resolveUrl(rawHref, directoryUrl) ?: continue
+            val fileName = resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
+            val lowerFile = fileName.lowercase()
+            if (fileName.isEmpty() || NAV_EXCLUSIONS.contains(lowerFile)) continue
+            if (lowerFile.contains("english")) continue
+            if (targetMediaType == DhammaMediaType.VIDEO && lowerFile.contains("ebook")) continue
+            if (targetMediaType == DhammaMediaType.PDF && lowerFile.contains("video")) continue
+
+            val anchorText = sanitizeText(el.text())
+            val englishSlug = humanizeSlug(fileName)
+            val key = canonicalizeUrl(resolved)
+
+            val existing = byPageUrl[key]
+            if (existing != null) {
+                if (anchorText.isNotEmpty() && !existing.name.contains(anchorText)) {
+                    val merged = when {
+                        existing.name.length <= 2 -> sanitizeText("${existing.name}$anchorText")
+                        anchorText.length > existing.name.length -> anchorText
+                        else -> existing.name
+                    }
+                    byPageUrl[key] = existing.copy(name = merged)
+                }
+                continue
+            }
+
+            val displayName = if (anchorText.isNotEmpty()) anchorText else englishSlug
+            if (displayName.isEmpty()) continue
+            if (displayName.lowercase() in setOf("home", "back", "top", "next", "more", "here", "click here", "news")) {
+                continue
+            }
+
+            byPageUrl[key] = ParsedDirectoryEntry(
+                id = makeStableId(key),
+                name = displayName,
+                englishSlug = englishSlug.ifEmpty { fileName },
+                pageUrl = resolved,
+                sourceId = sourceId,
+                sourceName = sourceName,
+                language = "my",
+                priorityScore = computePriorityScore(englishSlug, resolved, "my")
+            )
+        }
+        return byPageUrl.values.toList() to directLinks
+    }
+
+    fun parseMediaSayadawPage(
+        html: String,
+        pageUrl: String,
+        fallbackSayadaw: String,
+        englishSlug: String,
+        targetMediaType: DhammaMediaType,
+        sourceIdHint: String = ""
+    ): ParsedMediaPage {
+        val doc = Jsoup.parse(html, pageUrl)
+        val rawTitle = sanitizeText(doc.title())
+        val sayadawName = fallbackSayadaw.ifBlank { rawTitle.ifBlank { humanizeSlug(pageUrl.substringAfterLast('/')) } }
+        val portraitUrl = extractPortraitUrl(doc, pageUrl, englishSlug)
+
+        val targetRegex = when (targetMediaType) {
+            DhammaMediaType.VIDEO -> VIDEO_EXT_RE
+            DhammaMediaType.PDF -> PDF_EXT_RE
+            DhammaMediaType.AUDIO -> AUDIO_EXT_RE
+        }
+
+        val links = mutableListOf<ParsedMediaLink>()
+        val seenKeys = hashSetOf<String>()
+        var currentSection: String? = null
+
+        for (block in doc.select("h1, h2, h3, h4, p, td, li")) {
+            val tag = block.tagName().lowercase()
+            if (tag == "td") {
+                val hasNested = block.getElementsByTag("table").any { it !== block } ||
+                    block.getElementsByTag("p").any { it !== block }
+                if (hasNested) continue
+            }
+            val blockAnchors = block.getElementsByTag("a")
+            val mediaAnchors = blockAnchors.filter { a ->
+                a.hasAttr("href") && targetRegex.containsMatchIn(a.attr("href").trim())
+            }
+            if (mediaAnchors.isEmpty()) {
+                val hasAnyHref = blockAnchors.any { it.hasAttr("href") }
+                if (!hasAnyHref) {
+                    val heading = sanitizeText(block.text())
+                    val low = heading.lowercase()
+                    if (heading.length in 4..140 &&
+                        !low.contains("right click") &&
+                        !low.contains("copyright") &&
+                        !low.contains("adobe")
+                    ) {
+                        val isBoldOrHeader = tag in setOf("h1", "h2", "h3", "h4") ||
+                            block.getElementsByTag("b").isNotEmpty() ||
+                            block.getElementsByTag("strong").isNotEmpty() ||
+                            block.getElementsByTag("font").any { f ->
+                                val sz = f.attr("size")
+                                sz == "4" || sz == "5" || sz == "6"
+                            }
+                        if (isBoldOrHeader) currentSection = heading
+                    }
+                }
+                continue
+            }
+
+            val rowText = sanitizeText(block.text())
+            val rowThumb = extractRowThumbnail(block, pageUrl).ifBlank { portraitUrl }
+            val estSize = parseEstimatedBytes(rowText)
+            val estPages = parseEstimatedPageCount(rowText)
+
+            for (anchor in mediaAnchors) {
+                val resolved = resolveUrl(anchor.attr("href"), pageUrl) ?: continue
+                val extMatch = targetRegex.find(resolved) ?: continue
+                val format = extMatch.groupValues[1].uppercase()
+                val canonical = canonicalizeUrl(resolved)
+                if (!seenKeys.add(canonical)) continue
+
+                var anchorText = sanitizeText(anchor.text())
+                if (anchorText.isEmpty() || GENERIC_ANCHOR_RE.matches(anchorText)) {
+                    val cleanedRow = rowText
+                        .replace(Regex("\\b(mp4|m4v|webm|mkv|pdf|ebook|video|download|right click.*)\\b", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("\\(\\s*\\d+(?:\\.\\d+)?\\s*(?:MB|KB|GB)\\s*\\)", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                    if (cleanedRow.length in 3..220) {
+                        anchorText = cleanedRow
+                    }
+                }
+
+                val rawFile = resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
+                val fileHuman = humanizeSlug(rawFile)
+                val finalTitle = if (anchorText.length >= 2) anchorText else fileHuman.ifEmpty { rawFile }
+                val cat = classifyCategory(finalTitle, currentSection, sayadawName, sourceIdHint)
+                val itemId = if (targetMediaType == DhammaMediaType.AUDIO) {
+                    makeStableId(canonical)
+                } else {
+                    makeStableId("${targetMediaType.name}:$canonical")
+                }
+
+                links.add(
+                    ParsedMediaLink(
+                        id = itemId,
+                        canonicalKey = canonical,
+                        title = finalTitle,
+                        sayadawName = sayadawName,
+                        section = currentSection,
+                        format = format,
+                        mediaUrl = resolved,
+                        thumbnailUrl = rowThumb,
+                        category = cat,
+                        mediaType = targetMediaType,
+                        estimatedSizeBytes = estSize,
+                        pageCount = estPages
+                    )
+                )
+            }
+        }
+
+        for (anchor in doc.select("a[href]")) {
+            val rawHref = anchor.attr("href").trim()
+            if (!targetRegex.containsMatchIn(rawHref)) continue
+            val resolved = resolveUrl(rawHref, pageUrl) ?: continue
+            val canonical = canonicalizeUrl(resolved)
+            if (!seenKeys.add(canonical)) continue
+            val format = targetRegex.find(resolved)?.groupValues?.get(1)?.uppercase() ?: continue
+
+            val anchorText = sanitizeText(anchor.text())
+            val rowText = sanitizeText(anchor.parent()?.text().orEmpty()).ifBlank { anchorText }
+            val rawFile = resolved.substringAfterLast('/').substringBefore('?').substringBefore('#')
+            val fileHuman = humanizeSlug(rawFile)
+            val finalTitle = if (anchorText.length >= 2 && !GENERIC_ANCHOR_RE.matches(anchorText)) {
+                anchorText
+            } else {
+                fileHuman.ifEmpty { rawFile }
+            }
+            val itemId = if (targetMediaType == DhammaMediaType.AUDIO) {
+                makeStableId(canonical)
+            } else {
+                makeStableId("${targetMediaType.name}:$canonical")
+            }
+
+            links.add(
+                ParsedMediaLink(
+                    id = itemId,
+                    canonicalKey = canonical,
+                    title = finalTitle,
+                    sayadawName = sayadawName,
+                    section = null,
+                    format = format,
+                    mediaUrl = resolved,
+                    thumbnailUrl = extractRowThumbnail(anchor, pageUrl).ifBlank { portraitUrl },
+                    category = classifyCategory(finalTitle, null, sayadawName, sourceIdHint),
+                    mediaType = targetMediaType,
+                    estimatedSizeBytes = parseEstimatedBytes(rowText),
+                    pageCount = parseEstimatedPageCount(rowText)
+                )
+            )
+        }
+
+        return ParsedMediaPage(
+            pageTitle = rawTitle.ifEmpty { sayadawName },
+            portraitUrl = portraitUrl,
+            links = links
+        )
+    }
+
+    private fun extractRowThumbnail(el: org.jsoup.nodes.Element, pageUrl: String): String {
+        val container = el.closest("tr") ?: el
+        for (img in container.select("img[src]")) {
+            val rawSrc = img.attr("src").trim()
+            if (rawSrc.isEmpty() || rawSrc.startsWith("data:")) continue
+            val rawFile = rawSrc.substringAfterLast('/').substringBefore('?').substringBefore('#')
+            if (rawFile.isEmpty() || NON_PORTRAIT_FILE_RE.containsMatchIn(rawFile)) continue
+            if (!IMG_EXT_RE.containsMatchIn(rawSrc)) continue
+            val resolved = resolveUrl(rawSrc, pageUrl)
+            if (!resolved.isNullOrBlank()) return resolved
+        }
+        return ""
+    }
+
+    private fun extractDirectorySayadawName(rowText: String, title: String): String {
+        val cleaned = rowText.replace(title, "").trim()
+        val myanmarSegment = cleaned.split('-', '|', '/', ':')
+            .map { it.trim() }
+            .firstOrNull { seg -> seg.length >= 3 && seg.any { it in '\u1000'..'\u109F' } }
+        return myanmarSegment ?: "ဆရာတော်ဘုရားကြီး"
+    }
+
+    private fun toAsciiDigits(text: String): String = buildString(text.length) {
+        for (ch in text) {
+            if (ch in '၀'..'၉') append(('0'.code + (ch.code - '၀'.code)).toChar())
+            else append(ch)
+        }
+    }
+
+    private fun parseEstimatedBytes(text: String): Long {
+        val ascii = toAsciiDigits(text)
+        val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(GB|MB|KB)", RegexOption.IGNORE_CASE).find(ascii) ?: return 0L
+        val num = match.groupValues[1].toDoubleOrNull() ?: return 0L
+        return when (match.groupValues[2].uppercase()) {
+            "GB" -> (num * 1024 * 1024 * 1024).toLong()
+            "MB" -> (num * 1024 * 1024).toLong()
+            "KB" -> (num * 1024).toLong()
+            else -> 0L
+        }
+    }
+
+    private fun parseEstimatedPageCount(text: String): Int {
+        val ascii = toAsciiDigits(text)
+        val match = Regex("(\\d{1,4})\\s*(?:pages?|pp|မျက်နှာ|စာမျက်နှာ)", RegexOption.IGNORE_CASE).find(ascii)
+        return match?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     }
 
     private fun extractPortraitUrl(doc: org.jsoup.nodes.Document, pageUrl: String, englishSlug: String): String {

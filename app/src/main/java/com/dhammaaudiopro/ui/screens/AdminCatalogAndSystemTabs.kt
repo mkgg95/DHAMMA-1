@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DiscoveryDateFilter
 import com.dhammaaudiopro.data.model.EventSourcePlatform
 import com.dhammaaudiopro.data.model.EventVerificationStatus
@@ -95,7 +96,9 @@ internal data class AudioEditDraft(
     val audioUrl: String = "",
     val coverUrl: String = "",
     val durationSecText: String = "",
-    val format: String = "MP3"
+    val format: String = "MP3",
+    val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+    val pageCountText: String = ""
 )
 
 internal data class CategoryEditDraft(
@@ -335,6 +338,8 @@ internal fun LazyListScope.adminSayadawsTabItems(
 
 internal fun LazyListScope.adminAudiosTabItems(
     state: AdminUiState,
+    selectedMediaType: DhammaMediaType? = null,
+    onSelectMediaType: (DhammaMediaType?) -> Unit = {},
     onCreateNew: () -> Unit,
     onEditAudio: (DhammaAudio) -> Unit,
     onDeleteAudio: (DhammaAudio) -> Unit,
@@ -352,16 +357,37 @@ internal fun LazyListScope.adminAudiosTabItems(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "တရားအသံများ စီမံရန် (${state.audios.size})",
+                        text = "မီဒီယာဖိုင်များ စီမံရန် (${state.audios.size})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     DhammaRaisedButton(
-                        text = "အသံဖိုင်အသစ်",
+                        text = "မီဒီယာအသစ်",
                         icon = Icons.Rounded.Add,
                         onClick = onCreateNew,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("admin_add_audio_button")
                     )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChipPill(
+                            label = "အားလုံး",
+                            selected = selectedMediaType == null,
+                            onClick = { onSelectMediaType(null) }
+                        )
+                    }
+                    items(DhammaMediaType.entries, key = { it.name }) { type ->
+                        val typeLabel = when (type) {
+                            DhammaMediaType.AUDIO -> "အသံ (Audio)"
+                            DhammaMediaType.VIDEO -> "ဗီဒီယို (Video)"
+                            DhammaMediaType.PDF -> "စာအုပ် (PDF)"
+                        }
+                        FilterChipPill(
+                            label = typeLabel,
+                            selected = selectedMediaType == type,
+                            onClick = { onSelectMediaType(type) }
+                        )
+                    }
                 }
                 DhammaSearchBar(
                     value = state.searchQuery,
@@ -373,14 +399,15 @@ internal fun LazyListScope.adminAudiosTabItems(
     }
 
     val q = BilingualSearchMap.expandSearchQuery(state.searchQuery)
-    val list = if (q.normalized.isEmpty()) state.audios else state.audios.filter { a ->
-        val hay = BilingualSearchMap.normalizeForSearch("${a.title} ${a.teacherName} ${a.categoryName}")
+    val filteredByType = if (selectedMediaType == null) state.audios else state.audios.filter { it.mediaType == selectedMediaType }
+    val list = if (q.normalized.isEmpty()) filteredByType else filteredByType.filter { a ->
+        val hay = BilingualSearchMap.normalizeForSearch("${a.title} ${a.teacherName} ${a.categoryName} ${a.mediaType.name}")
         BilingualSearchMap.matchesNormalized(q, hay, BilingualSearchMap.compactForSearch(hay))
     }
 
     if (list.isEmpty()) {
         item(key = "audio_empty") {
-            AdminEmptyCard("တရားအသံဖိုင် မရှိပါ", "\"အသံဖိုင်အသစ်\" ခလုတ်ဖြင့် ထည့်သွင်းနိုင်ပါသည်။")
+            AdminEmptyCard("မီဒီယာဖိုင် မရှိပါ", "\"မီဒီယာအသစ်\" ခလုတ်ဖြင့် ထည့်သွင်းနိုင်ပါသည်။")
         }
     } else {
         items(list.take(120), key = { it.id }) { a ->
@@ -392,8 +419,9 @@ internal fun LazyListScope.adminAudiosTabItems(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(a.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        val extra = if (a.mediaType == DhammaMediaType.PDF && a.pageCount > 0) " · ${a.pageCount} မျက်နှာ" else ""
                         Text(
-                            text = "${a.teacherName} · ${a.categoryName} · ${a.format}",
+                            text = "[${a.mediaType.name}] ${a.teacherName} · ${a.categoryName} · ${a.format}$extra",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -402,10 +430,10 @@ internal fun LazyListScope.adminAudiosTabItems(
                     }
                     Row {
                         IconButton(onClick = { onEditAudio(a) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit Audio", tint = DeepTealPrimary)
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit Media", tint = DeepTealPrimary)
                         }
                         IconButton(onClick = { onDeleteAudio(a) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete Audio", tint = DangerCrimson)
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete Media", tint = DangerCrimson)
                         }
                     }
                 }
@@ -1037,6 +1065,8 @@ internal fun AdminAudioEditorDialog(
     var coverUrl by remember(initial) { mutableStateOf(initial.coverUrl) }
     var durationSecText by remember(initial) { mutableStateOf(initial.durationSecText) }
     var format by remember(initial) { mutableStateOf(initial.format) }
+    var mediaType by remember(initial) { mutableStateOf(initial.mediaType) }
+    var pageCountText by remember(initial) { mutableStateOf(initial.pageCountText) }
     var sayadawMenu by remember { mutableStateOf(false) }
     var catMenu by remember { mutableStateOf(false) }
 
@@ -1046,16 +1076,44 @@ internal fun AdminAudioEditorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(if (initial.id == null) "တရားအသံဖိုင်အသစ် ထည့်ရန်" else "တရားအသံဖိုင် ပြင်ရန်") },
+        title = { Text(if (initial.id == null) "မီဒီယာဖိုင်အသစ် ထည့်ရန်" else "မီဒီယာဖိုင် ပြင်ရန်") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text(
+                    text = "အမျိုးအစား (Media Type)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    DhammaMediaType.entries.forEach { t ->
+                        FilterChipPill(
+                            label = when (t) {
+                                DhammaMediaType.AUDIO -> "Audio"
+                                DhammaMediaType.VIDEO -> "Video"
+                                DhammaMediaType.PDF -> "PDF"
+                            },
+                            selected = mediaType == t,
+                            onClick = {
+                                mediaType = t
+                                if (format in listOf("MP3", "MP4", "PDF", "")) {
+                                    format = when (t) {
+                                        DhammaMediaType.AUDIO -> "MP3"
+                                        DhammaMediaType.VIDEO -> "MP4"
+                                        DhammaMediaType.PDF -> "PDF"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("တရားခေါင်းစဉ် *") },
+                    label = { Text("ခေါင်းစဉ် / စာအုပ်အမည် *") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 ExposedDropdownMenuBox(expanded = sayadawMenu, onExpandedChange = { sayadawMenu = it }) {
@@ -1103,22 +1161,31 @@ internal fun AdminAudioEditorDialog(
                 OutlinedTextField(
                     value = audioUrl,
                     onValueChange = { audioUrl = it },
-                    label = { Text("HTTPS Audio URL (.mp3) *") },
+                    label = { Text("HTTPS Media URL (.mp3 / .mp4 / .pdf) *") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = coverUrl,
                     onValueChange = { coverUrl = it },
-                    label = { Text("Cover Image URL (Optional)") },
+                    label = { Text("Cover / Thumbnail Image URL (Optional)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = durationSecText,
-                        onValueChange = { ch -> durationSecText = ch.filter { it.isDigit() } },
-                        label = { Text("Duration (Sec)") },
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (mediaType == DhammaMediaType.PDF) {
+                        OutlinedTextField(
+                            value = pageCountText,
+                            onValueChange = { ch -> pageCountText = ch.filter { it.isDigit() } },
+                            label = { Text("စာမျက်နှာ (Pages)") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = durationSecText,
+                            onValueChange = { ch -> durationSecText = ch.filter { it.isDigit() } },
+                            label = { Text("Duration (Sec)") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     OutlinedTextField(
                         value = format,
                         onValueChange = { format = it },
@@ -1133,6 +1200,11 @@ internal fun AdminAudioEditorDialog(
                 text = "သိမ်းဆည်းမည်",
                 enabled = title.isNotBlank() && sayadawId.isNotBlank() && audioUrl.isNotBlank(),
                 onClick = {
+                    val defaultFmt = when (mediaType) {
+                        DhammaMediaType.AUDIO -> "MP3"
+                        DhammaMediaType.VIDEO -> "MP4"
+                        DhammaMediaType.PDF -> "PDF"
+                    }
                     onSave(
                         initial.copy(
                             title = title.trim(),
@@ -1140,8 +1212,10 @@ internal fun AdminAudioEditorDialog(
                             categoryId = categoryId,
                             audioUrl = audioUrl.trim(),
                             coverUrl = coverUrl.trim(),
-                            durationSecText = durationSecText,
-                            format = format.trim().ifBlank { "MP3" }
+                            durationSecText = if (mediaType == DhammaMediaType.PDF) "0" else durationSecText,
+                            format = format.trim().ifBlank { defaultFmt },
+                            mediaType = mediaType,
+                            pageCountText = if (mediaType == DhammaMediaType.PDF) pageCountText else ""
                         )
                     )
                 }

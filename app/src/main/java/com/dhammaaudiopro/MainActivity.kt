@@ -129,6 +129,7 @@ import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.Teacher
@@ -140,6 +141,8 @@ import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.DhammaSplashOverlay
 import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
+import com.dhammaaudiopro.ui.components.PdfReaderOverlay
+import com.dhammaaudiopro.ui.components.VideoPlayerOverlay
 import com.dhammaaudiopro.ui.screens.AdminDashboardScreen
 import com.dhammaaudiopro.ui.screens.HomeScreen
 import com.dhammaaudiopro.ui.screens.LibraryScreen
@@ -329,6 +332,7 @@ private fun DhammaAppShell(
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categoriesForActiveMediaType by viewModel.categoriesForActiveMediaType.collectAsStateWithLifecycle()
     val featuredSayadaws by viewModel.featuredSayadaws.collectAsStateWithLifecycle()
     val popularSayadaws by viewModel.popularSayadaws.collectAsStateWithLifecycle()
     val latestAudios by viewModel.latestAudios.collectAsStateWithLifecycle()
@@ -350,6 +354,8 @@ private fun DhammaAppShell(
     val isAudioPlaying by viewModel.isAudioPlaying.collectAsStateWithLifecycle()
     val hasMiniPlayer by viewModel.hasMiniPlayer.collectAsStateWithLifecycle()
     val isPlayerExpanded by viewModel.isPlayerExpanded.collectAsStateWithLifecycle()
+    val videoPlayerState by viewModel.videoPlayerState.collectAsStateWithLifecycle()
+    val pdfReaderState by viewModel.pdfReaderState.collectAsStateWithLifecycle()
     val adminState by viewModel.adminState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val showExitDialog by viewModel.showExitDialog.collectAsStateWithLifecycle()
@@ -357,8 +363,8 @@ private fun DhammaAppShell(
         mutableStateOf(!adminState.isOpen && !isPlayerExpanded)
     }
 
-    LaunchedEffect(adminState.isOpen, isPlayerExpanded) {
-        if (adminState.isOpen || isPlayerExpanded) {
+    LaunchedEffect(adminState.isOpen, isPlayerExpanded, videoPlayerState.item, pdfReaderState.item) {
+        if (adminState.isOpen || isPlayerExpanded || videoPlayerState.item != null || pdfReaderState.item != null) {
             showSplashOverlay = false
         }
     }
@@ -461,6 +467,8 @@ private fun DhammaAppShell(
         enabled = !showSplashOverlay &&
             activeTab != AppTab.HOME &&
             !isPlayerExpanded &&
+            videoPlayerState.item == null &&
+            pdfReaderState.item == null &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
             !showExitDialog
@@ -471,6 +479,8 @@ private fun DhammaAppShell(
         enabled = !showSplashOverlay &&
             activeTab == AppTab.HOME &&
             !isPlayerExpanded &&
+            videoPlayerState.item == null &&
+            pdfReaderState.item == null &&
             !adminState.isOpen &&
             teacherDetail.teacher == null &&
             !showExitDialog
@@ -655,7 +665,7 @@ private fun DhammaAppShell(
                                 onSelectTeacher = { viewModel.openTeacher(it) },
                                 onViewAllTeachers = { viewModel.selectTab(AppTab.TEACHERS) },
                                 onViewAllAudios = { viewModel.selectTab(AppTab.DHAMMA) },
-                                onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
                                 onResumeProgress = { viewModel.resumeProgress(it) },
                                 onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
                                 onShareAudio = onShareAudio,
@@ -666,7 +676,7 @@ private fun DhammaAppShell(
                                 val allSayadaws by viewModel.allSayadaws.collectAsStateWithLifecycle()
                                 LibraryScreen(
                                     state = libraryState,
-                                    categories = categories,
+                                    categories = categoriesForActiveMediaType,
                                     searchHistory = searchHistory,
                                     favoriteAudioIds = favoriteAudioIds,
                                     downloadsById = downloadsById,
@@ -681,8 +691,14 @@ private fun DhammaAppShell(
                                     onSortChange = { viewModel.setLibrarySort(it) },
                                     onToggleViewMode = { viewModel.toggleLibraryViewMode() },
                                     onLoadMore = { viewModel.loadMoreLibraryAudios() },
-                                    onIndexMore = { viewModel.indexMoreSayadaws() },
-                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onIndexMore = {
+                                        if (libraryState.mediaType == DhammaMediaType.AUDIO) {
+                                            viewModel.indexMoreSayadaws()
+                                        } else {
+                                            viewModel.syncVideoAndPdfLibrary()
+                                        }
+                                    },
+                                    onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
                                     onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
                                     onDownload = { viewModel.startDownload(it) },
                                     onCancelDownload = { viewModel.cancelDownload(it) },
@@ -690,7 +706,9 @@ private fun DhammaAppShell(
                                     onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
                                     onBackToHome = if (libraryState.categoryId != "all") ({ viewModel.selectTab(AppTab.HOME) }) else null,
                                     allSayadaws = allSayadaws,
-                                    onSelectTeacher = { viewModel.openTeacher(it) }
+                                    onSelectTeacher = { viewModel.openTeacher(it) },
+                                    stats = stats,
+                                    onMediaTypeChange = { viewModel.setLibraryMediaType(it) }
                                 )
                             }
 
@@ -719,7 +737,7 @@ private fun DhammaAppShell(
                                     onDetailCategoryChange = { viewModel.setTeacherDetailCategory(it) },
                                     onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
                                     onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
-                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
                                     onDownload = { viewModel.startDownload(it) },
                                     onCancelDownload = { viewModel.cancelDownload(it) },
                                     onBatchDownload = { viewModel.batchDownload(it) },
@@ -749,7 +767,7 @@ private fun DhammaAppShell(
                                     selectedSection = savedSection,
                                     onSelectSection = { viewModel.selectSavedSection(it) },
                                     bottomPaddingDp = bottomListExtraDp,
-                                    onPlayAudio = { audio, q -> viewModel.playAudio(audio, q) },
+                                    onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
                                     onSelectTeacher = { viewModel.openTeacher(it) },
                                     onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
                                     onToggleFavoriteTeacher = { viewModel.toggleFavoriteTeacher(it) },
@@ -834,8 +852,8 @@ private fun DhammaAppShell(
                     viewModel.saveAdminSayadaw(id, name, slug, photo, bio, featured)
                 },
                 onDeleteSayadaw = { id -> viewModel.deleteAdminSayadaw(id) },
-                onSaveAudio = { id, title, sid, cid, url, cover, dur, fmt ->
-                    viewModel.saveAdminAudio(id, title, sid, cid, url, cover, dur, fmt)
+                onSaveAudio = { id, title, sid, cid, url, cover, dur, fmt, mediaType, pageCount ->
+                    viewModel.saveAdminAudio(id, title, sid, cid, url, cover, dur, fmt, mediaType, pageCount)
                 },
                 onDeleteAudio = { id -> viewModel.deleteAdminAudio(id) },
                 onSaveCategory = { id, name, desc, order ->
@@ -870,6 +888,52 @@ private fun DhammaAppShell(
                 downloadsById = downloadsById,
                 onShareAudio = onShareAudio
             )
+        }
+
+        // Native In-App Video Player Overlay
+        AnimatedVisibility(
+            visible = videoPlayerState.item != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            videoPlayerState.item?.let { videoItem ->
+                VideoPlayerOverlay(
+                    item = videoItem,
+                    initialPositionSec = videoPlayerState.initialPositionSec,
+                    offlineFilePath = videoPlayerState.offlineFilePath,
+                    downloadRecord = downloadsById[videoItem.id],
+                    isFavorite = favoriteAudioIds.contains(videoItem.id),
+                    onSaveProgress = { posSec, durSec, completed ->
+                        viewModel.saveVideoWatchProgress(videoItem, posSec, durSec, completed)
+                    },
+                    onToggleFavorite = { viewModel.toggleFavoriteAudio(videoItem) },
+                    onStartDownload = { viewModel.startDownload(videoItem) },
+                    onClose = { viewModel.closeVideoPlayer() }
+                )
+            }
+        }
+
+        // Native In-App PDF Reader Overlay
+        AnimatedVisibility(
+            visible = pdfReaderState.item != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            pdfReaderState.item?.let { pdfItem ->
+                PdfReaderOverlay(
+                    item = pdfItem,
+                    initialPage = pdfReaderState.initialPage,
+                    offlineFilePath = pdfReaderState.offlineFilePath,
+                    downloadRecord = downloadsById[pdfItem.id],
+                    isFavorite = favoriteAudioIds.contains(pdfItem.id),
+                    onPageProgress = { page1Based, totalPages ->
+                        viewModel.savePdfReadProgress(pdfItem, page1Based, totalPages)
+                    },
+                    onToggleFavorite = { viewModel.toggleFavoriteAudio(pdfItem) },
+                    onStartDownload = { viewModel.startDownload(pdfItem) },
+                    onClose = { viewModel.closePdfReader() }
+                )
+            }
         }
 
         if (showExitDialog) {
@@ -989,315 +1053,82 @@ private fun FullPlayerOverlaySlot(
     )
 }
 
-private fun buildCurvedGlassDockPath(
-    width: Float,
-    height: Float,
-    cornerRadius: Float,
-    notchHalfWidth: Float,
-    cradleDepth: Float
-): Path {
-    val cx = width / 2f
-    val r = cornerRadius.coerceAtMost(minOf(width * 0.2f, height * 0.48f))
-    val nw = notchHalfWidth.coerceAtMost(width * 0.24f)
-    val depth = cradleDepth.coerceAtMost(height * 0.72f)
-
-    return Path().apply {
-        moveTo(0f, r)
-        arcTo(
-            rect = Rect(0f, 0f, r * 2f, r * 2f),
-            startAngleDegrees = 180f,
-            sweepAngleDegrees = 90f,
-            forceMoveTo = false
-        )
-        lineTo(cx - nw, 0f)
-        // Smooth concave center cradle
-        cubicTo(
-            cx - nw * 0.58f, 0f,
-            cx - nw * 0.56f, depth,
-            cx, depth
-        )
-        cubicTo(
-            cx + nw * 0.56f, depth,
-            cx + nw * 0.58f, 0f,
-            cx + nw, 0f
-        )
-        lineTo(width - r, 0f)
-        arcTo(
-            rect = Rect(width - r * 2f, 0f, width, r * 2f),
-            startAngleDegrees = 270f,
-            sweepAngleDegrees = 90f,
-            forceMoveTo = false
-        )
-        lineTo(width, height - r)
-        arcTo(
-            rect = Rect(width - r * 2f, height - r * 2f, width, height),
-            startAngleDegrees = 0f,
-            sweepAngleDegrees = 90f,
-            forceMoveTo = false
-        )
-        lineTo(r, height)
-        arcTo(
-            rect = Rect(0f, height - r * 2f, r * 2f, height),
-            startAngleDegrees = 90f,
-            sweepAngleDegrees = 90f,
-            forceMoveTo = false
-        )
-        close()
-    }
-}
-
-private class CurvedGlassDockShape(
-    private val cornerRadiusPx: Float,
-    private val notchHalfWidthPx: Float,
-    private val cradleDepthPx: Float
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline = Outline.Generic(
-        buildCurvedGlassDockPath(
-            width = size.width,
-            height = size.height,
-            cornerRadius = cornerRadiusPx,
-            notchHalfWidth = notchHalfWidthPx,
-            cradleDepth = cradleDepthPx
-        )
-    )
-}
-
 @Composable
 private fun FloatingBottomNavBar(
     activeTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
-    val density = LocalDensity.current
-    val cornerRadiusPx = with(density) { 26.dp.toPx() }
-    val notchHalfWidthPx = with(density) { 46.dp.toPx() }
-    val cradleDepthPx = with(density) { 38.dp.toPx() }
-    val dockShape = remember(cornerRadiusPx, notchHalfWidthPx, cradleDepthPx) {
-        CurvedGlassDockShape(cornerRadiusPx, notchHalfWidthPx, cradleDepthPx)
-    }
-
-    val homeTab = remember { NAV_TABS.first { it.tab == AppTab.HOME } }
-    val leftTabs = remember { NAV_TABS.filter { it.tab == AppTab.DHAMMA || it.tab == AppTab.TEACHERS } }
-    val rightTabs = remember { NAV_TABS.filter { it.tab == AppTab.SAVED || it.tab == AppTab.SETTINGS } }
-
-    val homeSelected = activeTab == AppTab.HOME
-    val homeOrbScale by animateFloatAsState(
-        targetValue = if (homeSelected) 1.04f else 0.97f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "homeOrbScale"
-    )
+    val dockShape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
-            .testTag("floating_bottom_nav"),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        // Translucent 3D Iridescent Glass Dock Deck (no opaque white background)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(
-                    elevation = 14.dp,
-                    shape = dockShape,
-                    clip = false,
-                    ambientColor = Color(0xFF2874C8).copy(alpha = 0.22f),
-                    spotColor = Color(0xFF1E849A).copy(alpha = 0.26f)
-                )
-                .clip(dockShape)
-                .drawBehind {
-                    val path = buildCurvedGlassDockPath(
-                        width = size.width,
-                        height = size.height,
-                        cornerRadius = cornerRadiusPx,
-                        notchHalfWidth = notchHalfWidthPx,
-                        cradleDepth = cradleDepthPx
-                    )
-                    // Translucent cool prism-glass fill (alpha ~0.42–0.56)
-                    drawPath(
-                        path = path,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0x7898E4FA),
-                                Color(0x64C7CEFC),
-                                Color(0x5CF2CBE8),
-                                Color(0x6EBEEFF9)
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height)
-                        )
-                    )
-                    // Top glass specular sheen fading smoothly downward
-                    drawPath(
-                        path = path,
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.36f),
-                                0.38f to Color.White.copy(alpha = 0.10f),
-                                0.85f to Color(0x143384B8),
-                                1.00f to Color(0x361E6B88)
-                            )
-                        )
-                    )
-                    // Crisp iridescent crystal bevel rim along the curved contour & notch
-                    drawPath(
-                        path = path,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xE09CF2FF),
-                                Color(0xF5FFFFFF),
-                                Color(0xCCDDB4FF),
-                                Color(0xD9FFE1B5),
-                                Color(0xE08AE6FA)
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height)
-                        ),
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    leftTabs.forEach { item ->
-                        GlassDockTabItem(
-                            item = item,
-                            selected = activeTab == item.tab,
-                            onClick = { onSelectTab(item.tab) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // Clear center space beneath the curved notch cradle
-                Spacer(modifier = Modifier.width(82.dp))
-
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    rightTabs.forEach { item ->
-                        GlassDockTabItem(
-                            item = item,
-                            selected = activeTab == item.tab,
-                            onClick = { onSelectTab(item.tab) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Elevated Center Glowing Home Orb sitting inside the curved glass cradle
-        val homeInteraction = remember { MutableInteractionSource() }
-        val homeLabel = stringResource(homeTab.labelRes)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 1.dp)
-                .size(56.dp)
-                .graphicsLayer {
-                    scaleX = homeOrbScale
-                    scaleY = homeOrbScale
-                }
-                .drawBehind {
-                    val r = size.minDimension * 0.5f
-                    // Ambient luminous sapphire-cyan halo under & around the orb
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(if (homeSelected) 0x802E8BFF else 0x523AA8D8),
-                                Color(if (homeSelected) 0x45635BFF else 0x265A76E0),
-                                Color.Transparent
-                            ),
-                            center = Offset(center.x, center.y + 4.dp.toPx()),
-                            radius = r * 1.48f
-                        ),
-                        center = Offset(center.x, center.y + 4.dp.toPx()),
-                        radius = r * 1.48f
-                    )
-                }
-                .shadow(
-                    elevation = if (homeSelected) 12.dp else 7.dp,
-                    shape = CircleShape,
-                    clip = false,
-                    ambientColor = Color(0xFF2874F0),
-                    spotColor = Color(0xFF4F46E5)
-                )
-                .clip(CircleShape)
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = if (homeSelected) {
-                            listOf(
-                                Color(0xFF39C9F6),
-                                Color(0xFF2772F0),
-                                Color(0xFF5647E8)
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFF66CFE8).copy(alpha = 0.92f),
-                                Color(0xFF3B86DA).copy(alpha = 0.92f),
-                                Color(0xFF5258C9).copy(alpha = 0.92f)
-                            )
-                        },
-                        start = Offset(0f, 0f),
-                        end = Offset(140f, 140f)
-                    )
-                )
-                .drawBehind {
-                    // Glossy top crystal sheen inside the sphere
-                    drawCircle(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.44f),
-                                0.45f to Color.White.copy(alpha = 0.05f),
-                                1.00f to Color.Transparent
-                            )
-                        )
-                    )
-                }
-                .border(
-                    width = 1.4.dp,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.88f),
-                            Color(0xFFA2EBFF).copy(alpha = 0.72f),
-                            Color(0xFFE7B6FF).copy(alpha = 0.55f)
-                        )
-                    ),
-                    shape = CircleShape
-                )
-                .semantics { contentDescription = homeLabel }
-                .clickable(
-                    interactionSource = homeInteraction,
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = { onSelectTab(homeTab.tab) }
-                )
-                .testTag("nav_tab_${homeTab.tab.name.lowercase()}"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (homeSelected) homeTab.selectedIcon else homeTab.unselectedIcon,
-                contentDescription = homeLabel,
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
+            .height(68.dp)
+            .shadow(
+                elevation = 12.dp,
+                shape = dockShape,
+                clip = false,
+                ambientColor = Color(0xFF2874C8).copy(alpha = 0.20f),
+                spotColor = Color(0xFF1E849A).copy(alpha = 0.24f)
             )
+            .clip(dockShape)
+            .drawBehind {
+                // Translucent iridescent crystal glass fill (non-white)
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0x7498E4FA),
+                            Color(0x62C6CDFC),
+                            Color(0x5AF2CBE8),
+                            Color(0x6EBEEFF9)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                )
+                // Top specular glass reflection & lower crystal depth edge
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.White.copy(alpha = 0.36f),
+                            0.40f to Color.White.copy(alpha = 0.08f),
+                            0.85f to Color(0x143384B8),
+                            1.00f to Color(0x321E6B88)
+                        )
+                    )
+                )
+            }
+            .border(
+                width = 1.4.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xE09CF2FF),
+                        Color(0xF5FFFFFF),
+                        Color(0xCCDDB4FF),
+                        Color(0xD9FFE1B5),
+                        Color(0xE08AE6FA)
+                    )
+                ),
+                shape = dockShape
+            )
+            .testTag("floating_bottom_nav"),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NAV_TABS.forEach { item ->
+                GlassDockTabItem(
+                    item = item,
+                    selected = activeTab == item.tab,
+                    onClick = { onSelectTab(item.tab) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -1310,18 +1141,17 @@ private fun GlassDockTabItem(
     modifier: Modifier = Modifier
 ) {
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.10f else 1f,
+        targetValue = if (selected) 1.08f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "navIconScale"
     )
-    val pillShape = RoundedCornerShape(16.dp)
+    val pillShape = RoundedCornerShape(21.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val labelText = stringResource(item.labelRes)
 
     Column(
         modifier = modifier
-            .height(54.dp)
-            .padding(horizontal = 2.dp)
+            .height(56.dp)
             .clip(pillShape)
             .then(
                 if (selected) {
@@ -1329,8 +1159,8 @@ private fun GlassDockTabItem(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0x8CE3FCFF),
-                                    Color(0x706FD8E5)
+                                    Color(0x9EE6FDFF),
+                                    Color(0x7C6CD7E6)
                                 )
                             )
                         )
@@ -1338,7 +1168,7 @@ private fun GlassDockTabItem(
                             width = 1.dp,
                             brush = Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.85f),
+                                    Color.White.copy(alpha = 0.88f),
                                     Color(0x8835B0C4)
                                 )
                             ),
@@ -1364,7 +1194,7 @@ private fun GlassDockTabItem(
             contentDescription = labelText,
             tint = if (selected) Color(0xFF0A394A) else InkCharcoal,
             modifier = Modifier
-                .size(21.dp)
+                .size(22.dp)
                 .graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale

@@ -426,7 +426,7 @@ class DhammaRepositoryAndRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prodDb = DhammaDatabase.getInstance(context)
         val sqlite = prodDb.openHelper.writableDatabase
-        assertEquals(6, sqlite.version)
+        assertEquals(7, sqlite.version)
         sqlite.query("PRAGMA journal_mode;").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("wal", cursor.getString(0).lowercase())
@@ -501,10 +501,10 @@ class DhammaRepositoryAndRobolectricTest {
 
         val migratedDb = Room.databaseBuilder(context, DhammaDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6)
+            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6, DhammaDatabase.MIGRATION_6_7)
             .build()
         try {
-            assertEquals(6, migratedDb.openHelper.writableDatabase.version)
+            assertEquals(7, migratedDb.openHelper.writableDatabase.version)
             val favs = migratedDb.favoriteDao().getAllOnce()
             val pls = migratedDb.playlistDao().getAllOnce()
             val dls = migratedDb.downloadDao().getAllOnce()

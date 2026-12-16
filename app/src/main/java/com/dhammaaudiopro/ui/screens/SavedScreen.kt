@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.SavedSection
@@ -713,36 +714,41 @@ fun SavedScreen(
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     when {
-                                        isDone -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldDone, modifier = Modifier.size(14.dp))
-                                            Text("Offline အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
-                                        }
-                                        isDownloading -> Column {
-                                            LinearProgressIndicator(
-                                                progress = { (rec.progress / 100f).coerceIn(0f, 1f) },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(4.dp)
-                                                    .clip(RoundedCornerShape(99.dp)),
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text("ဒေါင်းလုဒ်လုပ်နေသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        isFailed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
-                                            Text(rec.errorMessage ?: "မအောင်မြင်ပါ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                                        }
-                                        else -> Text("ခေတ္တရပ်ထားသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                if (isDone) {
-                                    IconButton(onClick = { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }) {
-                                        Icon(
-                                            imageVector = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = "ဖွင့်ရန်",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                         isDone -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldDone, modifier = Modifier.size(14.dp))
+                                             val typeLabel = when (rec.mediaType) {
+                                                 DhammaMediaType.VIDEO -> "ဗီဒီယို · "
+                                                 DhammaMediaType.PDF -> if (rec.pageCount > 0) "PDF (${rec.pageCount} မျက်နှာ) · " else "PDF · "
+                                                 DhammaMediaType.AUDIO -> ""
+                                             }
+                                             Text("${typeLabel}Offline အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
+                                         }
+                                         isDownloading -> Column {
+                                             LinearProgressIndicator(
+                                                 progress = { (rec.progress / 100f).coerceIn(0f, 1f) },
+                                                 modifier = Modifier
+                                                     .fillMaxWidth()
+                                                     .height(4.dp)
+                                                     .clip(RoundedCornerShape(99.dp)),
+                                                 color = MaterialTheme.colorScheme.primary
+                                             )
+                                             Text("ဒေါင်းလုဒ်လုပ်နေသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                         }
+                                         isFailed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                             Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                             Text(rec.errorMessage ?: "မအောင်မြင်ပါ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                         }
+                                         else -> Text("ခေတ္တရပ်ထားသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                     }
+                                 }
+                                 if (isDone) {
+                                     IconButton(onClick = { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }) {
+                                         Icon(
+                                             imageVector = if (active && isPlaying && rec.mediaType == DhammaMediaType.AUDIO) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                             contentDescription = if (rec.mediaType == DhammaMediaType.PDF) "စာအုပ် ဖတ်ရန်" else "ဖွင့်ရန်",
+                                             tint = MaterialTheme.colorScheme.primary
+                                         )
+                                     }
                                 } else if (isDownloading) {
                                     IconButton(onClick = { onPauseDownload(rec.audioId) }) {
                                         Icon(Icons.Rounded.Pause, contentDescription = "ခေတ္တရပ်ရန်")
@@ -995,5 +1001,10 @@ private fun DownloadRecord.toDhammaAudio() = DhammaAudio(
     coverUrl = coverUrl,
     durationSec = durationSec,
     format = format,
-    publishedAt = downloadedAt
+    publishedAt = downloadedAt,
+    mediaType = mediaType,
+    fileSizeBytes = totalBytes.takeIf { it > 0L } ?: bytesDownloaded,
+    pageCount = pageCount,
+    localFilePath = localFilePath,
+    fileHash = fileHash
 )

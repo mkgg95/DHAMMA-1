@@ -69,6 +69,20 @@ data class DhammaCategory(
     val audioCount: Int = 0
 )
 
+enum class DhammaMediaType(val label: String, val badge: String) {
+    AUDIO("တရားအသံ", "AUDIO"),
+    VIDEO("ဗီဒီယို", "VIDEO"),
+    PDF("တရားစာအုပ်", "PDF");
+
+    companion object {
+        fun fromRaw(raw: String?): DhammaMediaType = when (raw?.trim()?.uppercase()) {
+            "VIDEO" -> VIDEO
+            "PDF" -> PDF
+            else -> AUDIO
+        }
+    }
+}
+
 data class DhammaAudio(
     val id: String,
     val title: String,
@@ -84,7 +98,13 @@ data class DhammaAudio(
     val downloadable: Boolean = true,
     val sourceId: String = "dhammadownload-mm",
     val sourceName: String = "Dhamma Download (Myanmar)",
-    val publishedAt: Long = 0L
+    val publishedAt: Long = 0L,
+    val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+    val fileSizeBytes: Long = 0L,
+    val pageCount: Int = 0,
+    val localFilePath: String = "",
+    val fileHash: String = "",
+    val available: Boolean = true
 )
 
 data class FavoriteItem(
@@ -120,7 +140,10 @@ data class DownloadRecord(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = 0L,
     val errorMessage: String? = null,
-    val downloadedAt: Long = System.currentTimeMillis()
+    val downloadedAt: Long = System.currentTimeMillis(),
+    val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+    val pageCount: Int = 0,
+    val fileHash: String = ""
 )
 
 data class PlaybackProgress(
@@ -136,7 +159,10 @@ data class PlaybackProgress(
     val positionSec: Int = 0,
     val durationSec: Int = 0,
     val completed: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+    val lastReadPage: Int = 0,
+    val totalPages: Int = 0
 )
 
 data class UserAppSettings(
@@ -154,7 +180,9 @@ data class LibraryStats(
     val sayadawsWithPhotos: Int = 0,
     val totalAudios: Int = 0,
     val syncInProgress: Boolean = false,
-    val syncError: String? = null
+    val syncError: String? = null,
+    val totalVideos: Int = 0,
+    val totalPdfs: Int = 0
 )
 
 data class VirtualSuttaCategory(

@@ -73,6 +73,7 @@ import com.dhammaaudiopro.data.model.AdminEventDraft
 import com.dhammaaudiopro.data.model.AdminSession
 import com.dhammaaudiopro.data.model.AdminTab
 import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DiscoveryDateFilter
 import com.dhammaaudiopro.data.model.EventLifecycleStatus
 import com.dhammaaudiopro.data.model.EventSourcePlatform
@@ -120,7 +121,7 @@ fun AdminDashboardScreen(
     onDeleteSource: (sourceId: String) -> Unit,
     onSaveSayadaw: (id: String?, name: String, englishSlug: String, photoUrl: String, bio: String, featured: Boolean) -> Unit,
     onDeleteSayadaw: (sayadawId: String) -> Unit,
-    onSaveAudio: (id: String?, title: String, sayadawId: String, categoryId: String, audioUrl: String, coverUrl: String, durationSec: Int, format: String) -> Unit,
+    onSaveAudio: (id: String?, title: String, sayadawId: String, categoryId: String, audioUrl: String, coverUrl: String, durationSec: Int, format: String, mediaType: DhammaMediaType, pageCount: Int) -> Unit,
     onDeleteAudio: (audioId: String) -> Unit,
     onSaveCategory: (id: String?, name: String, description: String, sortOrder: Int) -> Unit,
     onDeleteCategory: (categoryId: String) -> Unit,
@@ -143,6 +144,7 @@ fun AdminDashboardScreen(
     var audioDraft by remember { mutableStateOf<AudioEditDraft?>(null) }
     var categoryDraft by remember { mutableStateOf<CategoryEditDraft?>(null) }
     var showAuditHistory by remember { mutableStateOf(false) }
+    var adminAudioTypeFilter by remember { mutableStateOf<DhammaMediaType?>(null) }
 
     Column(
         modifier = Modifier
@@ -446,7 +448,21 @@ fun AdminDashboardScreen(
 
                     AdminTab.AUDIOS -> adminAudiosTabItems(
                         state = state,
-                        onCreateNew = { audioDraft = AudioEditDraft(sayadawId = state.sayadaws.firstOrNull()?.id.orEmpty()) },
+                        selectedMediaType = adminAudioTypeFilter,
+                        onSelectMediaType = { adminAudioTypeFilter = it },
+                        onCreateNew = {
+                            val defaultType = adminAudioTypeFilter ?: DhammaMediaType.AUDIO
+                            val defaultFmt = when (defaultType) {
+                                DhammaMediaType.AUDIO -> "MP3"
+                                DhammaMediaType.VIDEO -> "MP4"
+                                DhammaMediaType.PDF -> "PDF"
+                            }
+                            audioDraft = AudioEditDraft(
+                                sayadawId = state.sayadaws.firstOrNull()?.id.orEmpty(),
+                                format = defaultFmt,
+                                mediaType = defaultType
+                            )
+                        },
                         onEditAudio = { a ->
                             audioDraft = AudioEditDraft(
                                 id = a.id,
@@ -456,7 +472,9 @@ fun AdminDashboardScreen(
                                 audioUrl = a.audioUrl,
                                 coverUrl = a.coverUrl,
                                 durationSecText = a.durationSec.takeIf { it > 0 }?.toString().orEmpty(),
-                                format = a.format
+                                format = a.format,
+                                mediaType = a.mediaType,
+                                pageCountText = a.pageCount.takeIf { it > 0 }?.toString().orEmpty()
                             )
                         },
                         onDeleteAudio = { a -> onDeleteAudio(a.id) },
@@ -557,7 +575,9 @@ fun AdminDashboardScreen(
                     updated.audioUrl,
                     updated.coverUrl,
                     updated.durationSecText.toIntOrNull() ?: 0,
-                    updated.format
+                    updated.format,
+                    updated.mediaType,
+                    updated.pageCountText.toIntOrNull() ?: 0
                 )
             }
         )

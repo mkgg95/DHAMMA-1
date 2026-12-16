@@ -9,8 +9,8 @@
     </style>
 
     <style name="Theme.DhammaAudioPro.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#0C1B2A</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_dhamma_emblem</item>
+        <item name="windowSplashScreenBackground">#EAF6FF</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
         <item name="postSplashScreenTheme">@style/Theme.DhammaAudioPro</item>
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>

@@ -51,20 +51,32 @@ object DhammaWebsiteApi {
     private const val USER_AGENT = "DhammaAudioPro/1.0 (Android Native Sync)"
 
     private val PLAYABLE_EXT_RE = Regex("\\.(mp3|m4a|wav|ogg|aac|flac)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val PLAYABLE_VIDEO_EXT_RE = Regex("\\.(mp4|m4v|webm|mkv)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val PLAYABLE_PDF_EXT_RE = Regex("\\.(pdf)(?:$|[?#])", RegexOption.IGNORE_CASE)
 
     fun isPlayableAudioUrl(rawUrl: String): Boolean {
         val clean = rawUrl.trim()
         return clean.startsWith("https://", ignoreCase = true) && PLAYABLE_EXT_RE.containsMatchIn(clean)
     }
 
+    fun isPlayableVideoUrl(rawUrl: String): Boolean {
+        val clean = rawUrl.trim()
+        return clean.startsWith("https://", ignoreCase = true) && PLAYABLE_VIDEO_EXT_RE.containsMatchIn(clean)
+    }
+
+    fun isPlayablePdfUrl(rawUrl: String): Boolean {
+        val clean = rawUrl.trim()
+        return clean.startsWith("https://", ignoreCase = true) && PLAYABLE_PDF_EXT_RE.containsMatchIn(clean)
+    }
+
     fun resolveWebsiteMediaUrl(rawUrl: String): String {
         val clean = rawUrl.trim()
         if (clean.isEmpty()) return ""
         return when {
-            clean.startsWith("https://", ignoreCase = true) -> clean.replace(" ", "%20")
+            clean.startsWith("https://", ignoreCase = true) -> normalizeAudioStreamUrl(clean)
             clean.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
                 clean.startsWith("http://www.dhammadownload.com/", ignoreCase = true) ->
-                ("https://" + clean.substringAfter("://")).replace(" ", "%20")
+                normalizeAudioStreamUrl(clean)
             clean.startsWith("/") -> "$BASE_URL$clean"
             else -> clean
         }
@@ -81,7 +93,17 @@ object DhammaWebsiteApi {
         } else {
             clean
         }
-        return upgraded.replace(" ", "%20")
+        val spaceEncoded = upgraded.replace(" ", "%20")
+        return try {
+            val uri = java.net.URI(spaceEncoded)
+            if (uri.scheme != null && uri.host != null) {
+                uri.toASCIIString()
+            } else {
+                spaceEncoded
+            }
+        } catch (_: Exception) {
+            spaceEncoded
+        }
     }
 
     data class PaginatedAudioPage(

@@ -55,7 +55,9 @@ import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.ParittaSuttaDef
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.Teacher
@@ -71,12 +73,15 @@ import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaPlayOrb
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
+import com.dhammaaudiopro.ui.components.PdfMediaCard
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
+import com.dhammaaudiopro.ui.components.VideoMediaCard
 import com.dhammaaudiopro.ui.components.categoryIconForKey
 import com.dhammaaudiopro.ui.components.coverDrawableForCategory
 import com.dhammaaudiopro.ui.components.dhammaSmoothRowCard
 import com.dhammaaudiopro.ui.components.dhammaSmoothScrollCard
+import com.dhammaaudiopro.ui.components.formatBytes
 import com.dhammaaudiopro.ui.components.formatNumber
 import com.dhammaaudiopro.viewmodel.LibraryUiState
 
@@ -113,7 +118,9 @@ fun LibraryScreen(
     onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit,
     onBackToHome: (() -> Unit)? = null,
     allSayadaws: List<Teacher> = emptyList(),
-    onSelectTeacher: (Teacher) -> Unit = {}
+    onSelectTeacher: (Teacher) -> Unit = {},
+    stats: LibraryStats = LibraryStats(),
+    onMediaTypeChange: (DhammaMediaType) -> Unit = {}
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -126,29 +133,46 @@ fun LibraryScreen(
     val matchedCatRowState = rememberLazyListState()
     val matchedTeacherRowState = rememberLazyListState()
 
-    val allCategoryChips = remember(categories) {
+    val isAudioMode = state.mediaType == DhammaMediaType.AUDIO
+    val isVideoMode = state.mediaType == DhammaMediaType.VIDEO
+    val isPdfMode = state.mediaType == DhammaMediaType.PDF
+    val unitWord = when (state.mediaType) {
+        DhammaMediaType.AUDIO -> "ပုဒ်"
+        DhammaMediaType.VIDEO -> "ခု"
+        DhammaMediaType.PDF -> "အုပ်"
+    }
+
+    val allCategoryChips = remember(categories, state.mediaType) {
         buildList {
             add("all" to "အားလုံး")
-            DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { add(it.id to it.name) }
+            if (state.mediaType == DhammaMediaType.AUDIO) {
+                DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { add(it.id to it.name) }
+            }
             categories.forEach { add(it.id to it.name) }
         }
     }
 
-    val activeCategoryLabel = remember(allCategoryChips, state.categoryId) {
-        allCategoryChips.firstOrNull { it.first == state.categoryId }?.second ?: "တရားတော်များ"
+    val activeCategoryLabel = remember(allCategoryChips, state.categoryId, state.mediaType) {
+        allCategoryChips.firstOrNull { it.first == state.categoryId }?.second ?: when (state.mediaType) {
+            DhammaMediaType.AUDIO -> "တရားတော်များ"
+            DhammaMediaType.VIDEO -> "ဗီဒီယိုတရားတော်များ"
+            DhammaMediaType.PDF -> "ဓမ္မစာအုပ်များ (PDF)"
+        }
     }
 
-    val matchedCategories = remember(state.query, categories) {
+    val matchedCategories = remember(state.query, categories, state.mediaType) {
         val clean = state.query.trim()
         if (clean.isEmpty()) {
             emptyList()
         } else {
             val expanded = BilingualSearchMap.expandSearchQuery(clean)
             buildList {
-                DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
-                    val hay = BilingualSearchMap.normalizeForSearch("${s.name} ${s.slug} ${s.subtitle} ${s.keyword}")
-                    if (BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))) {
-                        add(MatchedSearchCategory(s.id, s.name, s.subtitle))
+                if (state.mediaType == DhammaMediaType.AUDIO) {
+                    DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { s ->
+                        val hay = BilingualSearchMap.normalizeForSearch("${s.name} ${s.slug} ${s.subtitle} ${s.keyword}")
+                        if (BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))) {
+                            add(MatchedSearchCategory(s.id, s.name, s.subtitle))
+                        }
                     }
                 }
                 categories.forEach { c ->
@@ -158,7 +182,7 @@ fun LibraryScreen(
                             MatchedSearchCategory(
                                 id = c.id,
                                 name = c.name,
-                                subtitle = if (c.audioCount > 0) "${formatNumber(c.audioCount)} ပုဒ်" else "တရားအမျိုးအစား"
+                                subtitle = if (c.audioCount > 0) "${formatNumber(c.audioCount)} $unitWord" else "တရားအမျိုးအစား"
                             )
                         )
                     }
@@ -184,8 +208,12 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(listState, state.categoryId, state.items.size, state.total, state.isLoading) {
-        if (state.categoryId == "cat-paritta" || state.items.isEmpty() || state.items.size >= state.total || state.isLoading) {
+    LaunchedEffect(listState, state.mediaType, state.categoryId, state.items.size, state.total, state.isLoading) {
+        if ((isAudioMode && state.categoryId == "cat-paritta") ||
+            state.items.isEmpty() ||
+            state.items.size >= state.total ||
+            state.isLoading
+        ) {
             return@LaunchedEffect
         }
         snapshotFlow {
@@ -241,11 +269,22 @@ fun LibraryScreen(
                         )
                     }
                 }
-                val bannerTitle = if (state.categoryId != "all") activeCategoryLabel else "တရားတော်များ"
+                val bannerTitle = when {
+                    state.categoryId != "all" -> activeCategoryLabel
+                    isVideoMode -> "ဗီဒီယိုတရားတော်များ"
+                    isPdfMode -> "ဓမ္မစာအုပ်များ (PDF)"
+                    else -> "တရားတော်များ"
+                }
                 val subtitleText = when {
-                    state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ် · ပါဠိနှင့် မြန်မာပြန်"
+                    isAudioMode && state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ် · ပါဠိနှင့် မြန်မာပြန်"
+                    state.sortBy == AudioSortOption.OFFLINE && isVideoMode ->
+                        "Offline သိမ်းဆည်းထားသော ဗီဒီယို ${formatNumber(state.total)} ခု"
+                    state.sortBy == AudioSortOption.OFFLINE && isPdfMode ->
+                        "Offline သိမ်းဆည်းထားသော စာအုပ် ${formatNumber(state.total)} အုပ်"
                     state.sortBy == AudioSortOption.OFFLINE ->
                         "Offline သိမ်းဆည်းထားသော တရားတော် ${formatNumber(state.total)} ပုဒ်"
+                    isVideoMode -> "ဗီဒီယိုတရားတော်ပေါင်း ${formatNumber(state.total)} ခု"
+                    isPdfMode -> "ဓမ္မစာအုပ်ပေါင်း ${formatNumber(state.total)} အုပ်"
                     else -> "တရားတော်ပေါင်း ${formatNumber(state.total)} ပုဒ်"
                 }
                 PagodaAtmosphereBanner(
@@ -254,7 +293,7 @@ fun LibraryScreen(
                     title = bannerTitle,
                     subtitle = subtitleText
                 ) {
-                    if (state.categoryId != "cat-paritta") {
+                    if (!(isAudioMode && state.categoryId == "cat-paritta")) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box {
                                 DhammaEmbossedSecondaryButton(
@@ -297,12 +336,54 @@ fun LibraryScreen(
             }
         }
 
-        // Tactile 3D Universal Search Bar right under top header (searches across all categories, Sayadaws & talks)
+        // 3-Tab Media Type Switcher (တရားအသံ | ဗီဒီယို | တရားစာအုပ်)
+        item(key = "media_type_tabs") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val audioLabel = if (stats.totalAudios > 0) "တရားအသံ (${formatNumber(stats.totalAudios)})" else "တရားအသံ"
+                val videoLabel = if (stats.totalVideos > 0) "ဗီဒီယို (${formatNumber(stats.totalVideos)})" else "ဗီဒီယို"
+                val pdfLabel = if (stats.totalPdfs > 0) "တရားစာအုပ် (${formatNumber(stats.totalPdfs)})" else "တရားစာအုပ်"
+                DhammaEmbossedFilterPill(
+                    label = audioLabel,
+                    selected = isAudioMode,
+                    onClick = { onMediaTypeChange(DhammaMediaType.AUDIO) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("media_tab_audio")
+                )
+                DhammaEmbossedFilterPill(
+                    label = videoLabel,
+                    selected = isVideoMode,
+                    onClick = { onMediaTypeChange(DhammaMediaType.VIDEO) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("media_tab_video")
+                )
+                DhammaEmbossedFilterPill(
+                    label = pdfLabel,
+                    selected = isPdfMode,
+                    onClick = { onMediaTypeChange(DhammaMediaType.PDF) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("media_tab_pdf")
+                )
+            }
+        }
+
+        // Tactile 3D Universal Search Bar right under media tabs
         item(key = "search") {
             DhammaSearchBar(
                 value = state.query,
                 onValueChange = onQueryChange,
-                placeholder = "အမျိုးအစားအားလုံး · ဆရာတော် · တရားအမည် ရှာဖွေပါ...",
+                placeholder = when (state.mediaType) {
+                    DhammaMediaType.VIDEO -> "ဗီဒီယိုတရား · ဆရာတော် · အမည် ရှာဖွေပါ..."
+                    DhammaMediaType.PDF -> "PDF စာအုပ် · ဆရာတော် · စာအုပ်အမည် ရှာဖွေပါ..."
+                    DhammaMediaType.AUDIO -> "အမျိုးအစားအားလုံး · ဆရာတော် · တရားအမည် ရှာဖွေပါ..."
+                },
                 onSubmit = {
                     onSubmitSearch(state.query)
                     keyboard?.hide()
@@ -313,7 +394,7 @@ fun LibraryScreen(
         }
 
         // Dedicated Category Sanctuary Spotlight Card when a category is opened
-        if (state.categoryId != "all" && state.categoryId != "cat-paritta") {
+        if (state.categoryId != "all" && !(isAudioMode && state.categoryId == "cat-paritta")) {
             item(key = "category_spotlight") {
                 DhammaEmbossedCard(
                     shapeRadius = 18.dp,
@@ -343,7 +424,7 @@ fun LibraryScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "ဤအမျိုးအစားတွင် တရားတော် ${formatNumber(state.total)} ပုဒ် ရှိပါသည်",
+                                text = "ဤအမျိုးအစားတွင် ${formatNumber(state.total)} $unitWord ရှိပါသည်",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -354,7 +435,7 @@ fun LibraryScreen(
                             DhammaPlayOrb(
                                 onClick = { onPlayAudio(state.items.first(), state.items) },
                                 icon = Icons.Rounded.PlayArrow,
-                                contentDescription = "အားလုံးဖွင့်ရန်",
+                                contentDescription = "ဖွင့်ရန်",
                                 size = 42.dp,
                                 iconSize = 20.dp,
                                 useEmeraldHighlight = true
@@ -365,7 +446,7 @@ fun LibraryScreen(
             }
         }
 
-        if (state.categoryId != "cat-paritta") {
+        if (!(isAudioMode && state.categoryId == "cat-paritta")) {
 
             // Topic quick filters
             item(key = "topics") {
@@ -446,7 +527,7 @@ fun LibraryScreen(
         }
 
         // Styled search result count card
-        if (state.categoryId != "cat-paritta" && state.query.isNotBlank() && !state.isLoading && state.total > 0) {
+        if (!(isAudioMode && state.categoryId == "cat-paritta") && state.query.isNotBlank() && !state.isLoading && state.total > 0) {
             item(key = "search_result_count") {
                 DhammaEmbossedCard(
                     shapeRadius = 14.dp,
@@ -466,7 +547,7 @@ fun LibraryScreen(
                             iconSize = 15.dp
                         )
                         Text(
-                            text = "ရှာဖွေမှုရလဒ် - ${formatNumber(state.total)} ပုဒ်",
+                            text = "ရှာဖွေမှုရလဒ် - ${formatNumber(state.total)} $unitWord",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.testTag("library_search_result_count")
@@ -598,8 +679,8 @@ fun LibraryScreen(
             }
         }
 
-        // Content: Paritta 11 OR Audio List/Grid
-        if (state.categoryId == "cat-paritta") {
+        // Content: Paritta 11 (Audio only) OR Media List/Grid (AUDIO / VIDEO / PDF)
+        if (isAudioMode && state.categoryId == "cat-paritta") {
             parittaSectionItems(
                 fullSetAudios = state.parittaFullSet,
                 bySutta = state.parittaBySutta,
@@ -646,8 +727,14 @@ fun LibraryScreen(
                         Text(
                             text = when {
                                 state.query.isNotBlank() -> "ရှာဖွေမှုရလဒ်မရှိပါ"
+                                state.sortBy == AudioSortOption.OFFLINE && isVideoMode ->
+                                    "Offline သိမ်းဆည်းထားသော ဗီဒီယို မရှိသေးပါ။"
+                                state.sortBy == AudioSortOption.OFFLINE && isPdfMode ->
+                                    "Offline သိမ်းဆည်းထားသော စာအုပ် (PDF) မရှိသေးပါ။"
                                 state.sortBy == AudioSortOption.OFFLINE ->
                                     "Offline သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။"
+                                isVideoMode -> "ဗီဒီယိုတရားတော် မတွေ့ရှိပါ။ အင်တာနက်ဖွင့်၍ ပြန်လည်ရယူနိုင်ပါသည်။"
+                                isPdfMode -> "ဓမ္မစာအုပ် (PDF) မတွေ့ရှိပါ။ အင်တာနက်ဖွင့်၍ ပြန်လည်ရယူနိုင်ပါသည်။"
                                 else -> "ကိုက်ညီသော တရားတော် မတွေ့ရှိပါ။"
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -666,11 +753,11 @@ fun LibraryScreen(
             val rows = state.items.chunked(2)
             items(
                 count = rows.size,
-                key = { rowIdx -> "grid_${rows[rowIdx].first().id}" },
-                contentType = { "audio_grid_row" }
+                key = { rowIdx -> "grid_${state.mediaType.name}_${rows[rowIdx].first().id}" },
+                contentType = { "media_grid_row" }
             ) { rowIdx ->
                 val pair = rows[rowIdx]
-                val rowKey = "grid_${pair.first().id}"
+                val rowKey = "grid_${state.mediaType.name}_${pair.first().id}"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -679,7 +766,7 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     pair.forEach { audio ->
-                        val active = currentAudioId == audio.id
+                        val active = isAudioMode && currentAudioId == audio.id
                         DhammaEmbossedCard(
                             shapeRadius = 18.dp,
                             highlighted = active,
@@ -701,10 +788,15 @@ fun LibraryScreen(
                                     DhammaPlayOrb(
                                         onClick = { onPlayAudio(audio, state.items) },
                                         icon = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = if (active && isPlaying) "ခေတ္တရပ်ရန်" else "ဖွင့်ရန်",
+                                        contentDescription = when {
+                                            isPdfMode -> "စာအုပ် ဖတ်ရန်"
+                                            isVideoMode -> "ဗီဒီယို ဖွင့်ရန်"
+                                            active && isPlaying -> "ခေတ္တရပ်ရန်"
+                                            else -> "ဖွင့်ရန်"
+                                        },
                                         size = 34.dp,
                                         iconSize = 17.dp,
-                                        useEmeraldHighlight = active,
+                                        useEmeraldHighlight = active || !isAudioMode,
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(6.dp)
@@ -729,6 +821,19 @@ fun LibraryScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val metaLine = when {
+                                    isPdfMode && audio.pageCount > 0 -> "${formatNumber(audio.pageCount)} မျက်နှာ"
+                                    audio.fileSizeBytes > 0L -> formatBytes(audio.fileSizeBytes)
+                                    else -> ""
+                                }
+                                if (metaLine.isNotBlank()) {
+                                    Text(
+                                        text = metaLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -738,11 +843,11 @@ fun LibraryScreen(
         } else {
             items(
                 items = state.items,
-                key = { "audio_${it.id}" },
-                contentType = { "audio_row" }
-            ) { audio ->
-                val itemKey = "audio_${audio.id}"
-                val active = currentAudioId == audio.id
+                key = { "${state.mediaType.name}_${it.id}" },
+                contentType = { state.mediaType.name }
+            ) { item ->
+                val itemKey = "${state.mediaType.name}_${item.id}"
+                val active = isAudioMode && currentAudioId == item.id
                 DhammaEmbossedCard(
                     shapeRadius = 17.dp,
                     highlighted = active,
@@ -750,24 +855,44 @@ fun LibraryScreen(
                         .dhammaSmoothScrollCard(listState, itemKey)
                         .padding(bottom = 11.dp)
                 ) {
-                    AudioTrackRow(
-                        audio = audio,
-                        isActive = active,
-                        isPlaying = isPlaying,
-                        isFavorite = favoriteAudioIds.contains(audio.id),
-                        downloadRecord = downloadsById[audio.id],
-                        onPlay = { onPlayAudio(audio, state.items) },
-                        onToggleFavorite = { onToggleFavorite(audio) },
-                        onDownload = { onDownload(audio) },
-                        onCancelDownload = { onCancelDownload(audio.id) },
-                        onAddToPlaylist = { playlistTargetAudio = audio }
-                    )
+                    when (state.mediaType) {
+                        DhammaMediaType.VIDEO -> VideoMediaCard(
+                            item = item,
+                            isFavorite = favoriteAudioIds.contains(item.id),
+                            downloadRecord = downloadsById[item.id],
+                            onOpen = { onPlayAudio(item, state.items) },
+                            onToggleFavorite = { onToggleFavorite(item) },
+                            onDownload = { onDownload(item) },
+                            onCancelDownload = { onCancelDownload(item.id) }
+                        )
+                        DhammaMediaType.PDF -> PdfMediaCard(
+                            item = item,
+                            isFavorite = favoriteAudioIds.contains(item.id),
+                            downloadRecord = downloadsById[item.id],
+                            onOpen = { onPlayAudio(item, state.items) },
+                            onToggleFavorite = { onToggleFavorite(item) },
+                            onDownload = { onDownload(item) },
+                            onCancelDownload = { onCancelDownload(item.id) }
+                        )
+                        DhammaMediaType.AUDIO -> AudioTrackRow(
+                            audio = item,
+                            isActive = active,
+                            isPlaying = isPlaying,
+                            isFavorite = favoriteAudioIds.contains(item.id),
+                            downloadRecord = downloadsById[item.id],
+                            onPlay = { onPlayAudio(item, state.items) },
+                            onToggleFavorite = { onToggleFavorite(item) },
+                            onDownload = { onDownload(item) },
+                            onCancelDownload = { onCancelDownload(item.id) },
+                            onAddToPlaylist = { playlistTargetAudio = item }
+                        )
+                    }
                 }
             }
         }
 
         // Load More pagination button
-        if (state.categoryId != "cat-paritta" && state.items.isNotEmpty() && state.items.size < state.total) {
+        if (!(isAudioMode && state.categoryId == "cat-paritta") && state.items.isNotEmpty() && state.items.size < state.total) {
             item(key = "footer") {
                 Box(
                     modifier = Modifier

@@ -71,7 +71,10 @@ data class SayadawEntity(
         Index(value = ["sayadawId", "publishedDate"]),
         Index(value = ["categoryId", "publishedDate"]),
         Index(value = ["sourceId"]),
-        Index(value = ["title"])
+        Index(value = ["title"]),
+        Index(value = ["mediaType"]),
+        Index(value = ["sayadawId", "mediaType"]),
+        Index(value = ["fileHash"])
     ]
 )
 data class DhammaAudioEntity(
@@ -91,7 +94,13 @@ data class DhammaAudioEntity(
     val format: String = "MP3",
     val publishedDate: Long = 0L,
     val downloadable: Boolean = true,
-    val searchBlob: String = ""
+    val searchBlob: String = "",
+    val mediaType: String = "AUDIO",
+    val fileSizeBytes: Long = 0L,
+    val pageCount: Int = 0,
+    val localFilePath: String = "",
+    val fileHash: String = "",
+    val available: Boolean = true
 )
 
 @Entity(
@@ -119,7 +128,11 @@ data class PlaylistEntity(
 
 @Entity(
     tableName = "downloads",
-    indices = [Index(value = ["status"]), Index(value = ["sayadawId"])]
+    indices = [
+        Index(value = ["status"]),
+        Index(value = ["sayadawId"]),
+        Index(value = ["mediaType", "status"])
+    ]
 )
 data class DownloadEntity(
     @PrimaryKey val audioId: String,
@@ -136,7 +149,10 @@ data class DownloadEntity(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = 0L,
     val errorMessage: String? = null,
-    val downloadedAt: Long = System.currentTimeMillis()
+    val downloadedAt: Long = System.currentTimeMillis(),
+    val mediaType: String = "AUDIO",
+    val pageCount: Int = 0,
+    val fileHash: String = ""
 )
 
 @Entity(
@@ -156,7 +172,10 @@ data class PlaybackProgressEntity(
     val positionSec: Int = 0,
     val durationSec: Int = 0,
     val completed: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val mediaType: String = "AUDIO",
+    val lastReadPage: Int = 0,
+    val totalPages: Int = 0
 )
 
 @Entity(
@@ -312,7 +331,8 @@ data class AudioSearchIndexRow(
     val categoryName: String,
     val sourceName: String,
     val searchBlob: String,
-    val publishedDate: Long
+    val publishedDate: Long,
+    val mediaType: String
 )
 
 data class SayadawSlugRow(
@@ -337,8 +357,11 @@ interface CatalogDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' GROUP BY categoryId")
+    @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 GROUP BY categoryId")
     fun observeCategoryCounts(): Flow<List<CategoryCountRow>>
+
+    @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 GROUP BY categoryId")
+    fun observeCategoryCountsByType(mediaType: String): Flow<List<CategoryCountRow>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSayadawsIgnore(sayadaws: List<SayadawEntity>)
@@ -414,20 +437,26 @@ interface CatalogDao {
     @Query("DELETE FROM dhamma_audios WHERE id = :id")
     suspend fun deleteAudioById(id: String)
 
-    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'")
+    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1")
     fun observeAudioCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en'")
+    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1")
+    fun observeMediaCount(mediaType: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND available = 1")
     suspend fun countAudiosForSayadaw(sayadawId: String): Int
 
-    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC LIMIT :limit")
+    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC LIMIT :limit")
     fun observeLatestAudios(limit: Int = 12): Flow<List<DhammaAudioEntity>>
 
     @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
     fun observeAllAudiosAdmin(limit: Int = 500): Flow<List<DhammaAudioEntity>>
 
-    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC, title ASC")
+    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC, title ASC")
     suspend fun getAudiosBySayadaw(sayadawId: String): List<DhammaAudioEntity>
+
+    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 ORDER BY publishedDate DESC, title ASC")
+    suspend fun getMediaBySayadawAndType(sayadawId: String, mediaType: String): List<DhammaAudioEntity>
 
     @Query("SELECT * FROM dhamma_audios WHERE id IN (:ids)")
     suspend fun getAudiosByIds(ids: List<String>): List<DhammaAudioEntity>
@@ -438,12 +467,35 @@ interface CatalogDao {
     @Query("SELECT * FROM dhamma_audios WHERE canonicalUrl = :canonicalUrl LIMIT 1")
     suspend fun getAudioByCanonicalUrl(canonicalUrl: String): DhammaAudioEntity?
 
+    @Query("SELECT * FROM dhamma_audios WHERE fileHash != '' AND fileHash = :fileHash LIMIT 1")
+    suspend fun getAudioByFileHash(fileHash: String): DhammaAudioEntity?
+
     @Query("UPDATE dhamma_audios SET durationSec = :durationSec WHERE id = :audioId AND durationSec = 0")
     suspend fun updateDurationIfUnknown(audioId: String, durationSec: Int)
 
     @Query(
+        "UPDATE dhamma_audios SET localFilePath = :localFilePath, " +
+            "fileSizeBytes = CASE WHEN :fileSizeBytes > 0 THEN :fileSizeBytes ELSE fileSizeBytes END, " +
+            "fileHash = CASE WHEN :fileHash != '' THEN :fileHash ELSE fileHash END " +
+            "WHERE id = :id"
+    )
+    suspend fun updateMediaOfflineMetadata(id: String, localFilePath: String, fileSizeBytes: Long, fileHash: String)
+
+    @Query("UPDATE dhamma_audios SET pageCount = :pageCount WHERE id = :id AND :pageCount > 0")
+    suspend fun updatePdfPageCount(id: String, pageCount: Int)
+
+    @Query(
+        "UPDATE dhamma_audios SET available = :available, " +
+            "fileSizeBytes = CASE WHEN :fileSizeBytes > 0 THEN :fileSizeBytes ELSE fileSizeBytes END " +
+            "WHERE id = :id"
+    )
+    suspend fun updateMediaAvailability(id: String, available: Boolean, fileSizeBytes: Long)
+
+    @Query(
         "SELECT * FROM dhamma_audios " +
             "WHERE sourceId NOT LIKE '%-en' " +
+            "AND mediaType = :mediaType " +
+            "AND available = 1 " +
             "AND (:categoryId = 'all' OR categoryId = :categoryId) " +
             "AND (:q = '' OR searchBlob LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR sayadawName LIKE '%' || :q || '%') " +
             "ORDER BY " +
@@ -457,20 +509,23 @@ interface CatalogDao {
         q: String,
         sort: String,
         limit: Int,
-        offset: Int
+        offset: Int,
+        mediaType: String = "AUDIO"
     ): List<DhammaAudioEntity>
 
     @Query(
         "SELECT COUNT(*) FROM dhamma_audios " +
             "WHERE sourceId NOT LIKE '%-en' " +
+            "AND mediaType = :mediaType " +
+            "AND available = 1 " +
             "AND (:categoryId = 'all' OR categoryId = :categoryId) " +
             "AND (:q = '' OR searchBlob LIKE '%' || :q || '%' OR title LIKE '%' || :q || '%' OR sayadawName LIKE '%' || :q || '%')"
     )
-    suspend fun countQueryAudios(categoryId: String, q: String): Int
+    suspend fun countQueryAudios(categoryId: String, q: String, mediaType: String = "AUDIO"): Int
 
     @Query(
         "SELECT COUNT(*) FROM dhamma_audios " +
-            "WHERE sourceId NOT LIKE '%-en' AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%')"
+            "WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%')"
     )
     suspend fun countKeywordMatches(keyword: String): Int
 
@@ -481,7 +536,7 @@ interface CatalogDao {
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :ratana || '%' OR title LIKE '%' || :ratana || '%' THEN 1 ELSE 0 END), 0) AS ratanaCount, " +
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :metta || '%' OR title LIKE '%' || :metta || '%' THEN 1 ELSE 0 END), 0) AS mettaCount, " +
             "COALESCE(SUM(CASE WHEN searchBlob LIKE '%' || :dhammacakka || '%' OR title LIKE '%' || :dhammacakka || '%' THEN 1 ELSE 0 END), 0) AS dhammacakkaCount " +
-            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'"
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1"
     )
     suspend fun countHomeSuttasSinglePass(
         paritta: String,
@@ -493,14 +548,14 @@ interface CatalogDao {
 
     @Query(
         "SELECT * FROM dhamma_audios " +
-            "WHERE sourceId NOT LIKE '%-en' AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%') " +
+            "WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%') " +
             "ORDER BY publishedDate DESC LIMIT :limit"
     )
     suspend fun searchByKeyword(keyword: String, limit: Int = 20): List<DhammaAudioEntity>
 
     @Query(
-        "SELECT COUNT(*) || ':' || COALESCE(MAX(publishedDate), 0) || ':' || COALESCE(SUM(LENGTH(title)), 0) " +
-            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en'"
+        "SELECT COUNT(*) || ':' || COALESCE(MAX(publishedDate), 0) || ':' || COALESCE(SUM(LENGTH(title)), 0) || ':' || COALESCE(SUM(LENGTH(mediaType)), 0) " +
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1"
     )
     suspend fun getAudioIndexSignature(): String?
 
@@ -510,8 +565,8 @@ interface CatalogDao {
     suspend fun getSayadawIndexSignature(): String?
 
     @Query(
-        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate " +
-            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' ORDER BY publishedDate DESC"
+        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1 ORDER BY publishedDate DESC"
     )
     suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
 
@@ -585,6 +640,21 @@ interface DownloadDao {
         error: String?
     )
 
+    @Query(
+        "UPDATE downloads SET status = 'completed', progress = 100, bytesDownloaded = :size, totalBytes = :size, " +
+            "localFilePath = :localPath, " +
+            "fileHash = CASE WHEN :fileHash != '' THEN :fileHash ELSE fileHash END, " +
+            "pageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE pageCount END, " +
+            "errorMessage = NULL WHERE audioId = :audioId"
+    )
+    suspend fun updateCompletedMetadata(
+        audioId: String,
+        localPath: String,
+        size: Long,
+        fileHash: String,
+        pageCount: Int
+    )
+
     @Query("UPDATE downloads SET status = 'paused' WHERE status = 'downloading'")
     suspend fun pauseAllActive()
 
@@ -597,7 +667,7 @@ interface DownloadDao {
 
 @Dao
 interface PlaybackProgressDao {
-    @Query("SELECT * FROM playback_progress WHERE completed = 0 AND positionSec > 5 ORDER BY updatedAt DESC LIMIT 1")
+    @Query("SELECT * FROM playback_progress WHERE mediaType = 'AUDIO' AND completed = 0 AND positionSec > 5 ORDER BY updatedAt DESC LIMIT 1")
     fun observeContinueListening(): Flow<PlaybackProgressEntity?>
 
     @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC LIMIT 20")
@@ -793,7 +863,7 @@ interface AdminAccountDao {
         EventVerificationEntity::class,
         DiscoveryLogEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class DhammaDatabase : RoomDatabase() {
@@ -1001,6 +1071,67 @@ abstract class DhammaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                fun existingColumns(table: String): Set<String> {
+                    val cols = HashSet<String>()
+                    db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                        val nameIdx = cursor.getColumnIndex("name")
+                        while (cursor.moveToNext()) {
+                            if (nameIdx >= 0) cols.add(cursor.getString(nameIdx))
+                        }
+                    }
+                    return cols
+                }
+
+                val audioCols = existingColumns("dhamma_audios")
+                if ("mediaType" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `mediaType` TEXT NOT NULL DEFAULT 'AUDIO'")
+                }
+                if ("fileSizeBytes" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `fileSizeBytes` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("pageCount" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `pageCount` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("localFilePath" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `localFilePath` TEXT NOT NULL DEFAULT ''")
+                }
+                if ("fileHash" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `fileHash` TEXT NOT NULL DEFAULT ''")
+                }
+                if ("available" !in audioCols) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `available` INTEGER NOT NULL DEFAULT 1")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_mediaType` ON `dhamma_audios` (`mediaType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_sayadawId_mediaType` ON `dhamma_audios` (`sayadawId`, `mediaType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dhamma_audios_fileHash` ON `dhamma_audios` (`fileHash`)")
+
+                val downloadCols = existingColumns("downloads")
+                if ("mediaType" !in downloadCols) {
+                    db.execSQL("ALTER TABLE `downloads` ADD COLUMN `mediaType` TEXT NOT NULL DEFAULT 'AUDIO'")
+                }
+                if ("pageCount" !in downloadCols) {
+                    db.execSQL("ALTER TABLE `downloads` ADD COLUMN `pageCount` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("fileHash" !in downloadCols) {
+                    db.execSQL("ALTER TABLE `downloads` ADD COLUMN `fileHash` TEXT NOT NULL DEFAULT ''")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_downloads_mediaType_status` ON `downloads` (`mediaType`, `status`)")
+
+                val progressCols = existingColumns("playback_progress")
+                if ("mediaType" !in progressCols) {
+                    db.execSQL("ALTER TABLE `playback_progress` ADD COLUMN `mediaType` TEXT NOT NULL DEFAULT 'AUDIO'")
+                }
+                if ("lastReadPage" !in progressCols) {
+                    db.execSQL("ALTER TABLE `playback_progress` ADD COLUMN `lastReadPage` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("totalPages" !in progressCols) {
+                    db.execSQL("ALTER TABLE `playback_progress` ADD COLUMN `totalPages` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
         fun getInstance(context: Context): DhammaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -1009,7 +1140,7 @@ abstract class DhammaDatabase : RoomDatabase() {
                     "dhamma_audio_pro.db"
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

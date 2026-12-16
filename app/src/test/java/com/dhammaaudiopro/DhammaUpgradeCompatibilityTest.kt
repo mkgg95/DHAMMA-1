@@ -39,11 +39,11 @@ class DhammaUpgradeCompatibilityTest {
 
         val upgradedDb = Room.databaseBuilder(context, DhammaDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6)
+            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6, DhammaDatabase.MIGRATION_6_7)
             .build()
 
         try {
-            assertEquals(6, upgradedDb.openHelper.writableDatabase.version)
+            assertEquals(7, upgradedDb.openHelper.writableDatabase.version)
             val favs = upgradedDb.favoriteDao().getAllOnce()
             assertEquals(1, favs.size)
             assertEquals("မဟာသတိပဋ္ဌာန်", favs.first().title)
@@ -150,11 +150,11 @@ class DhammaUpgradeCompatibilityTest {
 
         val upgradedDb = Room.databaseBuilder(context, DhammaDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6)
+            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6, DhammaDatabase.MIGRATION_6_7)
             .build()
 
         try {
-            assertEquals(6, upgradedDb.openHelper.writableDatabase.version)
+            assertEquals(7, upgradedDb.openHelper.writableDatabase.version)
             val verified = upgradedDb.dhammaEventDao().observeVerifiedEvents().first()
             assertEquals(1, verified.size)
             assertEquals("legacy-v5-evt", verified.first().id)

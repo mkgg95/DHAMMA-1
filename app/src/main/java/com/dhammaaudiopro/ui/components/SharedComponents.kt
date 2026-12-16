@@ -51,12 +51,14 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -110,6 +112,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
@@ -1897,6 +1900,27 @@ fun AudioTrackRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (audio.mediaType != DhammaMediaType.AUDIO) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (audio.mediaType == DhammaMediaType.VIDEO) DeepTealPrimary.copy(alpha = 0.14f) else WarmGoldSoft.copy(alpha = 0.28f),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (audio.mediaType == DhammaMediaType.VIDEO) DeepTealPrimary.copy(alpha = 0.35f) else WarmGoldAccent.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Text(
+                            text = if (audio.mediaType == DhammaMediaType.VIDEO) "ဗီဒီယို" else "PDF",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (audio.mediaType == DhammaMediaType.VIDEO) DeepTealPrimary else InkCharcoal,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 if (audio.categoryName.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -1915,7 +1939,11 @@ fun AudioTrackRow(
                     }
                 }
                 val formatOrDuration = buildString {
-                    if (audio.durationSec > 0) append(formatTimeSec(audio.durationSec))
+                    if (audio.mediaType == DhammaMediaType.PDF && audio.pageCount > 0) {
+                        append("${formatNumber(audio.pageCount)} မျက်နှာ")
+                    } else if (audio.durationSec > 0) {
+                        append(formatTimeSec(audio.durationSec))
+                    }
                     if (audio.format.isNotBlank()) {
                         if (isNotEmpty()) append(" · ")
                         append(audio.format)
@@ -1926,7 +1954,7 @@ fun AudioTrackRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        if (audio.durationSec > 0) {
+                        if (audio.durationSec > 0 && audio.mediaType != DhammaMediaType.PDF) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
@@ -2153,4 +2181,526 @@ fun AddToPlaylistDialog(
             }
         }
     )
+}
+
+@Composable
+fun VideoMediaCard(
+    item: DhammaAudio,
+    isFavorite: Boolean,
+    downloadRecord: DownloadRecord? = null,
+    onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isOfflineReady = downloadRecord?.status == "completed" ||
+        (!item.localFilePath.isNullOrBlank())
+    val status = downloadRecord?.status
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(12.dp)
+            .testTag("video_card_${item.id}"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(176.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+        ) {
+            DhammaCoverImage(
+                categoryId = item.categoryId,
+                customUrl = item.coverUrl,
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(14.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.14f),
+                                Color.Black.copy(alpha = 0.08f),
+                                Color.Black.copy(alpha = 0.56f)
+                            )
+                        )
+                    )
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = DeepTealPrimary.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SmartDisplay,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = item.format.ifBlank { "VIDEO" },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+            }
+            if (isOfflineReady) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = EmeraldDoneBg,
+                    border = BorderStroke(0.8.dp, EmeraldDone.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = "Offline",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = EmeraldDone,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            DhammaPlayOrb(
+                onClick = onOpen,
+                icon = Icons.Rounded.PlayArrow,
+                contentDescription = "ဗီဒီယို ဖွင့်ရန်",
+                size = 50.dp,
+                iconSize = 26.dp,
+                useEmeraldHighlight = true,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            val durationOrSize = buildString {
+                if (item.durationSec > 0) append(formatTimeSec(item.durationSec))
+                val sizeVal = downloadRecord?.totalBytes?.takeIf { it > 0L } ?: item.fileSizeBytes
+                if (sizeVal > 0L) {
+                    if (isNotEmpty()) append(" · ")
+                    append(formatBytes(sizeVal))
+                }
+            }
+            if (durationOrSize.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = durationOrSize,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    tint = EmeraldAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = item.teacherName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (item.categoryName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SecondaryCapBottom.copy(alpha = 0.72f),
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                    ) {
+                        Text(
+                            text = item.categoryName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (status == "downloading") {
+                    Text(
+                        text = "ဒေါင်းလုဒ် ${downloadRecord.progress}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        when (status) {
+                            "downloading" -> onCancelDownload()
+                            "completed" -> Unit
+                            else -> onDownload()
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("download_${item.id}")
+                ) {
+                    when (status) {
+                        "completed" -> Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldDoneBg)
+                                .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Offline သိမ်းပြီး",
+                                tint = EmeraldDone,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        "downloading" -> Text(
+                            text = "${downloadRecord.progress}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        "failed" -> Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "ပြန်လည် Download လုပ်ရန်",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Offline Download",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("fav_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "အကြိုက်ဆုံး",
+                        tint = if (isFavorite) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PdfMediaCard(
+    item: DhammaAudio,
+    isFavorite: Boolean,
+    downloadRecord: DownloadRecord? = null,
+    onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isOfflineReady = downloadRecord?.status == "completed" ||
+        (!item.localFilePath.isNullOrBlank())
+    val status = downloadRecord?.status
+    val totalPages = downloadRecord?.pageCount?.takeIf { it > 0 } ?: item.pageCount
+    val sizeBytes = downloadRecord?.totalBytes?.takeIf { it > 0L } ?: item.fileSizeBytes
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 8.dp)
+            .testTag("pdf_card_${item.id}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(86.dp)
+                    .shadow(3.dp, RoundedCornerShape(12.dp), clip = false)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, WarmGoldAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .background(CreamParchment),
+                contentAlignment = Alignment.Center
+            ) {
+                DhammaCoverImage(
+                    categoryId = item.categoryId,
+                    customUrl = item.coverUrl,
+                    contentDescription = item.title,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f))
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = DangerCrimson.copy(alpha = 0.92f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                ) {
+                    Text(
+                        text = "PDF",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                    contentDescription = "စာအုပ် ဖတ်ရန်",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .align(Alignment.Center)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = EmeraldAccent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = item.teacherName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val metaParts = buildString {
+                    if (totalPages > 0) append("${formatNumber(totalPages)} မျက်နှာ")
+                    if (sizeBytes > 0L) {
+                        if (isNotEmpty()) append(" · ")
+                        append(formatBytes(sizeBytes))
+                    }
+                    if (isEmpty()) append("PDF စာအုပ်")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        tint = DangerCrimson,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = metaParts,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (item.categoryName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SecondaryCapBottom.copy(alpha = 0.72f),
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = item.categoryName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (isOfflineReady) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = EmeraldDoneBg,
+                        border = BorderStroke(0.8.dp, EmeraldDone.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "Offline",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = EmeraldDone,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = DeepTealPrimary.copy(alpha = 0.12f),
+                    border = BorderStroke(0.8.dp, DeepTealPrimary.copy(alpha = 0.30f))
+                ) {
+                    Text(
+                        text = "ဖတ်ရန်",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = DeepTealPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        when (status) {
+                            "downloading" -> onCancelDownload()
+                            "completed" -> Unit
+                            else -> onDownload()
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("download_${item.id}")
+                ) {
+                    when (status) {
+                        "completed" -> Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldDoneBg)
+                                .border(1.dp, EmeraldDone.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Offline သိမ်းပြီး",
+                                tint = EmeraldDone,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        "downloading" -> Text(
+                            text = "${downloadRecord.progress}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        "failed" -> Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "ပြန်လည် Download လုပ်ရန်",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Offline Download",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("fav_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "အကြိုက်ဆုံး",
+                        tint = if (isFavorite) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
 }

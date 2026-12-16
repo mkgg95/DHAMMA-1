@@ -556,10 +556,10 @@ class DhammaDisplayLightModeAdminTest {
     }
 
     @Test
-    fun splashScreen_displaysBrandTitleAndAutoFinishes_whileLauncherIconUnchanged() {
+    fun splashScreen_usesAppIconAndAutoFinishes_whileLauncherIconUnchanged() {
         val pkg = context.packageName
         val res = context.resources
-        assertTrue(res.getIdentifier("ic_splash_dhamma_emblem", "drawable", pkg) != 0)
+        assertTrue(res.getIdentifier("dhamma_launcher_logo", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_foreground", "drawable", pkg) != 0)
         assertTrue(res.getIdentifier("ic_launcher_background", "drawable", pkg) != 0)
 
@@ -599,14 +599,14 @@ class DhammaDisplayLightModeAdminTest {
     }
 
     @Test
-    fun glassBottomNavBar_rendersAllFiveTabsWithCenterHomeOrb() {
+    fun glassBottomNavBar_rendersAllFiveTabsEvenlyWithHomeFirst() {
         DhammaViewModel.skipAutoSyncForTesting = true
         val mainController = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup()
         try {
             val act = mainController.get()
             val vm = androidx.lifecycle.ViewModelProvider(act)[DhammaViewModel::class.java]
             // Advance past splash auto-dismiss
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1600, TimeUnit.MILLISECONDS)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1500, TimeUnit.MILLISECONDS)
 
             val contentView = act.window.decorView.findViewById<ViewGroup>(android.R.id.content)
             val root = checkNotNull(findRootSemantics(contentView))
@@ -620,7 +620,13 @@ class DhammaDisplayLightModeAdminTest {
             assertTrue(tags.contains("nav_tab_saved"))
             assertTrue(tags.contains("nav_tab_settings"))
 
+            val homeNode = nodes.first { it.config.getOrNull(SemanticsProperties.TestTag) == "nav_tab_home" }
             val dhammaTabNode = nodes.first { it.config.getOrNull(SemanticsProperties.TestTag) == "nav_tab_dhamma" }
+            val settingsNode = nodes.first { it.config.getOrNull(SemanticsProperties.TestTag) == "nav_tab_settings" }
+            assertTrue("Home tab stays in original leftmost slot", homeNode.boundsInRoot.left < dhammaTabNode.boundsInRoot.left)
+            assertTrue("Settings tab stays rightmost", dhammaTabNode.boundsInRoot.left < settingsNode.boundsInRoot.left)
+            assertEquals("Tabs align on same vertical baseline", homeNode.boundsInRoot.top, dhammaTabNode.boundsInRoot.top, 2f)
+
             dhammaTabNode.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
             assertEquals(AppTab.DHAMMA, vm.activeTab.value)

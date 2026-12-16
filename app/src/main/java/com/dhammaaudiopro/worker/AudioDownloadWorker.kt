@@ -1,11 +1,15 @@
 package com.dhammaaudiopro.worker
 
 import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.dhammaaudiopro.data.local.DhammaDatabase
+import com.dhammaaudiopro.data.model.DhammaMediaType
+import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -13,12 +17,14 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /**
- * WorkManager worker for persistent, verified offline Dhamma audio downloads inside
- * `filesDir/dhamma_offline` with atomic `.part` HTTP Range resume and Room progress updates.
+ * WorkManager worker for persistent, verified offline Dhamma media downloads (Audio, Video, PDF)
+ * inside `filesDir/dhamma_offline` with atomic `.part` HTTP Range resume, magic-header checks,
+ * SHA-256 integrity hashing, PDF page detection, and Room progress updates.
  */
 class AudioDownloadWorker(
     appContext: Context,
@@ -31,7 +37,9 @@ class AudioDownloadWorker(
         val rawUrl = inputData.getString(KEY_REMOTE_URL)?.trim()
             ?: return Result.failure(workDataOf(KEY_ERROR to "MISSING_URL"))
 
-        val downloadDao = DhammaDatabase.getInstance(applicationContext).downloadDao()
+        val db = DhammaDatabase.getInstance(applicationContext)
+        val downloadDao = db.downloadDao()
+        val catalogDao = db.catalogDao()
 
         val upgraded = if (
             rawUrl.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
@@ -41,7 +49,8 @@ class AudioDownloadWorker(
         } else {
             rawUrl
         }
-        val remoteUrl = upgraded.replace(" ", "%20")
+        val remoteUrl = DhammaDownloadScraper.encodeAnyHttpsUrl(upgraded)
+            ?: upgraded.replace(" ", "%20")
         if (!remoteUrl.startsWith("https://", ignoreCase = true)) {
             downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "HTTPS URL မဟုတ်ပါ")
             return Result.failure(workDataOf(KEY_ERROR to "INVALID_URL_SCHEME"))
@@ -61,12 +70,36 @@ class AudioDownloadWorker(
         }
 
         val ext = detectExtension(remoteUrl)
+        val explicitType = inputData.getString(KEY_MEDIA_TYPE)?.let { DhammaMediaType.fromRaw(it) }
+        val mediaType = when {
+            ext == "pdf" -> DhammaMediaType.PDF
+            ext in VIDEO_EXTS -> DhammaMediaType.VIDEO
+            explicitType != null -> explicitType
+            else -> DhammaMediaType.AUDIO
+        }
+        val maxAllowedBytes = when (mediaType) {
+            DhammaMediaType.VIDEO -> MAX_VIDEO_DOWNLOAD_BYTES
+            DhammaMediaType.PDF -> MAX_PDF_DOWNLOAD_BYTES
+            DhammaMediaType.AUDIO -> MAX_AUDIO_DOWNLOAD_BYTES
+        }
+        val minValidBytes = when (mediaType) {
+            DhammaMediaType.PDF -> MIN_VALID_PDF_BYTES
+            DhammaMediaType.VIDEO -> MIN_VALID_AUDIO_BYTES
+            DhammaMediaType.AUDIO -> MIN_VALID_AUDIO_BYTES
+        }
+
         val finalFile = File(targetDir, "$safeId.$ext")
         val partFile = File(targetDir, "$safeId.$ext.part")
 
-        if (finalFile.exists() && finalFile.length() >= MIN_VALID_AUDIO_BYTES) {
+        if (finalFile.exists() && finalFile.length() >= minValidBytes) {
             val size = finalFile.length()
-            downloadDao.updateState(rawAudioId, "completed", 100, size, size, finalFile.absolutePath, null)
+            val hash = computeSha256(finalFile)
+            val pageCount = if (mediaType == DhammaMediaType.PDF) countPdfPagesSafe(finalFile) else 0
+            downloadDao.updateCompletedMetadata(rawAudioId, finalFile.absolutePath, size, hash, pageCount)
+            catalogDao.updateMediaOfflineMetadata(rawAudioId, finalFile.absolutePath, size, hash)
+            if (pageCount > 0) {
+                catalogDao.updatePdfPageCount(rawAudioId, pageCount)
+            }
             return Result.success(workDataOf(KEY_LOCAL_PATH to finalFile.absolutePath, KEY_BYTES to size))
         }
 
@@ -94,8 +127,6 @@ class AudioDownloadWorker(
                     return@withPermit Result.failure(workDataOf(KEY_ERROR to "HTTP_$code"))
                 }
                 if (code == 416) {
-                    // Range Not Satisfiable (stale .part file larger than remote size or server mismatch):
-                    // clear partial file so the retry downloads cleanly from byte 0.
                     partFile.delete()
                     downloadDao.updateState(rawAudioId, "downloading", 0, 0L, 0L, "", null)
                     return@withPermit Result.retry()
@@ -105,15 +136,25 @@ class AudioDownloadWorker(
                     return@withPermit Result.retry()
                 }
 
-                val contentType = (conn.contentType ?: "audio/mpeg").lowercase()
+                val defaultMime = when (mediaType) {
+                    DhammaMediaType.VIDEO -> "video/mp4"
+                    DhammaMediaType.PDF -> "application/pdf"
+                    DhammaMediaType.AUDIO -> "audio/mpeg"
+                }
+                val contentType = (conn.contentType ?: defaultMime).lowercase()
                 if (contentType.contains("text/html") ||
                     contentType.contains("application/json") ||
                     contentType.contains("text/plain") ||
                     contentType.contains("application/xml")
                 ) {
                     partFile.delete()
-                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အမျိုးအစား မမှန်ကန်ပါ")
-                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_TYPE"))
+                    val msg = when (mediaType) {
+                        DhammaMediaType.VIDEO -> "ဗီဒီယိုဖိုင်အမျိုးအစား မမှန်ကန်ပါ"
+                        DhammaMediaType.PDF -> "PDF စာအုပ်ဖိုင်အမျိုးအစား မမှန်ကန်ပါ"
+                        DhammaMediaType.AUDIO -> "အသံဖိုင်အမျိုးအစား မမှန်ကန်ပါ"
+                    }
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", msg)
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_MEDIA_TYPE"))
                 }
 
                 val contentLength = conn.contentLengthLong
@@ -123,7 +164,7 @@ class AudioDownloadWorker(
                     else -> -1L
                 }
 
-                if (expectedTotal > MAX_AUDIO_DOWNLOAD_BYTES) {
+                if (expectedTotal > maxAllowedBytes) {
                     partFile.delete()
                     downloadDao.updateState(rawAudioId, "failed", 0, 0L, expectedTotal, "", "ဖိုင်အရွယ်အစား ကြီးမားလွန်းပါသည်")
                     return@withPermit Result.failure(workDataOf(KEY_ERROR to "FILE_TOO_LARGE"))
@@ -151,8 +192,8 @@ class AudioDownloadWorker(
                                 downloadDao.updateState(rawAudioId, "paused", pct, downloaded, expectedTotal.coerceAtLeast(0L), "", null)
                                 return@withPermit Result.retry()
                             }
-                            if (downloaded + read > MAX_AUDIO_DOWNLOAD_BYTES) {
-                                throw IOException("Audio file exceeds maximum allowed size")
+                            if (downloaded + read > maxAllowedBytes) {
+                                throw IOException("Media file exceeds maximum allowed size")
                             }
                             output.write(buffer, 0, read)
                             downloaded += read
@@ -174,20 +215,37 @@ class AudioDownloadWorker(
                 }
 
                 val actualSize = partFile.length()
-                if (actualSize < MIN_VALID_AUDIO_BYTES) {
+                if (actualSize < minValidBytes) {
                     partFile.delete()
-                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင် ပျက်စီးနေပါသည်")
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "ဖိုင် ပျက်စီးနေပါသည်")
                     return@withPermit Result.failure(workDataOf(KEY_ERROR to "EMPTY_OR_CORRUPT_FILE"))
                 }
                 if (expectedTotal > 0L && actualSize < expectedTotal) {
                     return@withPermit Result.retry()
                 }
 
-                val isExplicitAudioMime = contentType.startsWith("audio/") || contentType.contains("ogg")
-                if (!looksLikeValidAudioHeader(partFile) && !isExplicitAudioMime) {
+                val headerValid = when (mediaType) {
+                    DhammaMediaType.VIDEO -> {
+                        looksLikeValidVideoHeader(partFile) || contentType.startsWith("video/")
+                    }
+                    DhammaMediaType.PDF -> {
+                        looksLikeValidPdfHeader(partFile) || contentType.contains("application/pdf")
+                    }
+                    DhammaMediaType.AUDIO -> {
+                        looksLikeValidAudioHeader(partFile) ||
+                            contentType.startsWith("audio/") ||
+                            contentType.contains("ogg")
+                    }
+                }
+                if (!headerValid) {
                     partFile.delete()
-                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", "အသံဖိုင်အစစ် မဟုတ်ပါ")
-                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_AUDIO_HEADER"))
+                    val msg = when (mediaType) {
+                        DhammaMediaType.VIDEO -> "ဗီဒီယိုဖိုင်အစစ် မဟုတ်ပါ"
+                        DhammaMediaType.PDF -> "PDF စာအုပ်ဖိုင်အစစ် မဟုတ်ပါ"
+                        DhammaMediaType.AUDIO -> "အသံဖိုင်အစစ် မဟုတ်ပါ"
+                    }
+                    downloadDao.updateState(rawAudioId, "failed", 0, 0L, 0L, "", msg)
+                    return@withPermit Result.failure(workDataOf(KEY_ERROR to "INVALID_MEDIA_HEADER"))
                 }
 
                 if (finalFile.exists()) finalFile.delete()
@@ -196,7 +254,13 @@ class AudioDownloadWorker(
                     return@withPermit Result.failure(workDataOf(KEY_ERROR to "FILE_COMMIT_FAILED"))
                 }
 
-                downloadDao.updateState(rawAudioId, "completed", 100, actualSize, actualSize, finalFile.absolutePath, null)
+                val fileHash = computeSha256(finalFile)
+                val pageCount = if (mediaType == DhammaMediaType.PDF) countPdfPagesSafe(finalFile) else 0
+                downloadDao.updateCompletedMetadata(rawAudioId, finalFile.absolutePath, actualSize, fileHash, pageCount)
+                catalogDao.updateMediaOfflineMetadata(rawAudioId, finalFile.absolutePath, actualSize, fileHash)
+                if (pageCount > 0) {
+                    catalogDao.updatePdfPageCount(rawAudioId, pageCount)
+                }
                 Result.success(workDataOf(KEY_LOCAL_PATH to finalFile.absolutePath, KEY_BYTES to actualSize))
             } catch (e: Exception) {
                 if (runAttemptCount >= 2) {
@@ -216,7 +280,7 @@ class AudioDownloadWorker(
         repeat(5) {
             val parsedUri = URI(currentUrl)
             if (!parsedUri.scheme.equals("https", ignoreCase = true) || parsedUri.host.isNullOrBlank()) {
-                throw IOException("Non-HTTPS audio URL blocked")
+                throw IOException("Non-HTTPS media URL blocked")
             }
             val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
@@ -241,7 +305,9 @@ class AudioDownloadWorker(
                 ) {
                     "https://" + resolved.substringAfter("://")
                 } else resolved
-                val nextUri = runCatching { URI(upgraded.replace(" ", "%20")) }.getOrNull()
+                val encodedNext = DhammaDownloadScraper.encodeAnyHttpsUrl(upgraded)
+                    ?: upgraded.replace(" ", "%20")
+                val nextUri = runCatching { URI(encodedNext) }.getOrNull()
                 if (nextUri == null || !nextUri.scheme.equals("https", ignoreCase = true) || nextUri.host.isNullOrBlank()) {
                     throw IOException("Unsafe redirect URL blocked")
                 }
@@ -256,6 +322,11 @@ class AudioDownloadWorker(
     private fun detectExtension(url: String): String {
         val clean = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
+            clean.endsWith(".pdf") -> "pdf"
+            clean.endsWith(".mp4") -> "mp4"
+            clean.endsWith(".m4v") -> "m4v"
+            clean.endsWith(".webm") -> "webm"
+            clean.endsWith(".mkv") -> "mkv"
             clean.endsWith(".m4a") -> "m4a"
             clean.endsWith(".aac") -> "aac"
             clean.endsWith(".wav") -> "wav"
@@ -265,44 +336,117 @@ class AudioDownloadWorker(
         }
     }
 
-    private fun looksLikeValidAudioHeader(file: File): Boolean {
-        val head = ByteArray(16)
-        val count = try {
-            file.inputStream().use { it.read(head) }
-        } catch (_: Exception) {
-            return false
-        }
-        if (count < 4) return false
-        val ascii = String(head, 0, count, Charsets.US_ASCII).trimStart().lowercase()
-        if (ascii.startsWith("<!doctype") || ascii.startsWith("<html") || ascii.startsWith("<?xml") || ascii.startsWith("{")) {
-            return false
-        }
-        val b0 = head[0].toInt() and 0xFF
-        val b1 = head[1].toInt() and 0xFF
-        val b2 = head[2].toInt() and 0xFF
-        val b3 = head[3].toInt() and 0xFF
-        if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return true
-        if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return true
-        if (b0 == 0x4F && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return true
-        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true
-        if (b0 == 0x66 && b1 == 0x4C && b2 == 0x61 && b3 == 0x43) return true
-        if (count >= 8 && head[4].toInt() == 0x66 && head[5].toInt() == 0x74 && head[6].toInt() == 0x79 && head[7].toInt() == 0x70) {
-            return true
-        }
-        return false
+    private fun computeSha256(file: File): String {
+        return runCatching {
+            val md = MessageDigest.getInstance("SHA-256")
+            BufferedInputStream(file.inputStream(), IO_BUFFER_BYTES).use { input ->
+                val buf = ByteArray(IO_BUFFER_BYTES)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    md.update(buf, 0, read)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
+    }
+
+    private fun countPdfPagesSafe(file: File): Int {
+        return runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    renderer.pageCount
+                }
+            }
+        }.getOrDefault(0)
     }
 
     companion object {
         const val KEY_AUDIO_ID = "audio_id"
         const val KEY_REMOTE_URL = "remote_url"
+        const val KEY_MEDIA_TYPE = "media_type"
         const val KEY_BYTES = "bytes_downloaded"
         const val KEY_LOCAL_PATH = "local_path"
         const val KEY_ERROR = "error"
         private const val MIN_FREE_BYTES = 100L * 1024L * 1024L
         private const val SAFETY_BUFFER_BYTES = 32L * 1024L * 1024L
         private const val MAX_AUDIO_DOWNLOAD_BYTES = 512L * 1024L * 1024L
+        private const val MAX_PDF_DOWNLOAD_BYTES = 300L * 1024L * 1024L
+        private const val MAX_VIDEO_DOWNLOAD_BYTES = 2L * 1024L * 1024L * 1024L
         private const val MIN_VALID_AUDIO_BYTES = 1024L
+        private const val MIN_VALID_PDF_BYTES = 128L
         private const val IO_BUFFER_BYTES = 32 * 1024
+        private val VIDEO_EXTS = setOf("mp4", "m4v", "webm", "mkv")
         private val downloadSemaphore = Semaphore(2)
+
+        internal fun looksLikeValidAudioHeader(file: File): Boolean {
+            val head = ByteArray(16)
+            val count = try {
+                file.inputStream().use { it.read(head) }
+            } catch (_: Exception) {
+                return false
+            }
+            if (count < 4) return false
+            val ascii = String(head, 0, count, Charsets.US_ASCII).trimStart().lowercase()
+            if (ascii.startsWith("<!doctype") || ascii.startsWith("<html") || ascii.startsWith("<?xml") || ascii.startsWith("{")) {
+                return false
+            }
+            val b0 = head[0].toInt() and 0xFF
+            val b1 = head[1].toInt() and 0xFF
+            val b2 = head[2].toInt() and 0xFF
+            val b3 = head[3].toInt() and 0xFF
+            if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return true
+            if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return true
+            if (b0 == 0x4F && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return true
+            if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true
+            if (b0 == 0x66 && b1 == 0x4C && b2 == 0x61 && b3 == 0x43) return true
+            if (count >= 8 && head[4].toInt() == 0x66 && head[5].toInt() == 0x74 && head[6].toInt() == 0x79 && head[7].toInt() == 0x70) {
+                return true
+            }
+            return false
+        }
+
+        internal fun looksLikeValidVideoHeader(file: File): Boolean {
+            val head = ByteArray(16)
+            val count = try {
+                file.inputStream().use { it.read(head) }
+            } catch (_: Exception) {
+                return false
+            }
+            if (count < 4) return false
+            val ascii = String(head, 0, count, Charsets.US_ASCII).trimStart().lowercase()
+            if (ascii.startsWith("<!doctype") || ascii.startsWith("<html") || ascii.startsWith("<?xml") || ascii.startsWith("{")) {
+                return false
+            }
+            val b0 = head[0].toInt() and 0xFF
+            val b1 = head[1].toInt() and 0xFF
+            val b2 = head[2].toInt() and 0xFF
+            val b3 = head[3].toInt() and 0xFF
+            // ISO BMFF / MP4 / M4V ("ftyp" at offset 4)
+            if (count >= 8 && head[4].toInt() == 0x66 && head[5].toInt() == 0x74 && head[6].toInt() == 0x79 && head[7].toInt() == 0x70) {
+                return true
+            }
+            // EBML (WebM / MKV)
+            if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3) {
+                return true
+            }
+            // RIFF (AVI)
+            if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) {
+                return true
+            }
+            return false
+        }
+
+        internal fun looksLikeValidPdfHeader(file: File): Boolean {
+            val head = ByteArray(32)
+            val count = try {
+                file.inputStream().use { it.read(head) }
+            } catch (_: Exception) {
+                return false
+            }
+            if (count < 5) return false
+            val text = String(head, 0, count, Charsets.ISO_8859_1)
+                .trimStart('\uFEFF', '\r', '\n', ' ', '\t')
+            return text.startsWith("%PDF-")
+        }
     }
 }

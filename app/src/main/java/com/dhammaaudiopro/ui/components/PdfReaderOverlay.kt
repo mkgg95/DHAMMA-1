@@ -1,0 +1,786 @@
+package com.dhammaaudiopro.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
+import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
+import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
+import com.dhammaaudiopro.ui.theme.CardCoolWhite
+import com.dhammaaudiopro.ui.theme.DeepTealPrimary
+import com.dhammaaudiopro.ui.theme.EmeraldDone
+import com.dhammaaudiopro.ui.theme.HairlineTeal
+import com.dhammaaudiopro.ui.theme.InkCharcoal
+import com.dhammaaudiopro.ui.theme.LightGoldAccent
+import com.dhammaaudiopro.ui.theme.MistSurface
+import com.dhammaaudiopro.ui.theme.MistSurfaceLow
+import com.dhammaaudiopro.ui.theme.SlateSecondary
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+private sealed interface PdfLoadState {
+    data class Loading(val progressPct: Int, val label: String) : PdfLoadState
+    data class Ready(
+        val renderer: PdfRenderer,
+        val pfd: ParcelFileDescriptor,
+        val totalPages: Int,
+        val isOffline: Boolean
+    ) : PdfLoadState
+    data class Error(val message: String) : PdfLoadState
+}
+
+@Composable
+fun PdfReaderOverlay(
+    item: DhammaAudio,
+    initialPage: Int,
+    offlineFilePath: String?,
+    downloadRecord: DownloadRecord?,
+    isFavorite: Boolean,
+    onPageProgress: (page1Based: Int, totalPages: Int) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onStartDownload: () -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val latestSaveProgress by rememberUpdatedState(onPageProgress)
+    val latestOnClose by rememberUpdatedState(onClose)
+
+    var retryNonce by remember(item.id) { mutableIntStateOf(0) }
+    var loadState by remember(item.id, offlineFilePath, retryNonce) {
+        mutableStateOf<PdfLoadState>(PdfLoadState.Loading(0, "PDF စာအုပ် ပြင်ဆင်နေပါသည်..."))
+    }
+    var currentPage1Based by remember(item.id) { mutableIntStateOf(initialPage.coerceAtLeast(1)) }
+    var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
+    var showJumpDialog by remember(item.id) { mutableStateOf(false) }
+
+    val renderMutex = remember(item.id, offlineFilePath, retryNonce) { Mutex() }
+    val bitmapCache = remember(item.id, offlineFilePath, retryNonce) {
+        object : LruCache<String, Bitmap>(6) {
+            override fun entryRemoved(evicted: Boolean, key: String?, oldValue: Bitmap?, newValue: Bitmap?) {
+                if (evicted && oldValue != null && !oldValue.isRecycled && oldValue !== newValue) {
+                    oldValue.recycle()
+                }
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val horizontalScrollState = rememberScrollState()
+
+    // Open offline file or stream HTTPS PDF to internal cache on IO
+    LaunchedEffect(item.id, offlineFilePath, retryNonce) {
+        loadState = PdfLoadState.Loading(0, "PDF စာအုပ် ဖွင့်နေပါသည်...")
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val safeId = item.id.replace(Regex("[^a-zA-Z0-9_-]"), "").ifBlank { "book" }
+                val localOffline = offlineFilePath?.takeIf { it.isNotBlank() }?.let { File(it) }
+                    ?.takeIf { it.exists() && it.length() >= 128L }
+
+                val (pdfFile, usingOffline) = if (localOffline != null) {
+                    if (!hasValidPdfMagic(localOffline)) {
+                        throw IOException("Offline PDF ဖိုင် ပျက်စီးနေပါသည်")
+                    }
+                    localOffline to true
+                } else {
+                    val cacheDir = File(context.cacheDir, "dhamma_pdf_cache").apply { mkdirs() }
+                    val cachedFile = File(cacheDir, "$safeId.pdf")
+                    if (cachedFile.exists() && cachedFile.length() >= 128L && hasValidPdfMagic(cachedFile)) {
+                        cachedFile to false
+                    } else {
+                        cachedFile.delete()
+                        val remoteUrl = DhammaWebsiteApi.normalizeAudioStreamUrl(item.audioUrl)
+                        downloadPdfToCache(remoteUrl, cachedFile) { pct ->
+                            scope.launch(Dispatchers.Main.immediate) {
+                                if (loadState is PdfLoadState.Loading) {
+                                    loadState = PdfLoadState.Loading(
+                                        progressPct = pct,
+                                        label = if (pct > 0) "PDF ဖိုင် ရယူနေပါသည် ($pct%)" else "PDF ဖိုင် ချိတ်ဆက်နေပါသည်..."
+                                    )
+                                }
+                            }
+                        }
+                        cachedFile to false
+                    }
+                }
+
+                val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    val renderer = PdfRenderer(pfd)
+                    if (renderer.pageCount <= 0) {
+                        renderer.close()
+                        pfd.close()
+                        throw IOException("PDF စာမျက်နှာ မတွေ့ရှိပါ")
+                    }
+                    PdfLoadState.Ready(
+                        renderer = renderer,
+                        pfd = pfd,
+                        totalPages = renderer.pageCount,
+                        isOffline = usingOffline
+                    )
+                } catch (e: Exception) {
+                    runCatching { pfd.close() }
+                    throw e
+                }
+            }
+        }
+        loadState = result.fold(
+            onSuccess = { it },
+            onFailure = { err ->
+                PdfLoadState.Error(
+                    err.message?.takeIf { it.isNotBlank() }
+                        ?: "PDF စာအုပ် ဖွင့်၍ မရပါ — ကွန်ရက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ"
+                )
+            }
+        )
+    }
+
+    // Release PdfRenderer, PFD, and recycled bitmaps when closed or reloaded
+    DisposableEffect(loadState) {
+        val ready = loadState as? PdfLoadState.Ready
+        onDispose {
+            val page = currentPage1Based
+            val total = ready?.totalPages ?: item.pageCount
+            if (total > 0) {
+                latestSaveProgress(page.coerceIn(1, total), total)
+            }
+            bitmapCache.evictAll()
+            if (ready != null) {
+                runCatching { ready.renderer.close() }
+                runCatching { ready.pfd.close() }
+            }
+        }
+    }
+
+    // Restore initial read page once Ready
+    LaunchedEffect(loadState) {
+        val ready = loadState as? PdfLoadState.Ready ?: return@LaunchedEffect
+        val targetIndex = (initialPage - 1).coerceIn(0, ready.totalPages - 1)
+        currentPage1Based = targetIndex + 1
+        if (targetIndex > 0) {
+            listState.scrollToItem(targetIndex)
+        }
+        latestSaveProgress(targetIndex + 1, ready.totalPages)
+    }
+
+    // Track current visible page continuously and persist
+    LaunchedEffect(loadState, listState) {
+        val ready = loadState as? PdfLoadState.Ready ?: return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex + 1 }
+            .distinctUntilChanged()
+            .collect { page1 ->
+                val clamped = page1.coerceIn(1, ready.totalPages)
+                currentPage1Based = clamped
+                latestSaveProgress(clamped, ready.totalPages)
+            }
+    }
+
+    BackHandler {
+        val ready = loadState as? PdfLoadState.Ready
+        if (ready != null) {
+            latestSaveProgress(currentPage1Based.coerceIn(1, ready.totalPages), ready.totalPages)
+        }
+        latestOnClose()
+    }
+
+    val displayTitle = remember(item.title, item.section, item.categoryName) {
+        DhammaDisplayFormatter.formatAudioTitle(item.title, item.section, item.categoryName)
+    }
+    val displayTeacher = remember(item.teacherName) {
+        DhammaDisplayFormatter.formatSayadawName(item.teacherName)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MistSurfaceLow)
+            .testTag("pdf_reader_overlay")
+    ) {
+        // Light Sanctuary Top Reader Toolbar
+        Surface(
+            color = CardCoolWhite,
+            shadowElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.statusBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { latestOnClose() },
+                        modifier = Modifier.testTag("pdf_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "ပြန်ထွက်မည်",
+                            tint = InkCharcoal
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = InkCharcoal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = displayTeacher,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SlateSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { zoomScale = (zoomScale - 0.25f).coerceIn(1f, 3f) },
+                        enabled = zoomScale > 1f,
+                        modifier = Modifier.testTag("pdf_zoom_out_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomOut,
+                            contentDescription = "ချုံ့မည်",
+                            tint = if (zoomScale > 1f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
+                        )
+                    }
+
+                    Text(
+                        text = "${(zoomScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DeepTealPrimary
+                    )
+
+                    IconButton(
+                        onClick = { zoomScale = (zoomScale + 0.25f).coerceIn(1f, 3f) },
+                        enabled = zoomScale < 3f,
+                        modifier = Modifier.testTag("pdf_zoom_in_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomIn,
+                            contentDescription = "ချဲ့မည်",
+                            tint = if (zoomScale < 3f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("pdf_favorite_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "နှစ်သက်ရာ",
+                            tint = if (isFavorite) LightGoldAccent else InkCharcoal
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onStartDownload,
+                        modifier = Modifier.testTag("pdf_download_button")
+                    ) {
+                        val isSaved = !offlineFilePath.isNullOrBlank() || downloadRecord?.status == "completed"
+                        val isDownloading = downloadRecord?.status == "downloading"
+                        when {
+                            isSaved -> Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Offline သိမ်းဆည်းပြီး",
+                                tint = EmeraldDone
+                            )
+                            isDownloading -> Text(
+                                text = "${downloadRecord?.progress ?: 0}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = DeepTealPrimary
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Offline သိမ်းမည်",
+                                tint = DeepTealPrimary
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = HairlineTeal)
+            }
+        }
+
+        // Main Reader Content
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when (val st = loadState) {
+                is PdfLoadState.Loading -> {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(24.dp)
+                            .testTag("pdf_loading_state"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = DeepTealPrimary)
+                        Text(
+                            text = st.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkCharcoal
+                        )
+                        if (st.progressPct > 0) {
+                            LinearProgressIndicator(
+                                progress = { (st.progressPct / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.width(220.dp),
+                                color = DeepTealPrimary
+                            )
+                        }
+                    }
+                }
+
+                is PdfLoadState.Error -> {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(28.dp)
+                            .testTag("pdf_error_state"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = LightGoldAccent,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = st.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkCharcoal
+                        )
+                        Button(
+                            onClick = { retryNonce += 1 },
+                            colors = ButtonDefaults.buttonColors(containerColor = DeepTealPrimary),
+                            modifier = Modifier.testTag("pdf_retry_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ပြန်ကြိုးစားမည်")
+                        }
+                    }
+                }
+
+                is PdfLoadState.Ready -> {
+                    val density = LocalDensity.current
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(st.totalPages) {
+                                detectTransformGestures { _, _, zoom, _ ->
+                                    if (zoom != 1f) {
+                                        zoomScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                                    }
+                                }
+                            }
+                    ) {
+                        val baseWidthDp = (maxWidth - 24.dp).coerceAtLeast(220.dp)
+                        val zoomedWidthDp = baseWidthDp * zoomScale
+                        val targetWidthPx = with(density) { zoomedWidthDp.toPx().roundToInt() }
+                            .coerceIn(480, 2200)
+                        val scrollModifier = if (zoomScale > 1.02f) {
+                            Modifier.horizontalScroll(horizontalScrollState)
+                        } else {
+                            Modifier
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(scrollModifier)
+                                .testTag("pdf_pages_list"),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 12.dp,
+                                bottom = 84.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            items(
+                                count = st.totalPages,
+                                key = { pageIdx -> pageIdx }
+                            ) { pageIdx ->
+                                PdfPageCard(
+                                    renderer = st.renderer,
+                                    renderMutex = renderMutex,
+                                    pageIndex = pageIdx,
+                                    targetWidthPx = targetWidthPx,
+                                    displayWidthDp = zoomedWidthDp,
+                                    bitmapCache = bitmapCache
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom floating Page Counter & Jump-to-page bar
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp)
+                            .clickable { showJumpDialog = true }
+                            .testTag("pdf_page_counter_pill"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = InkCharcoal.copy(alpha = 0.88f),
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "စာမျက်နှာ $currentPage1Based / ${st.totalPages}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CardCoolWhite
+                            )
+                            Text(
+                                text = if (st.isOffline) "Offline" else "Online",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF91ECE6)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val readyState = loadState as? PdfLoadState.Ready
+    if (showJumpDialog && readyState != null) {
+        var pageInput by remember(currentPage1Based) { mutableStateOf(currentPage1Based.toString()) }
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            title = { Text("စာမျက်နှာသို့ သွားမည်") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "စုစုပေါင်း စာမျက်နှာ ၁ မှ ${readyState.totalPages} အတွင်း ရိုက်ထည့်ပါ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateSecondary
+                    )
+                    OutlinedTextField(
+                        value = pageInput,
+                        onValueChange = { raw -> pageInput = raw.filter { it.isDigit() } },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("စာမျက်နှာ နံပါတ်") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_jump_input")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = pageInput.toIntOrNull()?.coerceIn(1, readyState.totalPages) ?: currentPage1Based
+                        showJumpDialog = false
+                        currentPage1Based = target
+                        scope.launch {
+                            listState.scrollToItem(target - 1)
+                        }
+                    },
+                    modifier = Modifier.testTag("pdf_jump_confirm")
+                ) {
+                    Text("သွားမည်")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) {
+                    Text("မလုပ်တော့ပါ")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PdfPageCard(
+    renderer: PdfRenderer,
+    renderMutex: Mutex,
+    pageIndex: Int,
+    targetWidthPx: Int,
+    displayWidthDp: androidx.compose.ui.unit.Dp,
+    bitmapCache: LruCache<String, Bitmap>
+) {
+    val bucketWidth = ((targetWidthPx + 119) / 120) * 120
+    val cacheKey = "${pageIndex}_$bucketWidth"
+
+    val renderedBitmap by produceState<Bitmap?>(
+        initialValue = bitmapCache.get(cacheKey),
+        key1 = cacheKey
+    ) {
+        val cached = bitmapCache.get(cacheKey)
+        if (cached != null && !cached.isRecycled) {
+            value = cached
+            return@produceState
+        }
+        val bmp = withContext(Dispatchers.IO) {
+            renderMutex.withLock {
+                bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled } ?: runCatching {
+                    renderer.openPage(pageIndex).use { page ->
+                        val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.414f
+                        val w = bucketWidth.coerceIn(480, 2200)
+                        val h = (w * aspect).roundToInt().coerceIn(480, 3200)
+                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out ->
+                            Canvas(out).drawColor(android.graphics.Color.WHITE)
+                            page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            bitmapCache.put(cacheKey, out)
+                        }
+                    }
+                }.getOrNull()
+            }
+        }
+        if (bmp != null) {
+            value = bmp
+        }
+    }
+
+    Surface(
+        modifier = Modifier.width(displayWidthDp),
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        shadowElevation = 2.dp
+    ) {
+        val bmp = renderedBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "စာမျက်နှာ ${pageIndex + 1}",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .background(MistSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(
+                        color = DeepTealPrimary,
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "စာမျက်နှာ ${pageIndex + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SlateSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun hasValidPdfMagic(file: File): Boolean {
+    val buf = ByteArray(32)
+    val n = try {
+        file.inputStream().use { it.read(buf) }
+    } catch (_: Exception) {
+        return false
+    }
+    if (n < 5) return false
+    val text = String(buf, 0, n, Charsets.ISO_8859_1)
+        .trimStart('\uFEFF', '\r', '\n', ' ', '\t')
+    return text.startsWith("%PDF-")
+}
+
+private fun downloadPdfToCache(
+    initialUrl: String,
+    targetFile: File,
+    onProgressPct: (Int) -> Unit
+) {
+    val encoded = DhammaDownloadScraper.encodeAnyHttpsUrl(initialUrl) ?: initialUrl
+    var currentUrl = encoded
+    var conn: HttpURLConnection? = null
+    for (hop in 0 until 5) {
+        val uri = URI(currentUrl)
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) {
+            throw IOException("HTTPS PDF URL မဟုတ်ပါ")
+        }
+        val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Native PDF Reader)")
+        }
+        val code = c.responseCode
+        if (code in listOf(301, 302, 303, 307, 308)) {
+            val loc = c.getHeaderField("Location")?.trim()
+            c.disconnect()
+            if (loc.isNullOrEmpty()) throw IOException("PDF Redirect မမှန်ကန်ပါ")
+            val resolved = URL(URL(currentUrl), loc).toString()
+            val upgraded = if (
+                resolved.startsWith("http://dhammadownload.com/", ignoreCase = true) ||
+                resolved.startsWith("http://www.dhammadownload.com/", ignoreCase = true)
+            ) {
+                "https://" + resolved.substringAfter("://")
+            } else {
+                resolved
+            }
+            currentUrl = DhammaDownloadScraper.encodeAnyHttpsUrl(upgraded) ?: upgraded
+            continue
+        }
+        conn = c
+        break
+    }
+
+    val activeConn = conn ?: throw IOException("PDF ချိတ်ဆက်မှု မအောင်မြင်ပါ")
+    val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+    try {
+        if (activeConn.responseCode !in 200..299) {
+            throw IOException("PDF ဖိုင်ကို ဆာဗာတွင် မတွေ့ရှိပါ (${activeConn.responseCode})")
+        }
+        val mime = (activeConn.contentType ?: "").lowercase()
+        if (mime.contains("text/html")) {
+            throw IOException("PDF ဖိုင်အစစ် မဟုတ်ပါ")
+        }
+        val total = activeConn.contentLengthLong
+        var downloaded = 0L
+        var lastPct = -1
+        BufferedInputStream(activeConn.inputStream, 32 * 1024).use { input ->
+            FileOutputStream(tmpFile, false).use { output ->
+                val buf = ByteArray(32 * 1024)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    output.write(buf, 0, read)
+                    downloaded += read
+                    if (total > 0L) {
+                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                        if (pct != lastPct && pct - lastPct >= 5) {
+                            lastPct = pct
+                            onProgressPct(pct)
+                        }
+                    }
+                }
+                output.fd.sync()
+            }
+        }
+        if (tmpFile.length() < 128L || !hasValidPdfMagic(tmpFile)) {
+            tmpFile.delete()
+            throw IOException("PDF ဖိုင် ပျက်စီးနေပါသည်")
+        }
+        if (targetFile.exists()) targetFile.delete()
+        if (!tmpFile.renameTo(targetFile)) {
+            throw IOException("PDF cache သိမ်းဆည်း၍ မရပါ")
+        }
+        onProgressPct(100)
+    } catch (e: Exception) {
+        tmpFile.delete()
+        throw e
+    } finally {
+        activeConn.disconnect()
+    }
+}

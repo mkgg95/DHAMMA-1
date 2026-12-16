@@ -32,6 +32,7 @@ import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaEvent
+import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DiscoveryDateFilter
 import com.dhammaaudiopro.data.model.DiscoveryLogEntry
 import com.dhammaaudiopro.data.model.DownloadRecord
@@ -60,6 +61,7 @@ import com.dhammaaudiopro.worker.DhammaEventReminderScheduler
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +71,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -96,7 +99,20 @@ data class PlayerUiState(
         get() = queue.getOrNull(currentIndex)
 }
 
+data class VideoPlayerUiState(
+    val item: DhammaAudio? = null,
+    val initialPositionSec: Int = 0,
+    val offlineFilePath: String? = null
+)
+
+data class PdfReaderUiState(
+    val item: DhammaAudio? = null,
+    val initialPage: Int = 1,
+    val offlineFilePath: String? = null
+)
+
 data class LibraryUiState(
+    val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
     val query: String = "",
     val categoryId: String = "all",
     val sortBy: AudioSortOption = AudioSortOption.LATEST,
@@ -215,13 +231,24 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         repo.indexedSayadawCountFlow,
         repo.sayadawsWithPhotosCountFlow,
         repo.audioCountFlow,
-        combine(_syncInProgress, _syncError) { a, b -> a to b }
-    ) { totalS, indexedS, withPhotos, totalA, (syncing, err) ->
+        combine(
+            repo.videoCountFlow,
+            repo.pdfCountFlow,
+            _syncInProgress,
+            _syncError
+        ) { totalV, totalP, syncing, err -> listOf(totalV, totalP, syncing, err) }
+    ) { totalS, indexedS, withPhotos, totalA, extra ->
+        val totalV = extra[0] as Int
+        val totalP = extra[1] as Int
+        val syncing = extra[2] as Boolean
+        val err = extra[3] as String?
         LibraryStats(
             totalSayadaws = totalS,
             indexedSayadaws = indexedS,
             sayadawsWithPhotos = withPhotos,
             totalAudios = totalA,
+            totalVideos = totalV,
+            totalPdfs = totalP,
             syncInProgress = syncing,
             syncError = err
         )
@@ -272,6 +299,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     // ----- Library Screen State -----
     private val _libraryState = MutableStateFlow(LibraryUiState())
     val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val categoriesForActiveMediaType: StateFlow<List<DhammaCategory>> = _libraryState
+        .map { it.mediaType }
+        .distinctUntilChanged()
+        .flatMapLatest { type -> repo.categoriesForTypeFlow(type) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _videoPlayerState = MutableStateFlow(VideoPlayerUiState())
+    val videoPlayerState: StateFlow<VideoPlayerUiState> = _videoPlayerState.asStateFlow()
+
+    private val _pdfReaderState = MutableStateFlow(PdfReaderUiState())
+    val pdfReaderState: StateFlow<PdfReaderUiState> = _pdfReaderState.asStateFlow()
+
     private var libraryQueryJob: Job? = null
     private var activeLibraryFetchJob: Job? = null
     private var remoteHydrationJob: Job? = null
@@ -371,7 +412,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         registerConnectivityCallback()
-        connectMediaController()
+        if (!skipMediaControllerForTesting) {
+            connectMediaController()
+        }
         startProgressTicker()
         observeSavedAudioLookup()
 
@@ -426,7 +469,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                                 coverUrl = d.coverUrl,
                                 durationSec = d.durationSec,
                                 format = d.format,
-                                publishedAt = d.downloadedAt
+                                publishedAt = d.downloadedAt,
+                                mediaType = d.mediaType,
+                                fileSizeBytes = d.totalBytes,
+                                pageCount = d.pageCount,
+                                localFilePath = d.localFilePath,
+                                fileHash = d.fileHash
                             )
                         }
                     }
@@ -452,13 +500,19 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             }
             _syncInProgress.value = false
             launch { repo.syncVerifiedEvents(adminSessionStore.getOptionalSyncEndpointUrl()) }
+            launch {
+                val addedMedia = repo.syncVideoAndPdfCatalog().getOrDefault(0)
+                if (addedMedia > 0 && _libraryState.value.mediaType != DhammaMediaType.AUDIO) {
+                    refreshLibraryQuery(resetPage = true)
+                }
+            }
 
             val libState = _libraryState.value
             val shouldRefreshLibraryList = libState.query.isBlank() &&
                 (libState.items.isEmpty() || (libState.page == 1 && newlyAdded > 0))
             if (shouldRefreshLibraryList) {
                 refreshLibraryQuery(resetPage = true)
-                if (libState.categoryId == "cat-paritta") {
+                if (libState.mediaType == DhammaMediaType.AUDIO && libState.categoryId == "cat-paritta") {
                     loadParittaMatches()
                 }
             }
@@ -472,7 +526,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     if (extra > 0) {
                         val lib = _libraryState.value
                         if (lib.query.isBlank()) {
-                            if (lib.categoryId == "cat-paritta") {
+                            if (lib.mediaType == DhammaMediaType.AUDIO && lib.categoryId == "cat-paritta") {
                                 loadParittaMatches()
                             } else if (lib.page == 1 && lib.items.size < 30) {
                                 refreshLibraryQuery(resetPage = true)
@@ -480,6 +534,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fun syncVideoAndPdfLibrary() {
+        viewModelScope.launch {
+            val added = repo.syncVideoAndPdfCatalog().getOrDefault(0)
+            if (added > 0 && _libraryState.value.mediaType != DhammaMediaType.AUDIO) {
+                refreshLibraryQuery(resetPage = true)
             }
         }
     }
@@ -1079,21 +1142,35 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         audioUrl: String,
         coverUrl: String,
         durationSec: Int,
-        format: String
+        format: String,
+        mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
+        pageCount: Int = 0
     ) {
         viewModelScope.launch {
             ensureActiveAdminSession() ?: return@launch
             _adminState.update { it.copy(isActionInProgress = true) }
-            val res = repo.saveAdminAudio(id, title, sayadawId, categoryId, audioUrl, coverUrl, durationSec, format)
+            val res = repo.saveAdminAudio(
+                id = id,
+                title = title,
+                sayadawId = sayadawId,
+                categoryId = categoryId,
+                audioUrl = audioUrl,
+                coverUrl = coverUrl,
+                durationSec = durationSec,
+                format = format,
+                mediaType = mediaType,
+                pageCount = pageCount
+            )
             _adminState.update {
                 it.copy(
                     isActionInProgress = false,
                     statusBanner = res.fold(
                         onSuccess = { a -> "\"${a.title}\" ကို သိမ်းဆည်းပြီးပါပြီ" },
-                        onFailure = { err -> err.message ?: "အသံဖိုင် သိမ်းဆည်း၍ မရပါ" }
+                        onFailure = { err -> err.message ?: "မီဒီယာဖိုင် သိမ်းဆည်း၍ မရပါ" }
                     )
                 )
             }
+            refreshLibraryQuery(resetPage = true)
         }
     }
 
@@ -1245,6 +1322,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openCategoryFromHome(categoryId: String) {
         _activeTab.value = AppTab.DHAMMA
+        _libraryState.update { it.copy(mediaType = DhammaMediaType.AUDIO) }
         setLibraryCategory(categoryId)
     }
 
@@ -1319,6 +1397,30 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     // ----- Library Filters & Queries -----
 
+    fun setLibraryMediaType(mediaType: DhammaMediaType) {
+        val current = _libraryState.value
+        if (current.mediaType == mediaType) return
+        libraryQueryJob?.cancel()
+        val nextCat = if (mediaType != DhammaMediaType.AUDIO && current.categoryId == "cat-paritta") {
+            "all"
+        } else {
+            current.categoryId
+        }
+        _libraryState.update {
+            it.copy(mediaType = mediaType, categoryId = nextCat, page = 1, isLoading = true)
+        }
+        if (mediaType == DhammaMediaType.AUDIO && nextCat == "cat-paritta") {
+            loadParittaMatches()
+        } else {
+            refreshLibraryQuery(resetPage = true)
+        }
+        if (!skipAutoSyncForTesting && _isOnline.value) {
+            val needsSync = (mediaType == DhammaMediaType.VIDEO && stats.value.totalVideos == 0) ||
+                (mediaType == DhammaMediaType.PDF && stats.value.totalPdfs == 0)
+            if (needsSync) syncVideoAndPdfLibrary()
+        }
+    }
+
     fun setLibraryQuery(q: String) {
         val nextCat = if (q.isNotBlank()) "all" else _libraryState.value.categoryId
         val changed = _libraryState.value.query != q || _libraryState.value.categoryId != nextCat
@@ -1347,8 +1449,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setLibraryCategory(categoryId: String) {
         libraryQueryJob?.cancel()
+        val currentType = _libraryState.value.mediaType
         _libraryState.update { it.copy(categoryId = categoryId, page = 1) }
-        if (categoryId == "cat-paritta") {
+        if (currentType == DhammaMediaType.AUDIO && categoryId == "cat-paritta") {
             loadParittaMatches()
         } else {
             refreshLibraryQuery(resetPage = true)
@@ -1374,7 +1477,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshLibraryQuery(resetPage: Boolean) {
         val st = _libraryState.value
-        if (st.categoryId == "cat-paritta") return
+        if (st.mediaType == DhammaMediaType.AUDIO && st.categoryId == "cat-paritta") return
         val page = if (resetPage) 1 else st.page
         val pageSize = 30
 
@@ -1385,39 +1488,46 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         if (st.sortBy == AudioSortOption.OFFLINE) {
             val expanded = BilingualSearchMap.expandSearchQuery(st.query)
-            val baseCompleted = downloads.value.filter { it.status == "completed" }.map { d ->
-                DhammaAudio(
-                    id = d.audioId,
-                    title = d.title,
-                    teacherId = d.sayadawId,
-                    teacherName = d.teacherName,
-                    categoryId = "cat-discourse",
-                    categoryName = "Offline",
-                    audioUrl = d.audioUrl,
-                    coverUrl = d.coverUrl,
-                    durationSec = d.durationSec,
-                    format = d.format,
-                    publishedAt = d.downloadedAt
-                )
-            }.mapNotNull { a ->
-                if (expanded.normalized.isEmpty()) {
-                    a to 1
-                } else {
-                    val titleNorm = BilingualSearchMap.normalizeForSearch(a.title)
-                    val teacherNorm = BilingualSearchMap.normalizeForSearch(a.teacherName)
-                    val allNorm = BilingualSearchMap.normalizeForSearch("${a.title} ${a.teacherName} ${a.categoryName}")
-                    val score = BilingualSearchMap.scoreAudioMatch(
-                        expanded = expanded,
-                        titleNorm = titleNorm,
-                        titleCompact = BilingualSearchMap.compactForSearch(titleNorm),
-                        teacherNorm = teacherNorm,
-                        teacherCompact = BilingualSearchMap.compactForSearch(teacherNorm),
-                        allNorm = allNorm,
-                        allCompact = BilingualSearchMap.compactForSearch(allNorm)
+            val baseCompleted = downloads.value
+                .filter { it.status == "completed" && it.mediaType == st.mediaType }
+                .map { d ->
+                    DhammaAudio(
+                        id = d.audioId,
+                        title = d.title,
+                        teacherId = d.sayadawId,
+                        teacherName = d.teacherName,
+                        categoryId = "cat-discourse",
+                        categoryName = "Offline",
+                        audioUrl = d.audioUrl,
+                        coverUrl = d.coverUrl,
+                        durationSec = d.durationSec,
+                        format = d.format,
+                        publishedAt = d.downloadedAt,
+                        mediaType = d.mediaType,
+                        fileSizeBytes = d.totalBytes,
+                        pageCount = d.pageCount,
+                        localFilePath = d.localFilePath,
+                        fileHash = d.fileHash
                     )
-                    if (score > 0) a to score else null
-                }
-            }.sortedByDescending { it.second }.map { it.first }
+                }.mapNotNull { a ->
+                    if (expanded.normalized.isEmpty()) {
+                        a to 1
+                    } else {
+                        val titleNorm = BilingualSearchMap.normalizeForSearch(a.title)
+                        val teacherNorm = BilingualSearchMap.normalizeForSearch(a.teacherName)
+                        val allNorm = BilingualSearchMap.normalizeForSearch("${a.title} ${a.teacherName} ${a.categoryName}")
+                        val score = BilingualSearchMap.scoreAudioMatch(
+                            expanded = expanded,
+                            titleNorm = titleNorm,
+                            titleCompact = BilingualSearchMap.compactForSearch(titleNorm),
+                            teacherNorm = teacherNorm,
+                            teacherCompact = BilingualSearchMap.compactForSearch(teacherNorm),
+                            allNorm = allNorm,
+                            allCompact = BilingualSearchMap.compactForSearch(allNorm)
+                        )
+                        if (score > 0) a to score else null
+                    }
+                }.sortedByDescending { it.second }.map { it.first }
             val queryHasExplicitDigit = expanded.normalized.any { it in '0'..'9' }
             val completed = if (!queryHasExplicitDigit) {
                 com.dhammaaudiopro.data.model.DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(baseCompleted)
@@ -1435,6 +1545,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        val targetType = st.mediaType
         val targetQuery = st.query
         val targetCat = st.categoryId
         val targetSort = st.sortBy
@@ -1453,11 +1564,16 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 query = targetQuery,
                 sort = sortKey,
                 limit = pageSize,
-                offset = (page - 1) * pageSize
+                offset = (page - 1) * pageSize,
+                mediaType = targetType
             )
             if (!isActive) return@launch
             val currentState = _libraryState.value
-            if (currentState.query != targetQuery || currentState.categoryId != targetCat || currentState.sortBy != targetSort) {
+            if (currentState.mediaType != targetType ||
+                currentState.query != targetQuery ||
+                currentState.categoryId != targetCat ||
+                currentState.sortBy != targetSort
+            ) {
                 return@launch
             }
             _libraryState.update { curr ->
@@ -1479,23 +1595,33 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             // Strict offline/local search: never call remote APIs or scrapers when a search query is active
-            if (resetPage && page == 1 && total < 10 && _isOnline.value &&
+            if (targetType == DhammaMediaType.AUDIO &&
+                resetPage && page == 1 && total < 10 && _isOnline.value &&
                 targetQuery.isBlank() && targetCat != "all"
             ) {
                 remoteHydrationJob = viewModelScope.launch {
                     val added = repo.hydrateQueryFromRemote(targetCat, "", pageSize)
                     if (added > 0 && isActive) {
                         val latestSt = _libraryState.value
-                        if (latestSt.query.isBlank() && latestSt.categoryId == targetCat && latestSt.sortBy == targetSort) {
+                        if (latestSt.mediaType == targetType &&
+                            latestSt.query.isBlank() &&
+                            latestSt.categoryId == targetCat &&
+                            latestSt.sortBy == targetSort
+                        ) {
                             val (reFetched, reTotal) = repo.queryAudios(
                                 categoryId = targetCat,
                                 query = "",
                                 sort = sortKey,
                                 limit = pageSize,
-                                offset = 0
+                                offset = 0,
+                                mediaType = targetType
                             )
                             _libraryState.update { curr ->
-                                if (curr.query.isBlank() && curr.categoryId == targetCat && curr.sortBy == targetSort) {
+                                if (curr.mediaType == targetType &&
+                                    curr.query.isBlank() &&
+                                    curr.categoryId == targetCat &&
+                                    curr.sortBy == targetSort
+                                ) {
                                     curr.copy(items = reFetched, total = reTotal, page = 1, isLoading = false)
                                 } else curr
                             }
@@ -1790,6 +1916,125 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ----- Unified Media Dispatcher (Audio / Video / PDF) -----
+
+    fun openMediaItem(item: DhammaAudio, queueList: List<DhammaAudio> = listOf(item)) {
+        when (item.mediaType) {
+            DhammaMediaType.VIDEO -> openVideoInternal(item)
+            DhammaMediaType.PDF -> openPdfInternal(item)
+            DhammaMediaType.AUDIO -> playAudio(item, queueList)
+        }
+    }
+
+    private fun pauseAudioIfPlaying() {
+        val ctrl = mediaController
+        if (ctrl != null && ctrl.isPlaying) {
+            ctrl.pause()
+            persistCurrentPositionNow()
+            _playerState.update { it.copy(isPlaying = false) }
+        } else if (_playerState.value.isPlaying) {
+            _playerState.update { it.copy(isPlaying = false) }
+        }
+    }
+
+    private fun openVideoInternal(item: DhammaAudio) {
+        pauseAudioIfPlaying()
+        if (_pdfReaderState.value.item != null) {
+            _pdfReaderState.value = PdfReaderUiState()
+        }
+        viewModelScope.launch {
+            val localFile = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFile(item.id)
+            }
+            if (localFile == null && !_isOnline.value) {
+                showSnackbar("အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော ဗီဒီယိုများကိုသာ ကြည့်ရှုနိုင်ပါသည်")
+                return@launch
+            }
+            if (localFile == null && item.audioUrl.isBlank()) {
+                showSnackbar("ဗီဒီယိုဖိုင် လင့်ခ် မတွေ့ရှိပါ")
+                return@launch
+            }
+            val progress = repo.getPlaybackProgress(item.id)
+            val resumePos = if (progress != null && !progress.completed) progress.positionSec else 0
+            _videoPlayerState.value = VideoPlayerUiState(
+                item = item,
+                initialPositionSec = resumePos,
+                offlineFilePath = localFile?.absolutePath
+            )
+        }
+    }
+
+    private fun openPdfInternal(item: DhammaAudio) {
+        if (_videoPlayerState.value.item != null) {
+            _videoPlayerState.value = VideoPlayerUiState()
+        }
+        viewModelScope.launch {
+            val localFile = withContext(Dispatchers.IO) {
+                downloadManager.getVerifiedLocalFile(item.id)
+            }
+            if (localFile == null && !_isOnline.value) {
+                showSnackbar("အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော စာအုပ်များကိုသာ ဖတ်ရှုနိုင်ပါသည်")
+                return@launch
+            }
+            if (localFile == null && item.audioUrl.isBlank()) {
+                showSnackbar("PDF စာအုပ် လင့်ခ် မတွေ့ရှိပါ")
+                return@launch
+            }
+            val progress = repo.getPlaybackProgress(item.id)
+            val resumePage = (progress?.lastReadPage ?: 1).coerceAtLeast(1)
+            _pdfReaderState.value = PdfReaderUiState(
+                item = item,
+                initialPage = resumePage,
+                offlineFilePath = localFile?.absolutePath
+            )
+        }
+    }
+
+    fun saveVideoWatchProgress(
+        item: DhammaAudio,
+        positionSec: Int,
+        durationSec: Int,
+        completed: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val safeDur = durationSec.coerceAtLeast(item.durationSec)
+            if (safeDur > 0 && item.durationSec == 0) {
+                repo.updateDurationIfUnknown(item.id, safeDur)
+            }
+            repo.savePlaybackProgress(
+                audio = item.copy(mediaType = DhammaMediaType.VIDEO),
+                positionSec = positionSec.coerceAtLeast(0),
+                durationSec = safeDur,
+                completed = completed
+            )
+        }
+    }
+
+    fun savePdfReadProgress(item: DhammaAudio, page1Based: Int, totalPages: Int) {
+        viewModelScope.launch {
+            val safeTotal = totalPages.coerceAtLeast(item.pageCount)
+            if (safeTotal > 0 && item.pageCount != safeTotal) {
+                repo.updatePdfPageCount(item.id, safeTotal)
+            }
+            repo.savePlaybackProgress(
+                audio = item.copy(mediaType = DhammaMediaType.PDF, pageCount = safeTotal),
+                positionSec = page1Based.coerceAtLeast(1),
+                durationSec = safeTotal,
+                completed = safeTotal > 0 && page1Based >= safeTotal,
+                lastReadPage = page1Based.coerceAtLeast(1),
+                totalPages = safeTotal
+            )
+        }
+    }
+
+    fun closeVideoPlayer() {
+        _videoPlayerState.value = VideoPlayerUiState()
+    }
+
+    fun closePdfReader() {
+        _pdfReaderState.value = PdfReaderUiState()
+    }
+
     fun playAudio(audio: DhammaAudio, queueList: List<DhammaAudio> = listOf(audio), resumeSec: Int = 0) {
         val current = _playerState.value.currentTrack
         if (current != null &&
@@ -1850,17 +2095,25 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 audioUrl = progress.audioUrl,
                 coverUrl = progress.coverUrl,
                 durationSec = progress.durationSec,
-                format = progress.format
+                format = progress.format,
+                mediaType = progress.mediaType,
+                pageCount = progress.totalPages
             )
-            val hasLocalFile = withContext(Dispatchers.IO) {
-                downloadManager.getVerifiedLocalFile(audio.id) != null
+            when (audio.mediaType) {
+                DhammaMediaType.VIDEO -> openVideoInternal(audio)
+                DhammaMediaType.PDF -> openPdfInternal(audio)
+                DhammaMediaType.AUDIO -> {
+                    val hasLocalFile = withContext(Dispatchers.IO) {
+                        downloadManager.getVerifiedLocalFile(audio.id) != null
+                    }
+                    if (audio.audioUrl.isBlank() && !hasLocalFile) {
+                        showSnackbar("အသံဖိုင် လင့်ခ် မတွေ့ရှိပါ")
+                        return@launch
+                    }
+                    val startPos = if (progress.completed) 0 else progress.positionSec
+                    playAudio(audio, listOf(audio), resumeSec = startPos)
+                }
             }
-            if (audio.audioUrl.isBlank() && !hasLocalFile) {
-                showSnackbar("အသံဖိုင် လင့်ခ် မတွေ့ရှိပါ")
-                return@launch
-            }
-            val startPos = if (progress.completed) 0 else progress.positionSec
-            playAudio(audio, listOf(audio), resumeSec = startPos)
         }
     }
 
@@ -2297,7 +2550,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     progress = 100,
                     bytesDownloaded = size,
                     totalBytes = size,
-                    downloadedAt = System.currentTimeMillis()
+                    downloadedAt = System.currentTimeMillis(),
+                    mediaType = audio.mediaType,
+                    pageCount = audio.pageCount,
+                    fileHash = audio.fileHash
                 )
                 repo.upsertDownload(completedRecord)
                 showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
@@ -2317,11 +2573,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         downloadManager.getVerifiedLocalFile(sameUrlExisting.audioId)
                     }
                     if (dupFile != null) {
-                        showSnackbar("ဤတရားတော်ကို Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                        showSnackbar("ဤဖိုင်ကို Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
                         return@launch
                     }
                 } else {
-                    showSnackbar("ဤတရားတော်ကို Download လုပ်နေပါသည်")
+                    showSnackbar("ဤဖိုင်ကို Download လုပ်နေပါသည်")
                     return@launch
                 }
             }
@@ -2342,12 +2598,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     status = "downloading",
                     progress = currentRec?.progress ?: 0,
                     bytesDownloaded = currentRec?.bytesDownloaded ?: 0L,
-                    totalBytes = currentRec?.totalBytes ?: 0L,
-                    downloadedAt = System.currentTimeMillis()
+                    totalBytes = currentRec?.totalBytes ?: audio.fileSizeBytes,
+                    downloadedAt = System.currentTimeMillis(),
+                    mediaType = audio.mediaType,
+                    pageCount = audio.pageCount,
+                    fileHash = audio.fileHash
                 )
             )
             withContext(Dispatchers.IO) {
-                downloadManager.enqueueSingle(audio.id, audio.audioUrl, wifiOnly = wifiOnly)
+                downloadManager.enqueueSingle(
+                    audioId = audio.id,
+                    remoteUrl = audio.audioUrl,
+                    wifiOnly = wifiOnly,
+                    mediaType = audio.mediaType
+                )
             }
         }
     }
@@ -2375,7 +2639,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val wifiOnly = settings.value.wifiOnlyDownload
-        showSnackbar("တရားတော် ${toQueue.size} ပုဒ်ကို Download စီတန်းလိုက်ပါပြီ")
+        showSnackbar("ဖိုင် ${toQueue.size} ခုကို Download စီတန်းလိုက်ပါပြီ")
         viewModelScope.launch {
             val localFilesMap = withContext(Dispatchers.IO) {
                 downloadManager.getVerifiedLocalFilesMap()
@@ -2400,7 +2664,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                             progress = 100,
                             bytesDownloaded = size,
                             totalBytes = size,
-                            downloadedAt = now
+                            downloadedAt = now,
+                            mediaType = audio.mediaType,
+                            pageCount = audio.pageCount,
+                            fileHash = audio.fileHash
                         )
                     )
                 } else {
@@ -2418,12 +2685,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                             status = "downloading",
                             progress = currentRec?.progress ?: 0,
                             bytesDownloaded = currentRec?.bytesDownloaded ?: 0L,
-                            totalBytes = currentRec?.totalBytes ?: 0L,
-                            downloadedAt = now
+                            totalBytes = currentRec?.totalBytes ?: audio.fileSizeBytes,
+                            downloadedAt = now,
+                            mediaType = audio.mediaType,
+                            pageCount = audio.pageCount,
+                            fileHash = audio.fileHash
                         )
                     )
                     withContext(Dispatchers.IO) {
-                        downloadManager.enqueueSingle(audio.id, audio.audioUrl, wifiOnly = wifiOnly)
+                        downloadManager.enqueueSingle(
+                            audioId = audio.id,
+                            remoteUrl = audio.audioUrl,
+                            wifiOnly = wifiOnly,
+                            mediaType = audio.mediaType
+                        )
                     }
                 }
             }
@@ -2465,7 +2740,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 audioUrl = rec.audioUrl,
                 coverUrl = rec.coverUrl,
                 durationSec = rec.durationSec,
-                format = rec.format
+                format = rec.format,
+                mediaType = rec.mediaType,
+                fileSizeBytes = rec.totalBytes,
+                pageCount = rec.pageCount,
+                fileHash = rec.fileHash
             )
         }
         batchDownload(audios)
@@ -2506,7 +2785,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 audioUrl = record.audioUrl,
                 coverUrl = record.coverUrl,
                 durationSec = record.durationSec,
-                format = record.format
+                format = record.format,
+                mediaType = record.mediaType,
+                fileSizeBytes = record.totalBytes,
+                pageCount = record.pageCount,
+                fileHash = record.fileHash
             )
         )
     }
@@ -2610,5 +2893,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         @Volatile
         internal var skipAutoSyncForTesting: Boolean = false
+
+        @Volatile
+        internal var skipMediaControllerForTesting: Boolean = false
     }
 }
