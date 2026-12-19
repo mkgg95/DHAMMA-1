@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "942718904163",
+    "project_id": "gen-lang-client-0178279777",
+    "storage_bucket": "gen-lang-client-0178279777.firebasestorage.app"
+  },
+  "client": 
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:942718904163:android:fac3dff443dad035a55556",
+        "android_client_info": {
+          "package_name": "com.aistudio.dhammaaudio.kmpzqx"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "942718904163-mem21h5pgft8vnt8hreic2qgpvs2j256.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.dhammaaudio.kmpzqx",
+            "certificate_hash": "5ca0c850090484e7895e0381c29cfe0112d81eee"
+          }
+        },
+        {
+          "client_id": "942718904163-9042iudrgteoq9num86dna6c8kihfu5c.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRQKBpFfNy2W0gsp23PX4lfZ7m0kIvxlg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "942718904163-9042iudrgteoq9num86dna6c8kihfu5c.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
