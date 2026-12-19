@@ -480,7 +480,7 @@ fun AccountScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Offline စုစုပေါင်း: ${formatBytes(storageUsage.offlineTotalBytes)}",
+                                            text = "အော့ဖ်လိုင်း စုစုပေါင်း: ${formatBytes(storageUsage.offlineTotalBytes)}",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                             color = InkCharcoal
                                         )
@@ -496,9 +496,9 @@ fun AccountScreen(
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                                AccountMetaLine("တရားအသံ (Audio)", formatBytes(storageUsage.audioBytes))
-                                AccountMetaLine("ဗီဒီယို (Video)", formatBytes(storageUsage.videoBytes))
-                                AccountMetaLine("တရားစာအုပ် (PDF)", formatBytes(storageUsage.pdfBytes))
+                                AccountMetaLine("တရားအသံ", formatBytes(storageUsage.audioBytes))
+                                AccountMetaLine("ဗီဒီယို", formatBytes(storageUsage.videoBytes))
+                                AccountMetaLine("တရားစာပေ", formatBytes(storageUsage.pdfBytes))
                                 AccountMetaLine("App Cache", formatBytes(storageUsage.cacheBytes))
 
                                 Row(
@@ -514,7 +514,7 @@ fun AccountScreen(
                                             .testTag("account_clear_cache_button")
                                     )
                                     DhammaEmbossedSecondaryButton(
-                                        text = "Offline ဖိုင်များစီမံရန်",
+                                        text = "အော့ဖ်လိုင်း စီမံရန်",
                                         icon = Icons.Rounded.DownloadDone,
                                         onClick = onManageDownloads,
                                         modifier = Modifier

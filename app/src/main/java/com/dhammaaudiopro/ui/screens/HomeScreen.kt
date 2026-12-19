@@ -68,10 +68,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -99,6 +102,7 @@ import com.dhammaaudiopro.data.model.AccountUser
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.HomeQuickMenuDestination
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
@@ -113,6 +117,7 @@ import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaMiniOrbArrow
 import com.dhammaaudiopro.ui.components.DhammaPlayOrb
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
+import com.dhammaaudiopro.ui.components.DhammaScrollToTopButton
 import com.dhammaaudiopro.ui.components.EqualizerBars
 import com.dhammaaudiopro.ui.components.SacredIconBadge
 import com.dhammaaudiopro.ui.components.TeacherAvatar
@@ -221,6 +226,10 @@ fun HomeScreen(
     val showcaseRowState = rememberLazyListState()
     val sayadawRowState = rememberLazyListState()
     val latestRowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollToTop by remember {
+        derivedStateOf { mainListState.firstVisibleItemIndex >= 3 }
+    }
 
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
@@ -255,6 +264,7 @@ fun HomeScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = mainListState,
         modifier = Modifier.fillMaxSize(),
@@ -430,12 +440,12 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.DownloadDone,
-                                            contentDescription = "Offline တရားတော်များ စီမံရန်",
+                                            contentDescription = "အော့ဖ်လိုင်း တရားတော်များ စီမံရန်",
                                             tint = EmeraldDone,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Text(
-                                            text = "Offline ${formatNumber(downloadCount)}",
+                                            text = "သိမ်းပြီး ${formatNumber(downloadCount)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -771,7 +781,7 @@ fun HomeScreen(
                                     iconSize = 16.dp
                                 )
                                 Text(
-                                    text = "ဆက်လက်ဖတ်ရှုရန် (PDF)",
+                                    text = "ဆက်လက်ဖတ်ရှုရန် · တရားစာပေ",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = DeepTealPrimary
                                 )
@@ -802,7 +812,7 @@ fun HomeScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = continueReading.title,
+                                    text = DhammaDisplayFormatter.formatAudioTitle(continueReading.title),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -1133,7 +1143,7 @@ fun HomeScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.title,
+                                text = DhammaDisplayFormatter.formatAudioTitle(item.title),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1161,6 +1171,24 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    DhammaScrollToTopButton(
+        visible = showScrollToTop,
+        onClick = {
+            scope.launch {
+                if (mainListState.firstVisibleItemIndex > 12) {
+                    mainListState.scrollToItem(0)
+                } else {
+                    mainListState.animateScrollToItem(0)
+                }
+            }
+        },
+        testTag = "home_scroll_to_top",
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = (bottomPaddingDp + 16).dp)
+    )
     }
 }
 
@@ -1435,7 +1463,7 @@ private fun HomeShowcasePastelCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = item.title,
+                        text = DhammaDisplayFormatter.formatAudioTitle(item.title),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -1567,7 +1595,9 @@ private fun HomeSpotlightCard(
                 }
 
                 Text(
-                    text = heroAudio?.title ?: "မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု",
+                    text = heroAudio?.let {
+                        DhammaDisplayFormatter.formatAudioTitle(it.title, it.section, it.categoryName)
+                    } ?: "မြန်မာဗုဒ္ဓဘာသာ တရားတော် အသံစုစည်းမှု",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
@@ -1585,7 +1615,7 @@ private fun HomeSpotlightCard(
                             if (heroAudio.durationSec > 0) append(" · ").append(formatTimeSec(heroAudio.durationSec))
                         }
                     } else {
-                        "ဆရာတော်ကြီးများ၏ တရားတော်များကို တိုက်ရိုက်နာယူနိုင်ပါသည်။"
+                        "ဆရာတော်ကြီးများ၏ တရားတော်များကို နာယူနိုင်ပါသည်။"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = BannerMintSubtitle,
@@ -1755,7 +1785,7 @@ private fun HomeLatestTalkCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = audio.title,
+                        text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                         style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
                         color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         minLines = 2,
@@ -1903,7 +1933,7 @@ private fun HomeRankedTalkCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = audio.title,
+                        text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                         style = MaterialTheme.typography.titleSmall,
                         color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f, fill = false)
@@ -2196,7 +2226,7 @@ private fun HomeQuickMenuGrid(
         listOf(
             QuickMenuSpec(HomeQuickMenuDestination.AUDIO_LIBRARY, "အသံတရား", Icons.Rounded.GraphicEq, BadgeTone.TEAL),
             QuickMenuSpec(HomeQuickMenuDestination.VIDEO_LIBRARY, "ဗီဒီယိုတရား", Icons.Rounded.OndemandVideo, BadgeTone.EMERALD),
-            QuickMenuSpec(HomeQuickMenuDestination.PDF_LIBRARY, "တရားစာအုပ်", Icons.AutoMirrored.Rounded.MenuBook, BadgeTone.SUNSET_GRADIENT),
+            QuickMenuSpec(HomeQuickMenuDestination.PDF_LIBRARY, "တရားစာပေ", Icons.AutoMirrored.Rounded.MenuBook, BadgeTone.SUNSET_GRADIENT),
             QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_LISTENING, "ဆက်နားထောင်ရန်", Icons.Rounded.Headphones, BadgeTone.TEAL),
             QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_WATCHING, "ဆက်ကြည့်ရန်", Icons.Rounded.PlayCircle, BadgeTone.EMERALD),
             QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_READING, "ဆက်ဖတ်ရန်", Icons.AutoMirrored.Rounded.MenuBook, BadgeTone.SUNSET_GRADIENT),

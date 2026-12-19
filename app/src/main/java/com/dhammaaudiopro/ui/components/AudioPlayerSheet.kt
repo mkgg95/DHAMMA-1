@@ -122,6 +122,7 @@ import coil.request.ImageRequest
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.RepeatMode
 import com.dhammaaudiopro.data.model.SleepMode
@@ -237,7 +238,7 @@ fun MiniAudioPlayerDock(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = track.title,
+                                text = DhammaDisplayFormatter.formatAudioTitle(track.title, track.section, track.categoryName),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
@@ -248,7 +249,7 @@ fun MiniAudioPlayerDock(
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.OfflinePin,
-                                    contentDescription = "Offline",
+                                    contentDescription = "အော့ဖ်လိုင်း",
                                     tint = EmeraldDone,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -496,28 +497,30 @@ fun FullAudioPlayerOverlay(
                         .weight(1f)
                         .padding(horizontal = 8.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = ClayMidnightSurface.copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, accentBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    if (state.isOfflineSource) {
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = ClayMidnightSurface.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, accentBorder)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (state.isOfflineSource) accentHighlight else if (isDark) WarmGoldAccent else SageMintAccent)
-                            )
-                            Text(
-                                text = if (state.isOfflineSource) "OFFLINE ဖွင့်နေသည်" else "တိုက်ရိုက်နာယူနေသည်",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = BannerCoolWhite,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(accentHighlight)
+                                )
+                                Text(
+                                    text = "အော့ဖ်လိုင်း ဖွင့်နေသည်",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = BannerCoolWhite,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                     Text(
@@ -633,7 +636,7 @@ fun FullAudioPlayerOverlay(
                                         .padding(10.dp)
                                 ) {
                                     Text(
-                                        text = "${track.format} · ${if (state.isOfflineSource) "Offline" else "Online"}",
+                                        text = if (state.isOfflineSource) "${track.format} · အော့ဖ်လိုင်း" else track.format,
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = accentHighlight,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -695,16 +698,24 @@ fun FullAudioPlayerOverlay(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Track Title
+                    // Track Title (sanitized so raw URLs never appear)
+                    val displayTitle = remember(track.title, track.section, track.categoryName) {
+                        DhammaDisplayFormatter.formatAudioTitle(track.title, track.section, track.categoryName)
+                    }
                     Text(
-                        text = track.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
                         color = BannerCoolWhite,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
 
-                    val sectionText = track.section?.takeIf {
-                        it.isNotBlank() && !track.title.contains(it, ignoreCase = true)
+                    val sectionText = remember(track.section, displayTitle) {
+                        DhammaDisplayFormatter.formatSectionName(track.section)?.takeIf {
+                            it.isNotBlank() && !displayTitle.contains(it, ignoreCase = true)
+                        }
                     }
                     if (!sectionText.isNullOrBlank()) {
                         Spacer(Modifier.height(5.dp))
@@ -712,7 +723,9 @@ fun FullAudioPlayerOverlay(
                             text = sectionText,
                             style = MaterialTheme.typography.labelSmall,
                             color = BannerMintSubtitle,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1042,7 +1055,7 @@ fun FullAudioPlayerOverlay(
             ) {
                 PlayerMiniActionTile(
                     icon = Icons.Rounded.Shuffle,
-                    label = "Shuffle",
+                    label = "ရောမွှေ",
                     active = state.shuffle,
                     onClick = onToggleShuffle,
                     modifier = Modifier.weight(1f)
@@ -1064,7 +1077,7 @@ fun FullAudioPlayerOverlay(
                     "downloading" -> "${downloadRecord.progress}%"
                     "paused" -> "ဆက်လုပ်"
                     "failed" -> "ထပ်ကြိုးစား"
-                    else -> "Download"
+                    else -> "သိမ်းဆည်း"
                 }
                 PlayerMiniActionTile(
                     icon = dlIcon,
@@ -1084,7 +1097,7 @@ fun FullAudioPlayerOverlay(
                     label = when (state.repeatMode) {
                         RepeatMode.ONE -> "၁ ပုဒ်ထပ်"
                         RepeatMode.ALL -> "အားလုံးထပ်"
-                        RepeatMode.OFF -> "Repeat"
+                        RepeatMode.OFF -> "ထပ်ဖွင့်"
                     },
                     active = state.repeatMode != RepeatMode.OFF,
                     onClick = onCycleRepeat,
@@ -1109,7 +1122,7 @@ fun FullAudioPlayerOverlay(
                 val sleepLabel = when {
                     state.sleepMode == SleepMode.END_OF_TRACK -> "တစ်ပုဒ်အပြီး"
                     state.sleepRemainingSec != null -> formatTimeSec(state.sleepRemainingSec)
-                    else -> "Sleep"
+                    else -> "အိပ်ချိန်"
                 }
                 PlayerPillButton(
                     icon = Icons.Rounded.NightsStay,
@@ -1120,7 +1133,7 @@ fun FullAudioPlayerOverlay(
                 )
                 PlayerPillButton(
                     icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    label = "Queue (${state.queue.size})",
+                    label = "စာရင်း (${state.queue.size})",
                     active = false,
                     onClick = { showQueueSheet = true },
                     modifier = Modifier.weight(1f)
@@ -1355,7 +1368,7 @@ fun FullAudioPlayerOverlay(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ဖွင့်ရန်စာရင်း (Queue)",
+                            text = "ဖွင့်ရန်စာရင်း",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1475,7 +1488,7 @@ fun FullAudioPlayerOverlay(
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = audio.title,
+                                                text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                                                 style = MaterialTheme.typography.titleSmall.copy(
                                                     fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                                                 ),

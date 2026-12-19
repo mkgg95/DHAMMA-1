@@ -46,10 +46,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
@@ -77,6 +81,7 @@ import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
+import com.dhammaaudiopro.ui.components.DhammaScrollToTopButton
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.SacredIconBadge
@@ -199,7 +204,12 @@ fun SavedScreen(
     }
     val offlineQueue = remember(completedDownloads) { completedDownloads.map { it.toDhammaAudio() } }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollToTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= 3 }
+    }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -216,7 +226,7 @@ fun SavedScreen(
                 photoRes = R.drawable.cover_vipassana_hall,
                 photoDescription = "Serene Myanmar meditation hall",
                 title = "သိမ်းဆည်းထားသည်",
-                subtitle = "အကြိုက်ဆုံး တရားတော်များ၊ ကိုယ်ပိုင် Playlist နှင့် Offline ဖိုင်များ",
+                subtitle = "အကြိုက်ဆုံး တရားတော်များ၊ ကိုယ်ပိုင် Playlist နှင့် အော့ဖ်လိုင်း ဖိုင်များ",
                 modifier = Modifier.padding(bottom = 14.dp)
             )
         }
@@ -550,7 +560,7 @@ fun SavedScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = audio.title,
+                                                    text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                                                     style = MaterialTheme.typography.titleSmall,
                                                     color = if (currentAudioId == audio.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                 )
@@ -594,7 +604,7 @@ fun SavedScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Offline သိမ်းဆည်းမှု · ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)})",
+                                        text = "အော့ဖ်လိုင်း သိမ်းဆည်းမှု · ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)})",
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     if (availableStorageBytes > 0L) {
@@ -606,13 +616,14 @@ fun SavedScreen(
                                     }
                                 }
                             }
-                            if (activeDownloads.isNotEmpty() || pausedOrFailedDownloads.isNotEmpty() || downloads.isNotEmpty()) {
+                            if (activeDownloads.isNotEmpty() || pausedOrFailedDownloads.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (activeDownloads.isNotEmpty()) {
                                         DhammaEmbossedSecondaryButton(
                                             onClick = onPauseAllDownloads,
                                             icon = Icons.Rounded.Pause,
                                             text = "အားလုံးရပ်",
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -621,69 +632,79 @@ fun SavedScreen(
                                             onClick = onResumeAllDownloads,
                                             icon = Icons.Rounded.PlayArrow,
                                             text = "အားလုံးဆက်လုပ်",
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .testTag("saved_resume_all_downloads_button")
                                         )
                                     }
-                                    if (downloads.isNotEmpty()) {
-                                        DhammaEmbossedSecondaryButton(
-                                            onClick = {
-                                                isSelectMode = !isSelectMode
-                                                if (!isSelectMode) selectedDownloadIds = emptySet()
-                                            },
-                                            icon = Icons.Rounded.CheckBox,
-                                            text = if (isSelectMode) "ပိတ်ရန်" else "ရွေးချယ်ရန်",
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("downloads_select_mode_button")
-                                        )
-                                        DhammaEmbossedSecondaryButton(
-                                            onClick = { confirmDeleteAll = true },
-                                            icon = Icons.Rounded.Delete,
-                                            iconTint = MaterialTheme.colorScheme.error,
-                                            text = "အားလုံးဖျက်",
-                                            textColor = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                                }
+                            }
+                            if (downloads.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DhammaEmbossedSecondaryButton(
+                                        onClick = {
+                                            isSelectMode = !isSelectMode
+                                            if (!isSelectMode) selectedDownloadIds = emptySet()
+                                        },
+                                        icon = Icons.Rounded.CheckBox,
+                                        text = if (isSelectMode) "ပိတ်ရန်" else "ရွေးချယ်ရန်",
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_select_mode_button")
+                                    )
+                                    DhammaEmbossedSecondaryButton(
+                                        onClick = { confirmDeleteAll = true },
+                                        icon = Icons.Rounded.Delete,
+                                        iconTint = MaterialTheme.colorScheme.error,
+                                        text = "အားလုံးဖျက်",
+                                        textColor = MaterialTheme.colorScheme.onSurface,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                             if (downloads.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     DhammaEmbossedFilterPill(
                                         label = "အားလုံး",
                                         selected = downloadMediaFilter == null,
                                         onClick = { downloadMediaFilter = null },
+                                        horizontalPadding = 6.dp,
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .weight(1.0f)
                                             .testTag("downloads_filter_all")
                                     )
                                     DhammaEmbossedFilterPill(
                                         label = "အသံ",
                                         selected = downloadMediaFilter == DhammaMediaType.AUDIO,
                                         onClick = { downloadMediaFilter = DhammaMediaType.AUDIO },
+                                        horizontalPadding = 6.dp,
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .weight(0.85f)
                                             .testTag("downloads_filter_audio")
                                     )
                                     DhammaEmbossedFilterPill(
                                         label = "ဗီဒီယို",
                                         selected = downloadMediaFilter == DhammaMediaType.VIDEO,
                                         onClick = { downloadMediaFilter = DhammaMediaType.VIDEO },
+                                        horizontalPadding = 6.dp,
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .weight(0.95f)
                                             .testTag("downloads_filter_video")
                                     )
                                     DhammaEmbossedFilterPill(
-                                        label = "PDF",
+                                        label = "တရားစာပေ",
                                         selected = downloadMediaFilter == DhammaMediaType.PDF,
                                         onClick = { downloadMediaFilter = DhammaMediaType.PDF },
+                                        horizontalPadding = 6.dp,
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .weight(1.35f)
                                             .testTag("downloads_filter_pdf")
                                     )
                                 }
@@ -728,7 +749,7 @@ fun SavedScreen(
                     item(key = "dl_empty") {
                         EmptySavedCard(
                             if (searchQuery.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ"
-                            else "Offline Download လုပ်ထားသော တရားတော် မရှိသေးပါ။\nအင်တာနက်မလိုဘဲ နာယူရန် တရားတော်ဘေးရှိ Download ခလုတ်ကို နှိပ်ပါ။"
+                            else "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။\nအင်တာနက်မလိုဘဲ နာယူရန် တရားတော်ဘေးရှိ သိမ်းဆည်းခလုတ်ကို နှိပ်ပါ။"
                         )
                     }
                 } else {
@@ -822,7 +843,7 @@ fun SavedScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = rec.title,
+                                        text = DhammaDisplayFormatter.formatAudioTitle(rec.title),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
@@ -837,10 +858,10 @@ fun SavedScreen(
                                              Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldDone, modifier = Modifier.size(14.dp))
                                              val typeLabel = when (rec.mediaType) {
                                                  DhammaMediaType.VIDEO -> "ဗီဒီယို · "
-                                                 DhammaMediaType.PDF -> if (rec.pageCount > 0) "PDF (${rec.pageCount} မျက်နှာ) · " else "PDF · "
+                                                 DhammaMediaType.PDF -> if (rec.pageCount > 0) "တရားစာပေ (${rec.pageCount} မျက်နှာ) · " else "တရားစာပေ · "
                                                  DhammaMediaType.AUDIO -> ""
                                              }
-                                             Text("${typeLabel}Offline အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
+                                             Text("${typeLabel}အော့ဖ်လိုင်း အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
                                          }
                                          isDownloading -> Column {
                                              LinearProgressIndicator(
@@ -886,6 +907,24 @@ fun SavedScreen(
                 }
             }
         }
+    }
+
+    DhammaScrollToTopButton(
+        visible = showScrollToTop,
+        onClick = {
+            scope.launch {
+                if (listState.firstVisibleItemIndex > 12) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
+            }
+        },
+        testTag = "saved_scroll_to_top",
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = (bottomPaddingDp + 16).dp)
+    )
     }
 
     if (showCreatePlaylist) {
@@ -999,10 +1038,10 @@ fun SavedScreen(
         AlertDialog(
             onDismissRequest = { confirmDeleteSingle = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Offline ဖိုင် ဖျက်မလား?") },
+            title = { Text("အော့ဖ်လိုင်း ဖိုင် ဖျက်မလား?") },
             text = {
                 Text(
-                    text = "“${rec.title}” ဖိုင်$sizeText ကို စက်အတွင်းမှ ဖျက်ပါမည်။ အင်တာနက်ရှိချိန်တွင် ပြန်လည် Download လုပ်နိုင်ပါသည်။",
+                    text = "“${DhammaDisplayFormatter.formatAudioTitle(rec.title)}” ဖိုင်$sizeText ကို စက်အတွင်းမှ ဖျက်ပါမည်။ အင်တာနက်ရှိချိန်တွင် ပြန်လည် သိမ်းဆည်းနိုင်ပါသည်။",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1044,12 +1083,12 @@ fun SavedScreen(
         AlertDialog(
             onDismissRequest = { confirmDeleteAll = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Offline ဖိုင်အားလုံး ဖျက်မလား?") },
+            title = { Text("အော့ဖ်လိုင်း ဖိုင်အားလုံး ဖျက်မလား?") },
             text = {
                 val summaryText = if (completedDownloads.isNotEmpty()) {
-                    "Offline တရားတော် ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)}) အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
+                    "အော့ဖ်လိုင်း တရားတော် ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)}) အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
                 } else {
-                    "Offline စာရင်းထဲရှိ ဖိုင် ${downloads.size} ခု အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
+                    "အော့ဖ်လိုင်း စာရင်းထဲရှိ ဖိုင် ${downloads.size} ခု အားလုံးကို စက်အတွင်းမှ ဖျက်ပါမည်။"
                 }
                 Text(
                     text = summaryText,
@@ -1096,10 +1135,10 @@ fun SavedScreen(
         AlertDialog(
             onDismissRequest = { confirmDeleteSelected = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("ရွေးချယ်ထားသော Offline ဖိုင်များ ဖျက်မလား?") },
+            title = { Text("ရွေးချယ်ထားသော အော့ဖ်လိုင်း ဖိုင်များ ဖျက်မလား?") },
             text = {
                 Text(
-                    text = "Offline ဖိုင် ${selectedDownloadIds.size} ခုကိုသာ စက်အတွင်းမှ ဖျက်ပါမည်။ အကြိုက်ဆုံး၊ Playlist နှင့် နားထောင်မှုမှတ်တမ်းများ မပျက်ပါ။",
+                    text = "အော့ဖ်လိုင်း ဖိုင် ${selectedDownloadIds.size} ခုကိုသာ စက်အတွင်းမှ ဖျက်ပါမည်။ အကြိုက်ဆုံး၊ Playlist နှင့် နားထောင်မှုမှတ်တမ်းများ မပျက်ပါ။",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )

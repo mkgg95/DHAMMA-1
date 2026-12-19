@@ -2076,4 +2076,109 @@ class DhammaRepositoryAndRobolectricTest {
         assertTrue(com.dhammaaudiopro.ui.theme.DarkBackdropTop != com.dhammaaudiopro.ui.theme.DarkBackdropBottom)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF111111), InkCharcoal)
     }
+
+    @Test
+    fun refreshSayadawCountsFromAudios_replacesStaleInflatedCountWithExactAvailableMyanmarCount() = runBlocking {
+        val catalogDao = db.catalogDao()
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-exact-count",
+                    name = "မိုးကုတ်ဆရာတော်ဘုရားကြီး",
+                    totalAudioCount = 99,
+                    indexed = true,
+                    sourceId = "dhammadownload-mm",
+                    language = "my"
+                )
+            )
+        )
+        catalogDao.insertAudiosIgnoreDuplicates(
+            listOf(
+                DhammaAudioEntity(
+                    id = "ex-1",
+                    canonicalUrl = "dhammadownload.com/mp3/ex-1.mp3",
+                    title = "တရားတော် ၁",
+                    sayadawId = "s-exact-count",
+                    sayadawName = "မိုးကုတ်ဆရာတော်ဘုရားကြီး",
+                    audioUrl = "https://www.dhammadownload.com/mp3/ex-1.mp3",
+                    categoryId = "cat-discourse",
+                    categoryName = "တရားတော်များ",
+                    sourceId = "dhammadownload-mm",
+                    available = true,
+                    publishedDate = 5000L
+                ),
+                DhammaAudioEntity(
+                    id = "ex-en",
+                    canonicalUrl = "dhammadownload.com/mp3/ex-en.mp3",
+                    title = "English Talk",
+                    sayadawId = "s-exact-count",
+                    sayadawName = "မိုးကုတ်ဆရာတော်ဘုရားကြီး",
+                    audioUrl = "https://www.dhammadownload.com/mp3/ex-en.mp3",
+                    categoryId = "cat-discourse",
+                    categoryName = "တရားတော်များ",
+                    sourceId = "dhammadownload-en",
+                    available = true,
+                    publishedDate = 5000L
+                ),
+                DhammaAudioEntity(
+                    id = "ex-unavail",
+                    canonicalUrl = "dhammadownload.com/mp3/ex-unavail.mp3",
+                    title = "တရားတော် မရနိုင်",
+                    sayadawId = "s-exact-count",
+                    sayadawName = "မိုးကုတ်ဆရာတော်ဘုရားကြီး",
+                    audioUrl = "https://www.dhammadownload.com/mp3/ex-unavail.mp3",
+                    categoryId = "cat-discourse",
+                    categoryName = "တရားတော်များ",
+                    sourceId = "dhammadownload-mm",
+                    available = false,
+                    publishedDate = 5000L
+                )
+            )
+        )
+
+        catalogDao.refreshSayadawCountsFromAudios()
+        assertEquals(1, catalogDao.getSayadawById("s-exact-count")?.totalAudioCount)
+    }
+
+    @Test
+    fun queryAudios_hasDeterministicOrderWhenPublishedDateAndTitleTie() = runBlocking {
+        val catalogDao = db.catalogDao()
+        val repo = DhammaRepository(db, enableRemoteQueryHydration = false)
+        catalogDao.insertSayadawsIgnore(
+            listOf(
+                SayadawEntity(
+                    id = "s-order",
+                    name = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                    indexed = true,
+                    sourceId = "dhammadownload-mm",
+                    language = "my"
+                )
+            )
+        )
+        val rows = listOf("id-c", "id-a", "id-b").map { id ->
+            DhammaAudioEntity(
+                id = id,
+                canonicalUrl = "dhammadownload.com/mp3/$id.mp3",
+                title = "ဝိပဿနာ တရားတော်",
+                sayadawId = "s-order",
+                sayadawName = "မဟာစည်ဆရာတော်ဘုရားကြီး",
+                audioUrl = "https://www.dhammadownload.com/mp3/$id.mp3",
+                categoryId = "cat-vipassana",
+                categoryName = "ဝိပဿနာ",
+                sourceId = "dhammadownload-mm",
+                available = true,
+                publishedDate = 10_000L,
+                searchBlob = "ဝိပဿနာ တရားတော်"
+            )
+        }
+        catalogDao.insertAudiosIgnoreDuplicates(rows)
+
+        val (firstPass, total1) = repo.queryAudios("cat-vipassana", "", "latest", 20, 0)
+        val (secondPass, total2) = repo.queryAudios("cat-vipassana", "", "title", 20, 0)
+
+        assertEquals(3, total1)
+        assertEquals(3, total2)
+        assertEquals(listOf("id-a", "id-b", "id-c"), firstPass.map { it.id })
+        assertEquals(listOf("id-a", "id-b", "id-c"), secondPass.map { it.id })
+    }
 }

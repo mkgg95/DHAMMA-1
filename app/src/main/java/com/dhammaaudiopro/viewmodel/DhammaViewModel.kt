@@ -134,6 +134,7 @@ data class LibraryUiState(
     val total: Int = 0,
     val page: Int = 1,
     val isLoading: Boolean = false,
+    val errorMessage: String? = null,
     val parittaFullSet: List<DhammaAudio> = emptyList(),
     val parittaBySutta: Map<String, List<DhammaAudio>> = emptyMap(),
     val parittaLoading: Boolean = false
@@ -144,7 +145,8 @@ data class TeacherDetailUiState(
     val allAudios: List<DhammaAudio> = emptyList(),
     val query: String = "",
     val categoryId: String = "all",
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
 )
 
 data class AdminUiState(
@@ -647,10 +649,47 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun syncVideoAndPdfLibrary() {
+        val activeType = _libraryState.value.mediaType
+        if (activeType != DhammaMediaType.AUDIO && _libraryState.value.items.isEmpty()) {
+            _libraryState.update { it.copy(isLoading = true, errorMessage = null) }
+        }
         viewModelScope.launch {
-            val added = repo.syncVideoAndPdfCatalog().getOrDefault(0)
-            if (added > 0 && _libraryState.value.mediaType != DhammaMediaType.AUDIO) {
-                refreshLibraryQuery(resetPage = true)
+            val result = try {
+                kotlinx.coroutines.withTimeout(30_000L) {
+                    repo.syncVideoAndPdfCatalog()
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            if (result.isSuccess) {
+                val added = result.getOrDefault(0)
+                if (_libraryState.value.mediaType != DhammaMediaType.AUDIO) {
+                    if (added > 0) {
+                        refreshLibraryQuery(resetPage = true)
+                    } else {
+                        _libraryState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = if (it.items.isEmpty() && !_isOnline.value) {
+                                    "အင်တာနက်ချိတ်ဆက်မှု မရှိသဖြင့် စာရင်းအသစ် ရယူ၍ မရပါ။"
+                                } else null
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (_libraryState.value.mediaType != DhammaMediaType.AUDIO) {
+                    _libraryState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = if (it.items.isEmpty()) {
+                                "တရားတော်စာရင်း ရယူ၍ မရပါ — အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။"
+                            } else null
+                        )
+                    }
+                }
             }
         }
     }
@@ -1453,32 +1492,81 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openTeacher(teacher: Teacher) {
         _activeTab.value = AppTab.TEACHERS
-        _teacherDetail.value = TeacherDetailUiState(teacher = teacher, isLoading = true)
+        _teacherDetail.value = TeacherDetailUiState(teacher = teacher, isLoading = true, errorMessage = null)
         viewModelScope.launch {
-            val existingAudios = repo.getAudiosForSayadaw(teacher.id)
-            if (existingAudios.isNotEmpty()) {
-                _teacherDetail.update { it.copy(allAudios = existingAudios, isLoading = !teacher.indexed) }
-            }
-            val updated = repo.indexSayadawIfNeeded(teacher.id) ?: teacher
-            val audios = repo.getAudiosForSayadaw(teacher.id)
-            _teacherDetail.update {
-                if (it.teacher?.id == teacher.id) {
-                    it.copy(teacher = updated, allAudios = audios, isLoading = false)
-                } else it
+            try {
+                val existingAudios = repo.getAudiosForSayadaw(teacher.id)
+                if (existingAudios.isNotEmpty()) {
+                    _teacherDetail.update {
+                        if (it.teacher?.id == teacher.id) {
+                            it.copy(allAudios = existingAudios, isLoading = !teacher.indexed, errorMessage = null)
+                        } else it
+                    }
+                }
+                val updated = try {
+                    kotlinx.coroutines.withTimeout(20_000L) {
+                        repo.indexSayadawIfNeeded(teacher.id) ?: teacher
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    teacher
+                }
+                val audios = repo.getAudiosForSayadaw(teacher.id)
+                _teacherDetail.update {
+                    if (it.teacher?.id == teacher.id) {
+                        it.copy(
+                            teacher = updated,
+                            allAudios = audios,
+                            isLoading = false,
+                            errorMessage = if (audios.isEmpty() && !_isOnline.value) {
+                                "အင်တာနက်ချိတ်ဆက်မှု မရှိသဖြင့် တရားတော်စာရင်း ရယူ၍ မရပါ။"
+                            } else null
+                        )
+                    } else it
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _teacherDetail.update {
+                    if (it.teacher?.id == teacher.id) {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = if (it.allAudios.isEmpty()) {
+                                "ဆရာတော်၏ တရားတော်စာရင်းကို ဖွင့်၍ မရပါ။ ပြန်ကြိုးစားပါ။"
+                            } else null
+                        )
+                    } else it
+                }
             }
         }
     }
 
     fun refreshSelectedTeacher() {
         val current = _teacherDetail.value.teacher ?: return
-        _teacherDetail.update { it.copy(isLoading = true) }
+        _teacherDetail.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
-            val updated = repo.indexSayadawIfNeeded(current.id, forceRefresh = true) ?: current
-            val audios = repo.getAudiosForSayadaw(current.id)
-            _teacherDetail.update {
-                if (it.teacher?.id == current.id) {
-                    it.copy(teacher = updated, allAudios = audios, isLoading = false)
-                } else it
+            try {
+                val updated = kotlinx.coroutines.withTimeout(20_000L) {
+                    repo.indexSayadawIfNeeded(current.id, forceRefresh = true) ?: current
+                }
+                val audios = repo.getAudiosForSayadaw(current.id)
+                _teacherDetail.update {
+                    if (it.teacher?.id == current.id) {
+                        it.copy(teacher = updated, allAudios = audios, isLoading = false, errorMessage = null)
+                    } else it
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _teacherDetail.update {
+                    if (it.teacher?.id == current.id) {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "ပြန်လည်ရယူ၍ မရပါ — အင်တာနက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ။"
+                        )
+                    } else it
+                }
             }
         }
     }
@@ -1509,19 +1597,22 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val current = _libraryState.value
         if (current.mediaType == mediaType) return
         libraryQueryJob?.cancel()
-        val nextCat = if (mediaType != DhammaMediaType.AUDIO && current.categoryId == "cat-paritta") {
-            "all"
-        } else {
-            current.categoryId
-        }
+        activeLibraryFetchJob?.cancel()
+        remoteHydrationJob?.cancel()
+        val nextCat = "all"
         _libraryState.update {
-            it.copy(mediaType = mediaType, categoryId = nextCat, page = 1, isLoading = true)
+            it.copy(
+                mediaType = mediaType,
+                categoryId = nextCat,
+                query = "",
+                items = emptyList(),
+                total = 0,
+                page = 1,
+                isLoading = true,
+                errorMessage = null
+            )
         }
-        if (mediaType == DhammaMediaType.AUDIO && nextCat == "cat-paritta") {
-            loadParittaMatches()
-        } else {
-            refreshLibraryQuery(resetPage = true)
-        }
+        refreshLibraryQuery(resetPage = true)
         if (!skipAutoSyncForTesting && _isOnline.value) {
             val needsSync = (mediaType == DhammaMediaType.VIDEO && stats.value.totalVideos == 0) ||
                 (mediaType == DhammaMediaType.PDF && stats.value.totalPdfs == 0)
@@ -1605,7 +1696,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         teacherId = d.sayadawId,
                         teacherName = d.teacherName,
                         categoryId = "cat-discourse",
-                        categoryName = "Offline",
+                        categoryName = "အော့ဖ်လိုင်း",
                         audioUrl = d.audioUrl,
                         coverUrl = d.coverUrl,
                         durationSec = d.durationSec,
@@ -1647,7 +1738,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     items = completed.take(page * pageSize),
                     total = completed.size,
                     page = page,
-                    isLoading = false
+                    isLoading = false,
+                    errorMessage = null
                 )
             }
             return
@@ -1660,21 +1752,42 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
         activeLibraryFetchJob = viewModelScope.launch {
             _libraryState.update { curr ->
-                if (!resetPage || curr.items.isEmpty()) curr.copy(isLoading = true) else curr
+                if (!resetPage || curr.items.isEmpty()) curr.copy(isLoading = true, errorMessage = null)
+                else curr.copy(errorMessage = null)
             }
             val sortKey = when (targetSort) {
                 AudioSortOption.TITLE -> "title"
                 AudioSortOption.SAYADAW -> "sayadaw"
                 else -> "latest"
             }
-            val (fetched, total) = repo.queryAudios(
-                categoryId = targetCat,
-                query = targetQuery,
-                sort = sortKey,
-                limit = pageSize,
-                offset = (page - 1) * pageSize,
-                mediaType = targetType
-            )
+            val queryResult = try {
+                repo.queryAudios(
+                    categoryId = targetCat,
+                    query = targetQuery,
+                    sort = sortKey,
+                    limit = pageSize,
+                    offset = (page - 1) * pageSize,
+                    mediaType = targetType
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                if (!isActive) return@launch
+                _libraryState.update { curr ->
+                    if (curr.mediaType == targetType &&
+                        curr.query == targetQuery &&
+                        curr.categoryId == targetCat &&
+                        curr.sortBy == targetSort
+                    ) {
+                        curr.copy(
+                            isLoading = false,
+                            errorMessage = "ဒေတာဖတ်ယူရာတွင် အမှားဖြစ်ပွားပါသည်။ ပြန်ကြိုးစားပါ။"
+                        )
+                    } else curr
+                }
+                return@launch
+            }
+            val (fetched, total) = queryResult
             if (!isActive) return@launch
             val currentState = _libraryState.value
             if (currentState.mediaType != targetType ||
@@ -1684,22 +1797,24 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             ) {
                 return@launch
             }
+            val strictFetched = fetched.filter { it.mediaType == targetType }
             _libraryState.update { curr ->
                 val combined = if (resetPage) {
-                    fetched
+                    strictFetched
                 } else {
-                    val seenIds = curr.items.mapTo(hashSetOf()) { it.id }
-                    val seenUrls = curr.items.mapNotNullTo(hashSetOf()) {
+                    val base = curr.items.filter { it.mediaType == targetType }
+                    val seenIds = base.mapTo(hashSetOf()) { it.id }
+                    val seenUrls = base.mapNotNullTo(hashSetOf()) {
                         DhammaDownloadScraper.canonicalizeUrl(it.audioUrl).takeIf { c -> c.isNotBlank() }
                     }
-                    curr.items + fetched.filter { audio ->
+                    base + strictFetched.filter { audio ->
                         val idOk = seenIds.add(audio.id)
                         val canon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
                         val urlOk = canon.isBlank() || seenUrls.add(canon)
                         idOk && urlOk
                     }
                 }
-                curr.copy(items = combined, total = total, page = page, isLoading = false)
+                curr.copy(items = combined, total = total, page = page, isLoading = false, errorMessage = null)
             }
 
             // Strict offline/local search: never call remote APIs or scrapers when a search query is active

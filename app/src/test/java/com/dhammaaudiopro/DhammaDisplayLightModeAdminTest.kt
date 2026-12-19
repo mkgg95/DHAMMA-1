@@ -265,6 +265,16 @@ class DhammaDisplayLightModeAdminTest {
             "၂၁-၉-၂၀၁၃ မဟာသတိပဋ္ဌာနသုတ် အပိုင်း (၁၀)",
             DhammaDisplayFormatter.formatAudioTitle("၂၁-၉-၂၀၁၃ မဟာသတိပဋ္ဌာနသုတ် အပိုင်း (၁၀)")
         )
+        // Raw website URLs must never appear verbatim in visible titles or sections
+        val rawUrlTitle = "http://dhammadownload.com/Audio-Library/MayDaWaTi-SayadawGyi-Banddanta-Yaewata/02-Bhaddanta-Yaewata-MahaThamayaThoat-PaHtaWeZayaMandan-PaRiMateTaZarHtaThoat"
+        val cleanedUrlTitle = DhammaDisplayFormatter.formatAudioTitle(rawUrlTitle)
+        assertFalse(cleanedUrlTitle.contains("http", ignoreCase = true))
+        assertFalse(cleanedUrlTitle.contains("dhammadownload", ignoreCase = true))
+        assertEquals(
+            "Bhaddanta Yaewata MahaThamayaThoat PaHtaWeZayaMandan PaRiMateTaZarHtaThoat",
+            cleanedUrlTitle
+        )
+        assertEquals(null, DhammaDisplayFormatter.formatSectionName("https://dhammadownload.com/Audio-Library/foo"))
     }
 
     @Test

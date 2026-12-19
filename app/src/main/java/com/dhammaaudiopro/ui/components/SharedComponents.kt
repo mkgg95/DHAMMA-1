@@ -1,6 +1,7 @@
 package com.dhammaaudiopro.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +10,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -104,6 +110,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -112,6 +119,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dhammaaudio.kmpzqx.R
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.Playlist
@@ -1132,7 +1140,8 @@ fun DhammaEmbossedFilterPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 12.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1164,10 +1173,12 @@ fun DhammaEmbossedFilterPill(
 
     Box(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .height(48.dp)
+            .padding(vertical = 3.dp)
             .shadow(elevation = if (pressed) 2.dp else if (selected) 7.dp else 5.dp, shape = outerShape, clip = false)
             .clip(outerShape)
-            .background(lipColor)
+            .background(lipColor),
+        propagateMinConstraints = true
     ) {
         Box(
             modifier = Modifier
@@ -1194,7 +1205,7 @@ fun DhammaEmbossedFilterPill(
                     indication = null,
                     onClick = onClick
                 )
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1203,7 +1214,9 @@ fun DhammaEmbossedFilterPill(
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                 ),
                 color = labelInk,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1849,7 +1862,7 @@ fun AudioTrackRow(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = audio.title,
+                        text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                             lineHeight = 20.sp
@@ -1910,7 +1923,7 @@ fun AudioTrackRow(
                         )
                     ) {
                         Text(
-                            text = if (audio.mediaType == DhammaMediaType.VIDEO) "ဗီဒီယို" else "PDF",
+                            text = if (audio.mediaType == DhammaMediaType.VIDEO) "ဗီဒီယို" else "တရားစာပေ",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -1978,7 +1991,7 @@ fun AudioTrackRow(
                         border = BorderStroke(0.8.dp, EmeraldDone.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = "Offline",
+                            text = "အော့ဖ်လိုင်း",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -2105,7 +2118,7 @@ fun AddToPlaylistDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = audio.title,
+                    text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2274,7 +2287,7 @@ fun VideoMediaCard(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "Offline",
+                        text = "အော့ဖ်လိုင်း",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = EmeraldDone,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -2318,7 +2331,7 @@ fun VideoMediaCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = item.title,
+                text = DhammaDisplayFormatter.formatAudioTitle(item.title, item.section, item.categoryName),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -2538,7 +2551,7 @@ fun PdfMediaCard(
                         .padding(4.dp)
                 ) {
                     Text(
-                        text = "PDF",
+                        text = "တရားစာပေ",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -2559,7 +2572,7 @@ fun PdfMediaCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = item.title,
+                    text = DhammaDisplayFormatter.formatAudioTitle(item.title, item.section, item.categoryName),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 3,
@@ -2589,7 +2602,7 @@ fun PdfMediaCard(
                         if (isNotEmpty()) append(" · ")
                         append(formatBytes(sizeBytes))
                     }
-                    if (isEmpty()) append("PDF စာအုပ်")
+                    if (isEmpty()) append("တရားစာပေ")
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2773,3 +2786,61 @@ fun PdfMediaCard(
         }
     }
 }
+
+/**
+ * Embossed circular Scroll-to-Top button aligned above the bottom navigation bar and mini-player.
+ * Provides a 48.dp touch target and matches the existing light/dark tactile palette.
+ */
+@Composable
+fun DhammaScrollToTopButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "scroll_to_top_button"
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val topColor = if (isDark) DarkNavyPrimaryTop else PrimaryCapHighlight
+    val bottomColor = if (isDark) DarkNavyPrimaryBottom else DeepTealPrimary
+    val lipColor = if (isDark) DarkNavyPrimaryLip else PrimaryBaseShadow
+    val iconTint = if (isDark) WarmGoldSoft else Color.White
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 0.85f, animationSpec = tween(150)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(lipColor)
+                .clickable(onClick = onClick)
+                .testTag(testTag),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 3.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.25f else 0.45f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "အပေါ်ဆုံးသို့ ပြန်တက်ရန်",
+                    tint = iconTint,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+

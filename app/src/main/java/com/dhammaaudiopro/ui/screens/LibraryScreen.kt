@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -38,11 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +59,7 @@ import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DhammaMediaType
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.model.LibraryStats
@@ -71,6 +76,7 @@ import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
 import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaPlayOrb
+import com.dhammaaudiopro.ui.components.DhammaScrollToTopButton
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.PdfMediaCard
@@ -137,6 +143,13 @@ fun LibraryScreen(
     val isAudioMode = state.mediaType == DhammaMediaType.AUDIO
     val isVideoMode = state.mediaType == DhammaMediaType.VIDEO
     val isPdfMode = state.mediaType == DhammaMediaType.PDF
+    val scopedItems = remember(state.items, state.mediaType) {
+        state.items.filter { it.mediaType == state.mediaType }
+    }
+    val scope = rememberCoroutineScope()
+    val showScrollToTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= 3 }
+    }
     val unitWord = when (state.mediaType) {
         DhammaMediaType.AUDIO -> "ပုဒ်"
         DhammaMediaType.VIDEO -> "ခု"
@@ -148,8 +161,10 @@ fun LibraryScreen(
             add("all" to "အားလုံး")
             if (state.mediaType == DhammaMediaType.AUDIO) {
                 DhammaCatalogConstants.HOME_SUTTA_CARDS.forEach { add(it.id to it.name) }
+                categories.forEach { add(it.id to it.name) }
+            } else {
+                categories.filter { it.audioCount > 0 }.forEach { add(it.id to it.name) }
             }
-            categories.forEach { add(it.id to it.name) }
         }
     }
 
@@ -157,7 +172,7 @@ fun LibraryScreen(
         allCategoryChips.firstOrNull { it.first == state.categoryId }?.second ?: when (state.mediaType) {
             DhammaMediaType.AUDIO -> "တရားတော်များ"
             DhammaMediaType.VIDEO -> "ဗီဒီယိုတရားတော်များ"
-            DhammaMediaType.PDF -> "ဓမ္မစာအုပ်များ (PDF)"
+            DhammaMediaType.PDF -> "တရားစာပေ"
         }
     }
 
@@ -176,7 +191,12 @@ fun LibraryScreen(
                         }
                     }
                 }
-                categories.forEach { c ->
+                val catSource = if (state.mediaType == DhammaMediaType.AUDIO) {
+                    categories
+                } else {
+                    categories.filter { it.audioCount > 0 }
+                }
+                catSource.forEach { c ->
                     val hay = BilingualSearchMap.normalizeForSearch("${c.name} ${c.slug} ${c.description}")
                     if (BilingualSearchMap.matchesNormalized(expanded, hay, BilingualSearchMap.compactForSearch(hay))) {
                         add(
@@ -192,9 +212,9 @@ fun LibraryScreen(
         }
     }
 
-    val matchedTeachers = remember(state.query, allSayadaws) {
+    val matchedTeachers = remember(state.query, allSayadaws, isAudioMode) {
         val clean = state.query.trim()
-        if (clean.isEmpty()) {
+        if (!isAudioMode || clean.isEmpty()) {
             emptyList()
         } else {
             val expanded = BilingualSearchMap.expandSearchQuery(clean)
@@ -232,6 +252,7 @@ fun LibraryScreen(
     var expandedParittaAudioId by remember { mutableStateOf<String?>(null) }
     var readerParittaSutta by remember { mutableStateOf<ParittaSuttaDef?>(null) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -273,19 +294,19 @@ fun LibraryScreen(
                 val bannerTitle = when {
                     state.categoryId != "all" -> activeCategoryLabel
                     isVideoMode -> "ဗီဒီယိုတရားတော်များ"
-                    isPdfMode -> "ဓမ္မစာအုပ်များ (PDF)"
+                    isPdfMode -> "တရားစာပေ"
                     else -> "တရားတော်များ"
                 }
                 val subtitleText = when {
                     isAudioMode && state.categoryId == "cat-paritta" -> "မဟာပရိတ်ကြီး ၁၁ သုတ် · ပါဠိနှင့် မြန်မာပြန်"
                     state.sortBy == AudioSortOption.OFFLINE && isVideoMode ->
-                        "Offline သိမ်းဆည်းထားသော ဗီဒီယို ${formatNumber(state.total)} ခု"
+                        "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော ဗီဒီယို ${formatNumber(state.total)} ခု"
                     state.sortBy == AudioSortOption.OFFLINE && isPdfMode ->
-                        "Offline သိမ်းဆည်းထားသော စာအုပ် ${formatNumber(state.total)} အုပ်"
+                        "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားစာပေ ${formatNumber(state.total)} အုပ်"
                     state.sortBy == AudioSortOption.OFFLINE ->
-                        "Offline သိမ်းဆည်းထားသော တရားတော် ${formatNumber(state.total)} ပုဒ်"
+                        "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားတော် ${formatNumber(state.total)} ပုဒ်"
                     isVideoMode -> "ဗီဒီယိုတရားတော်ပေါင်း ${formatNumber(state.total)} ခု"
-                    isPdfMode -> "ဓမ္မစာအုပ်ပေါင်း ${formatNumber(state.total)} အုပ်"
+                    isPdfMode -> "တရားစာပေပေါင်း ${formatNumber(state.total)} အုပ်"
                     else -> "တရားတော်ပေါင်း ${formatNumber(state.total)} ပုဒ်"
                 }
                 PagodaAtmosphereBanner(
@@ -337,21 +358,23 @@ fun LibraryScreen(
             }
         }
 
-        // 3-Tab Media Type Switcher (တရားအသံ | ဗီဒီယို | တရားစာအုပ်)
+        // 3-Tab Media Type Switcher (တရားအသံ | ဗီဒီယို | တရားစာပေ)
         item(key = "media_type_tabs") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 val audioLabel = if (stats.totalAudios > 0) "တရားအသံ (${formatNumber(stats.totalAudios)})" else "တရားအသံ"
                 val videoLabel = if (stats.totalVideos > 0) "ဗီဒီယို (${formatNumber(stats.totalVideos)})" else "ဗီဒီယို"
-                val pdfLabel = if (stats.totalPdfs > 0) "တရားစာအုပ် (${formatNumber(stats.totalPdfs)})" else "တရားစာအုပ်"
+                val pdfLabel = if (stats.totalPdfs > 0) "တရားစာပေ (${formatNumber(stats.totalPdfs)})" else "တရားစာပေ"
                 DhammaEmbossedFilterPill(
                     label = audioLabel,
                     selected = isAudioMode,
                     onClick = { onMediaTypeChange(DhammaMediaType.AUDIO) },
+                    horizontalPadding = 6.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("media_tab_audio")
@@ -360,6 +383,7 @@ fun LibraryScreen(
                     label = videoLabel,
                     selected = isVideoMode,
                     onClick = { onMediaTypeChange(DhammaMediaType.VIDEO) },
+                    horizontalPadding = 6.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("media_tab_video")
@@ -368,6 +392,7 @@ fun LibraryScreen(
                     label = pdfLabel,
                     selected = isPdfMode,
                     onClick = { onMediaTypeChange(DhammaMediaType.PDF) },
+                    horizontalPadding = 6.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("media_tab_pdf")
@@ -382,7 +407,7 @@ fun LibraryScreen(
                 onValueChange = onQueryChange,
                 placeholder = when (state.mediaType) {
                     DhammaMediaType.VIDEO -> "ဗီဒီယိုတရား · ဆရာတော် · အမည် ရှာဖွေပါ..."
-                    DhammaMediaType.PDF -> "PDF စာအုပ် · ဆရာတော် · စာအုပ်အမည် ရှာဖွေပါ..."
+                    DhammaMediaType.PDF -> "တရားစာပေ · ဆရာတော် · အမည် ရှာဖွေပါ..."
                     DhammaMediaType.AUDIO -> "အမျိုးအစားအားလုံး · ဆရာတော် · တရားအမည် ရှာဖွေပါ..."
                 },
                 onSubmit = {
@@ -432,9 +457,9 @@ fun LibraryScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (state.items.isNotEmpty()) {
+                        if (scopedItems.isNotEmpty()) {
                             DhammaPlayOrb(
-                                onClick = { onPlayAudio(state.items.first(), state.items) },
+                                onClick = { onPlayAudio(scopedItems.first(), scopedItems) },
                                 icon = Icons.Rounded.PlayArrow,
                                 contentDescription = "ဖွင့်ရန်",
                                 size = 42.dp,
@@ -701,18 +726,71 @@ fun LibraryScreen(
                 onAddToPlaylist = { playlistTargetAudio = it },
                 onOpenFullReader = { readerParittaSutta = it }
             )
-        } else if (state.isLoading && state.items.isEmpty()) {
+        } else if (state.isLoading && scopedItems.isEmpty()) {
             item(key = "loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier.padding(bottom = 14.dp)
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp, horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = when {
+                                isVideoMode -> "ဗီဒီယို တရားတော်များ ပြင်ဆင်နေပါသည်..."
+                                isPdfMode -> "တရားစာပေများ ပြင်ဆင်နေပါသည်..."
+                                else -> "တရားတော်များ ပြင်ဆင်နေပါသည်..."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-        } else if (state.items.isEmpty() && matchedCategories.isEmpty() && matchedTeachers.isEmpty()) {
+        } else if (state.errorMessage != null && scopedItems.isEmpty()) {
+            item(key = "error") {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier
+                        .padding(bottom = 14.dp)
+                        .testTag("library_error_state")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SacredIconBadge(
+                            icon = Icons.Rounded.Refresh,
+                            tone = BadgeTone.SUNSET_GRADIENT,
+                            size = 44.dp,
+                            iconSize = 22.dp
+                        )
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        DhammaEmbossedSecondaryButton(
+                            text = "ပြန်ကြိုးစားမည်",
+                            icon = Icons.Rounded.Refresh,
+                            onClick = {
+                                if (state.query.isNotBlank()) onSubmitSearch(state.query)
+                                else onIndexMore()
+                            },
+                            modifier = Modifier.testTag("library_retry_button")
+                        )
+                    }
+                }
+            }
+        } else if (scopedItems.isEmpty() && matchedCategories.isEmpty() && matchedTeachers.isEmpty()) {
             item(key = "empty") {
                 DhammaEmbossedCard(
                     shapeRadius = 18.dp,
@@ -729,13 +807,13 @@ fun LibraryScreen(
                             text = when {
                                 state.query.isNotBlank() -> "ရှာဖွေမှုရလဒ်မရှိပါ"
                                 state.sortBy == AudioSortOption.OFFLINE && isVideoMode ->
-                                    "Offline သိမ်းဆည်းထားသော ဗီဒီယို မရှိသေးပါ။"
+                                    "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော ဗီဒီယို မရှိသေးပါ။"
                                 state.sortBy == AudioSortOption.OFFLINE && isPdfMode ->
-                                    "Offline သိမ်းဆည်းထားသော စာအုပ် (PDF) မရှိသေးပါ။"
+                                    "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားစာပေ မရှိသေးပါ။"
                                 state.sortBy == AudioSortOption.OFFLINE ->
-                                    "Offline သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။"
+                                    "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။"
                                 isVideoMode -> "ဗီဒီယိုတရားတော် မတွေ့ရှိပါ။ အင်တာနက်ဖွင့်၍ ပြန်လည်ရယူနိုင်ပါသည်။"
-                                isPdfMode -> "ဓမ္မစာအုပ် (PDF) မတွေ့ရှိပါ။ အင်တာနက်ဖွင့်၍ ပြန်လည်ရယူနိုင်ပါသည်။"
+                                isPdfMode -> "တရားစာပေ မတွေ့ရှိပါ။ အင်တာနက်ဖွင့်၍ ပြန်လည်ရယူနိုင်ပါသည်။"
                                 else -> "ကိုက်ညီသော တရားတော် မတွေ့ရှိပါ။"
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -751,7 +829,7 @@ fun LibraryScreen(
                 }
             }
         } else if (state.isGrid) {
-            val rows = state.items.chunked(2)
+            val rows = scopedItems.chunked(2)
             items(
                 count = rows.size,
                 key = { rowIdx -> "grid_${state.mediaType.name}_${rows[rowIdx].first().id}" },
@@ -771,7 +849,7 @@ fun LibraryScreen(
                         DhammaEmbossedCard(
                             shapeRadius = 18.dp,
                             highlighted = active,
-                            onClick = { onPlayAudio(audio, state.items) },
+                            onClick = { onPlayAudio(audio, scopedItems) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
@@ -787,7 +865,7 @@ fun LibraryScreen(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                     DhammaPlayOrb(
-                                        onClick = { onPlayAudio(audio, state.items) },
+                                        onClick = { onPlayAudio(audio, scopedItems) },
                                         icon = if (active && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = when {
                                             isPdfMode -> "စာအုပ် ဖတ်ရန်"
@@ -805,7 +883,7 @@ fun LibraryScreen(
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = audio.title,
+                                    text = DhammaDisplayFormatter.formatAudioTitle(audio.title, audio.section, audio.categoryName),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                                     ),
@@ -843,7 +921,7 @@ fun LibraryScreen(
             }
         } else {
             items(
-                items = state.items,
+                items = scopedItems,
                 key = { "${state.mediaType.name}_${it.id}" },
                 contentType = { state.mediaType.name }
             ) { item ->
@@ -861,7 +939,7 @@ fun LibraryScreen(
                             item = item,
                             isFavorite = favoriteAudioIds.contains(item.id),
                             downloadRecord = downloadsById[item.id],
-                            onOpen = { onPlayAudio(item, state.items) },
+                            onOpen = { onPlayAudio(item, scopedItems) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onDownload = { onDownload(item) },
                             onPauseDownload = { onPauseDownload(item.id) },
@@ -871,7 +949,7 @@ fun LibraryScreen(
                             item = item,
                             isFavorite = favoriteAudioIds.contains(item.id),
                             downloadRecord = downloadsById[item.id],
-                            onOpen = { onPlayAudio(item, state.items) },
+                            onOpen = { onPlayAudio(item, scopedItems) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onDownload = { onDownload(item) },
                             onPauseDownload = { onPauseDownload(item.id) },
@@ -883,7 +961,7 @@ fun LibraryScreen(
                             isPlaying = isPlaying,
                             isFavorite = favoriteAudioIds.contains(item.id),
                             downloadRecord = downloadsById[item.id],
-                            onPlay = { onPlayAudio(item, state.items) },
+                            onPlay = { onPlayAudio(item, scopedItems) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onDownload = { onDownload(item) },
                             onCancelDownload = { onCancelDownload(item.id) },
@@ -895,7 +973,7 @@ fun LibraryScreen(
         }
 
         // Load More pagination button
-        if (!(isAudioMode && state.categoryId == "cat-paritta") && state.items.isNotEmpty() && state.items.size < state.total) {
+        if (!(isAudioMode && state.categoryId == "cat-paritta") && scopedItems.isNotEmpty() && scopedItems.size < state.total) {
             item(key = "footer") {
                 Box(
                     modifier = Modifier
@@ -906,12 +984,30 @@ fun LibraryScreen(
                     DhammaEmbossedSecondaryButton(
                         onClick = onLoadMore,
                         enabled = !state.isLoading,
-                        text = if (state.isLoading) "ရယူနေသည်..." else "နောက်ထပ် ဖော်ပြရန် (${formatNumber(state.items.size)} / ${formatNumber(state.total)})",
+                        text = if (state.isLoading) "ရယူနေသည်..." else "နောက်ထပ် ဖော်ပြရန် (${formatNumber(scopedItems.size)} / ${formatNumber(state.total)})",
                         modifier = Modifier.testTag("library_load_more_button")
                     )
                 }
             }
         }
+    }
+
+    DhammaScrollToTopButton(
+        visible = showScrollToTop,
+        onClick = {
+            scope.launch {
+                if (listState.firstVisibleItemIndex > 12) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
+            }
+        },
+        testTag = "library_scroll_to_top",
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = (bottomPaddingDp + 16).dp)
+    )
     }
 
     playlistTargetAudio?.let { audio ->

@@ -132,9 +132,47 @@ object DhammaDisplayFormatter {
 
     fun hasMyanmarScript(text: String): Boolean = MYANMAR_CHAR_RE.containsMatchIn(text)
 
+    private val URL_PREFIX_RE = Regex("^(?:https?://|www\\.)", RegexOption.IGNORE_CASE)
+    private val DOMAIN_PATH_RE = Regex("^[a-z0-9-]+\\.(?:com|org|net|mm|info|io|edu)/", RegexOption.IGNORE_CASE)
+    private val MEDIA_EXT_RE = Regex("(?:\\.(?:mp3|mp4|m4a|wav|ogg|aac|flac|wma|mkv|webm|avi|mov|pdf))+(?:\\?.*)?$", RegexOption.IGNORE_CASE)
+    private val QUERY_OR_FRAGMENT_RE = Regex("[?#].*$")
+
+    fun isUrlLike(raw: String): Boolean {
+        val trimmed = INVISIBLE_CHARS_RE.replace(raw, "").trim()
+        if (trimmed.isEmpty()) return false
+        return URL_PREFIX_RE.containsMatchIn(trimmed) ||
+            DOMAIN_PATH_RE.containsMatchIn(trimmed) ||
+            trimmed.contains("dhammadownload.com", ignoreCase = true)
+    }
+
+    private fun extractReadableFromUrl(raw: String): String {
+        var text = INVISIBLE_CHARS_RE.replace(raw, "").trim()
+        text = QUERY_OR_FRAGMENT_RE.replace(text, "").trim()
+        text = runCatching { URLDecoder.decode(text, "UTF-8") }.getOrDefault(text)
+        text = URL_PREFIX_RE.replace(text, "")
+        text = text.trimEnd('/')
+        val segments = text.split('/').filter { it.isNotBlank() }
+        // Prefer the last path segment; if it's purely numeric/generic, fall back to previous segment
+        val candidate = segments.lastOrNull()?.let { last ->
+            val cleanLast = MEDIA_EXT_RE.replace(HTML_EXT_RE.replace(last, ""), "").trim()
+            if (cleanLast.length <= 2 && segments.size >= 2) {
+                segments[segments.lastIndex - 1]
+            } else {
+                last
+            }
+        } ?: text
+        var cleaned = MEDIA_EXT_RE.replace(candidate, "").trim()
+        cleaned = HTML_EXT_RE.replace(cleaned, "").trim()
+        cleaned = cleaned.replace('_', ' ').replace('-', ' ')
+        return MULTI_SPACE_RE.replace(cleaned, " ").trim()
+    }
+
     private fun cleanRawLabel(raw: String, stripAudioExt: Boolean = true): String {
         var text = INVISIBLE_CHARS_RE.replace(raw, "").trim()
         if (text.isEmpty()) return ""
+        if (isUrlLike(text)) {
+            return extractReadableFromUrl(text)
+        }
         if (text.contains("%20", ignoreCase = true) || text.contains("%28") || text.contains("%29")) {
             text = runCatching { URLDecoder.decode(text, "UTF-8") }.getOrDefault(text)
         }
@@ -161,6 +199,7 @@ object DhammaDisplayFormatter {
 
     fun formatSectionName(rawSection: String?): String? {
         if (rawSection.isNullOrBlank()) return null
+        if (isUrlLike(rawSection)) return null
         val cleaned = stripRedundantEnglishSuffix(
             cleanRawLabel(rawSection, stripAudioExt = true)
                 .trim(' ', '-', '–', '—', ':', '|', '·')
@@ -206,7 +245,7 @@ object DhammaDisplayFormatter {
         categoryName: String = ""
     ): String {
         val baseCleaned = cleanRawLabel(rawTitle, stripAudioExt = true)
-        if (baseCleaned.isEmpty()) return rawTitle.trim()
+        if (baseCleaned.isEmpty()) return if (isUrlLike(rawTitle)) "တရားတော်" else rawTitle.trim()
 
         var title = baseCleaned
         var changed = true

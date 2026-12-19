@@ -11,7 +11,7 @@ enum class AppTab {
 enum class SavedSection(val label: String) {
     FAVORITES("အကြိုက်ဆုံး"),
     PLAYLISTS("Playlist"),
-    DOWNLOADS("Offline")
+    DOWNLOADS("သိမ်းပြီး")
 }
 
 enum class RepeatMode {
@@ -34,7 +34,7 @@ enum class AudioSortOption(val label: String) {
     LATEST("နောက်ဆုံးထည့်သွင်းမှု"),
     TITLE("တရားအမည်အလိုက်"),
     SAYADAW("ဆရာတော်အမည်အလိုက်"),
-    OFFLINE("Offline ဖိုင်များသာ")
+    OFFLINE("အော့ဖ်လိုင်း ဖိုင်များသာ")
 }
 
 enum class SayadawSortOption(val label: String) {
@@ -72,7 +72,7 @@ data class DhammaCategory(
 enum class DhammaMediaType(val label: String, val badge: String) {
     AUDIO("တရားအသံ", "AUDIO"),
     VIDEO("ဗီဒီယို", "VIDEO"),
-    PDF("တရားစာအုပ်", "PDF");
+    PDF("တရားစာပေ", "PDF");
 
     companion object {
         fun fromRaw(raw: String?): DhammaMediaType = when (raw?.trim()?.uppercase()) {

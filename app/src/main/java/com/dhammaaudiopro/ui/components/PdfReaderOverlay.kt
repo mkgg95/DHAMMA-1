@@ -162,7 +162,7 @@ fun PdfReaderOverlay(
 
     var retryNonce by remember(item.id) { mutableIntStateOf(0) }
     var loadState by remember(item.id, offlineFilePath, retryNonce) {
-        mutableStateOf<PdfLoadState>(PdfLoadState.Loading(0, "PDF စာအုပ် ပြင်ဆင်နေပါသည်..."))
+        mutableStateOf<PdfLoadState>(PdfLoadState.Loading(0, "တရားစာပေ ပြင်ဆင်နေပါသည်..."))
     }
     var currentPage1Based by remember(item.id) { mutableIntStateOf(initialPage.coerceAtLeast(1)) }
     var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
@@ -193,7 +193,7 @@ fun PdfReaderOverlay(
 
     // Open offline file or stream HTTPS PDF to internal cache on IO
     LaunchedEffect(item.id, offlineFilePath, retryNonce) {
-        loadState = PdfLoadState.Loading(0, "PDF စာအုပ် ဖွင့်နေပါသည်...")
+        loadState = PdfLoadState.Loading(0, "တရားစာပေ ဖွင့်နေပါသည်...")
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val safeId = item.id.replace(Regex("[^a-zA-Z0-9_-]"), "").ifBlank { "book" }
@@ -202,7 +202,7 @@ fun PdfReaderOverlay(
 
                 val (pdfFile, usingOffline) = if (localOffline != null) {
                     if (!hasValidPdfMagic(localOffline)) {
-                        throw IOException("Offline PDF ဖိုင် ပျက်စီးနေပါသည်")
+                        throw IOException("အော့ဖ်လိုင်း စာပေဖိုင် ပျက်စီးနေပါသည်")
                     }
                     localOffline to true
                 } else {
@@ -218,7 +218,7 @@ fun PdfReaderOverlay(
                                 if (loadState is PdfLoadState.Loading) {
                                     loadState = PdfLoadState.Loading(
                                         progressPct = pct,
-                                        label = if (pct > 0) "PDF ဖိုင် ရယူနေပါသည် ($pct%)" else "PDF ဖိုင် ချိတ်ဆက်နေပါသည်..."
+                                        label = if (pct > 0) "တရားစာပေ ရယူနေပါသည် ($pct%)" else "တရားစာပေ ချိတ်ဆက်နေပါသည်..."
                                     )
                                 }
                             }
@@ -233,7 +233,7 @@ fun PdfReaderOverlay(
                     if (renderer.pageCount <= 0) {
                         renderer.close()
                         pfd.close()
-                        throw IOException("PDF စာမျက်နှာ မတွေ့ရှိပါ")
+                        throw IOException("စာမျက်နှာ မတွေ့ရှိပါ")
                     }
                     PdfLoadState.Ready(
                         renderer = renderer,
@@ -252,7 +252,7 @@ fun PdfReaderOverlay(
             onFailure = { err ->
                 PdfLoadState.Error(
                     err.message?.takeIf { it.isNotBlank() }
-                        ?: "PDF စာအုပ် ဖွင့်၍ မရပါ — ကွန်ရက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ"
+                        ?: "တရားစာပေ ဖွင့်၍ မရပါ — ကွန်ရက်စစ်ဆေးပြီး ပြန်ကြိုးစားပါ"
                 )
             }
         )
@@ -403,7 +403,7 @@ fun PdfReaderOverlay(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Bookmarks,
-                            contentDescription = "Bookmarks",
+                            contentDescription = "မှတ်သားချက်များ",
                             tint = if (bookmarks.isNotEmpty()) LightGoldAccent else InkCharcoal
                         )
                     }
@@ -434,7 +434,7 @@ fun PdfReaderOverlay(
                         when {
                             isSaved -> Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Offline သိမ်းဆည်းပြီး",
+                                contentDescription = "အော့ဖ်လိုင်း သိမ်းဆည်းပြီး",
                                 tint = EmeraldDone
                             )
                             isDownloading -> Text(
@@ -445,7 +445,7 @@ fun PdfReaderOverlay(
                             )
                             else -> Icon(
                                 imageVector = Icons.Rounded.Download,
-                                contentDescription = "Offline သိမ်းမည်",
+                                contentDescription = "အော့ဖ်လိုင်း သိမ်းမည်",
                                 tint = DeepTealPrimary
                             )
                         }
@@ -690,18 +690,20 @@ fun PdfReaderOverlay(
                                     .clickable { showJumpDialog = true }
                                     .padding(vertical = 8.dp, horizontal = 4.dp)
                             )
-                            Text(
-                                text = if (st.isOffline) "Offline" else "Online",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF91ECE6)
-                            )
+                            if (st.isOffline) {
+                                Text(
+                                    text = "အော့ဖ်လိုင်း",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF91ECE6)
+                                )
+                            }
                             IconButton(
                                 onClick = { showBookmarksDialog = true },
                                 modifier = Modifier.testTag("pdf_quick_bookmark_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.BookmarkAdd,
-                                    contentDescription = "စာမျက်နှာ Bookmark မှတ်မည်",
+                                    contentDescription = "စာမျက်နှာ မှတ်သားမည်",
                                     tint = LightGoldAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -761,7 +763,7 @@ fun PdfReaderOverlay(
     if (showBookmarksDialog && readyState != null) {
         AlertDialog(
             onDismissRequest = { showBookmarksDialog = false },
-            title = { Text("စာအုပ် Bookmarks (${bookmarks.size})") },
+            title = { Text("မှတ်သားချက်များ (${bookmarks.size})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -785,11 +787,11 @@ fun PdfReaderOverlay(
                     ) {
                         Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("စာမျက်နှာ $currentPage1Based ကို Bookmark မှတ်မည်")
+                        Text("စာမျက်နှာ $currentPage1Based ကို မှတ်သားမည်")
                     }
                     if (bookmarks.isEmpty()) {
                         Text(
-                            text = "သိမ်းဆည်းထားသော Bookmark မရှိသေးပါ",
+                            text = "သိမ်းဆည်းထားသော မှတ်သားချက် မရှိသေးပါ",
                             style = MaterialTheme.typography.bodySmall,
                             color = SlateSecondary
                         )
@@ -857,7 +859,7 @@ fun PdfReaderOverlay(
     if (showSearchDialog && readyState != null) {
         AlertDialog(
             onDismissRequest = { showSearchDialog = false },
-            title = { Text("PDF စာသား ရှာဖွေရန်") },
+            title = { Text("တရားစာပေ စာသား ရှာဖွေရန်") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(

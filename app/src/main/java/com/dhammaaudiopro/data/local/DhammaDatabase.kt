@@ -401,7 +401,7 @@ interface CatalogDao {
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteCategoryById(id: String)
 
-    @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
+    @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
 
     @Query("SELECT categoryId, COUNT(*) as count FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 GROUP BY categoryId")
@@ -428,16 +428,16 @@ interface CatalogDao {
     @Query("SELECT * FROM sayadaws WHERE id = :id LIMIT 1")
     suspend fun getSayadawById(id: String): SayadawEntity?
 
-    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC, name ASC")
+    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC, name ASC, id ASC")
     fun observeAllSayadaws(): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws WHERE (indexed = 1 OR featured = 1) AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE (indexed = 1 OR featured = 1) AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, totalAudioCount DESC, name ASC, id ASC LIMIT :limit")
     fun observeFeaturedSayadaws(limit: Int = 14): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY totalAudioCount DESC, priorityScore DESC, name ASC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY totalAudioCount DESC, priorityScore DESC, name ASC, id ASC LIMIT :limit")
     fun observePopularSayadaws(limit: Int = 16): Flow<List<SayadawEntity>>
 
-    @Query("SELECT * FROM sayadaws WHERE indexed = 0 AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, name ASC LIMIT :limit")
+    @Query("SELECT * FROM sayadaws WHERE indexed = 0 AND language != 'en' AND sourceId NOT LIKE '%-en' ORDER BY priorityScore DESC, name ASC, id ASC LIMIT :limit")
     suspend fun getTopUnindexedSayadaws(limit: Int): List<SayadawEntity>
 
     @Query("SELECT COUNT(*) FROM sayadaws WHERE language != 'en' AND sourceId NOT LIKE '%-en'")
@@ -470,8 +470,8 @@ interface CatalogDao {
 
     @Query(
         "UPDATE sayadaws SET " +
-            "totalAudioCount = MAX(totalAudioCount, (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id)), " +
-            "indexed = CASE WHEN (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id) > 0 THEN 1 ELSE indexed END"
+            "totalAudioCount = (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id AND sourceId NOT LIKE '%-en' AND available = 1), " +
+            "indexed = CASE WHEN (SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = sayadaws.id AND sourceId NOT LIKE '%-en' AND available = 1) > 0 THEN 1 ELSE indexed END"
     )
     suspend fun refreshSayadawCountsFromAudios()
 
@@ -493,16 +493,16 @@ interface CatalogDao {
     @Query("SELECT COUNT(*) FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND available = 1")
     suspend fun countAudiosForSayadaw(sayadawId: String): Int
 
-    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC LIMIT :limit")
+    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC, id ASC LIMIT :limit")
     fun observeLatestAudios(limit: Int = 12): Flow<List<DhammaAudioEntity>>
 
-    @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC LIMIT :limit")
+    @Query("SELECT * FROM dhamma_audios ORDER BY publishedDate DESC, id ASC LIMIT :limit")
     fun observeAllAudiosAdmin(limit: Int = 500): Flow<List<DhammaAudioEntity>>
 
-    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC, title ASC")
+    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 ORDER BY publishedDate DESC, title ASC, id ASC")
     suspend fun getAudiosBySayadaw(sayadawId: String): List<DhammaAudioEntity>
 
-    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 ORDER BY publishedDate DESC, title ASC")
+    @Query("SELECT * FROM dhamma_audios WHERE sayadawId = :sayadawId AND sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 ORDER BY publishedDate DESC, title ASC, id ASC")
     suspend fun getMediaBySayadawAndType(sayadawId: String, mediaType: String): List<DhammaAudioEntity>
 
     @Query("SELECT * FROM dhamma_audios WHERE id IN (:ids)")
@@ -548,7 +548,7 @@ interface CatalogDao {
             "ORDER BY " +
             "CASE WHEN :sort = 'title' THEN title END ASC, " +
             "CASE WHEN :sort = 'sayadaw' THEN sayadawName END ASC, " +
-            "publishedDate DESC " +
+            "publishedDate DESC, id ASC " +
             "LIMIT :limit OFFSET :offset"
     )
     suspend fun queryAudios(
@@ -596,7 +596,7 @@ interface CatalogDao {
     @Query(
         "SELECT * FROM dhamma_audios " +
             "WHERE sourceId NOT LIKE '%-en' AND mediaType = 'AUDIO' AND available = 1 AND (searchBlob LIKE '%' || :keyword || '%' OR title LIKE '%' || :keyword || '%') " +
-            "ORDER BY publishedDate DESC LIMIT :limit"
+            "ORDER BY publishedDate DESC, id ASC LIMIT :limit"
     )
     suspend fun searchByKeyword(keyword: String, limit: Int = 20): List<DhammaAudioEntity>
 
@@ -613,7 +613,7 @@ interface CatalogDao {
 
     @Query(
         "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
-            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1 ORDER BY publishedDate DESC"
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1 ORDER BY publishedDate DESC, id ASC"
     )
     suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
 

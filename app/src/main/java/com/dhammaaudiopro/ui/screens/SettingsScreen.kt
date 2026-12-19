@@ -325,7 +325,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Offline နှင့် မှတ်တမ်း စီမံမှု",
+                    text = "အော့ဖ်လိုင်း နှင့် မှတ်တမ်း စီမံမှု",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -334,8 +334,8 @@ fun SettingsScreen(
                         SettingRowContainer(
                             icon = Icons.Rounded.DownloadForOffline,
                             badgeTone = BadgeTone.EMERALD,
-                            title = "နားထောင်ပြီးသော တရား အလိုအလျောက် Offline သိမ်းရန်",
-                            subtitle = "အသံတရားဖွင့်လိုက်တိုင်း Offline အသင့်ဖြစ်စေရန် အလိုအလျောက် သိမ်းဆည်းမည်"
+                            title = "နားထောင်ပြီးသော တရား အလိုအလျောက် သိမ်းရန်",
+                            subtitle = "အသံတရားဖွင့်လိုက်တိုင်း အော့ဖ်လိုင်း အသင့်ဖြစ်စေရန် အလိုအလျောက် သိမ်းဆည်းမည်"
                         ) {
                             Switch(
                                 checked = settings.autoOfflineSave,
@@ -412,9 +412,9 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         val storageSubtitle = buildString {
-                            append("Offline ${formatNumber(downloadCount)} ဖိုင် (${formatBytes(downloadedBytes)})")
+                            append("အော့ဖ်လိုင်း ${formatNumber(downloadCount)} ဖိုင် (${formatBytes(downloadedBytes)})")
                             if (storageUsage.offlineTotalBytes > 0L) {
-                                append(" · အသံ ${formatBytes(storageUsage.audioBytes)}, ဗီဒီယို ${formatBytes(storageUsage.videoBytes)}, PDF ${formatBytes(storageUsage.pdfBytes)}")
+                                append(" · အသံ ${formatBytes(storageUsage.audioBytes)}, ဗီဒီယို ${formatBytes(storageUsage.videoBytes)}, တရားစာပေ ${formatBytes(storageUsage.pdfBytes)}")
                             }
                             if (storageUsage.availableDeviceBytes > 0L) {
                                 append(" · ကျန်နေရာ ${formatBytes(storageUsage.availableDeviceBytes)}")
@@ -424,7 +424,7 @@ fun SettingsScreen(
                         ClickableSettingRow(
                             icon = Icons.Rounded.OfflinePin,
                             badgeTone = BadgeTone.EMERALD,
-                            title = "Offline သိမ်းဆည်းမှုနှင့် စက်နေရာ",
+                            title = "အော့ဖ်လိုင်း သိမ်းဆည်းမှုနှင့် စက်နေရာ",
                             subtitle = storageSubtitle,
                             onClick = onManageOfflineStorage,
                             modifier = Modifier.testTag("settings_manage_offline_row")
@@ -436,7 +436,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.CleaningServices,
                             badgeTone = BadgeTone.WARM_CRIMSON,
                             title = "Cache နှင့် ယာယီမှတ်တမ်း ရှင်းလင်းရန်",
-                            subtitle = "Cache ${formatBytes(storageUsage.cacheBytes)} နှင့် ရှာဖွေမှု ${formatNumber(searchHistoryCount)} ခုကို ရှင်းမည် (Offline ဖိုင်များ မပျက်ပါ)"
+                            subtitle = "Cache ${formatBytes(storageUsage.cacheBytes)} နှင့် ရှာဖွေမှု ${formatNumber(searchHistoryCount)} ခုကို ရှင်းမည် (အော့ဖ်လိုင်း ဖိုင်များ မပျက်ပါ)"
                         ) {
                             DhammaEmbossedSecondaryButton(
                                 onClick = onClearCache,

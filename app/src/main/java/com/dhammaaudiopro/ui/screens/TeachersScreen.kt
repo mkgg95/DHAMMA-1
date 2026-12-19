@@ -46,11 +46,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -74,6 +77,7 @@ import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaMiniOrbArrow
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
+import com.dhammaaudiopro.ui.components.DhammaScrollToTopButton
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
 import com.dhammaaudiopro.ui.components.PagodaAtmosphereBanner
 import com.dhammaaudiopro.ui.components.SacredIconBadge
@@ -172,6 +176,10 @@ fun TeachersScreen(
             var sortMenuExpanded by remember { mutableStateOf(false) }
             var visibleCount by remember(dirQuery, dirSort) { mutableIntStateOf(36) }
             val dirListState = rememberLazyListState()
+            val dirScope = rememberCoroutineScope()
+            val showDirScrollToTop by remember {
+                derivedStateOf { dirListState.firstVisibleItemIndex >= 3 }
+            }
 
             val normalizedSayadaws = remember(allSayadaws) {
                 allSayadaws.map { t ->
@@ -202,6 +210,7 @@ fun TeachersScreen(
                 }
             }
 
+            Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = dirListState,
                 modifier = Modifier.fillMaxSize(),
@@ -257,13 +266,19 @@ fun TeachersScreen(
 
         if (isSyncing && filtered.isEmpty()) {
             item(key = "loading") {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = "ဆရာတော်ကြီးများ စာရင်း ပြင်ဆင်နေပါသည်...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         } else if (filtered.isEmpty()) {
@@ -386,6 +401,23 @@ fun TeachersScreen(
             }
         }
             }
+            DhammaScrollToTopButton(
+                visible = showDirScrollToTop,
+                onClick = {
+                    dirScope.launch {
+                        if (dirListState.firstVisibleItemIndex > 12) {
+                            dirListState.scrollToItem(0)
+                        } else {
+                            dirListState.animateScrollToItem(0)
+                        }
+                    }
+                },
+                testTag = "teachers_scroll_to_top",
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = (bottomPaddingDp + 16).dp)
+            )
+            }
         }
     }
 }
@@ -444,7 +476,12 @@ private fun TeacherDetailContent(
     }
 
     val detailListState = rememberLazyListState()
+    val detailScope = rememberCoroutineScope()
+    val showDetailScrollToTop by remember {
+        derivedStateOf { detailListState.firstVisibleItemIndex >= 3 }
+    }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = detailListState,
         modifier = Modifier.fillMaxSize(),
@@ -631,9 +668,38 @@ private fun TeacherDetailContent(
                     ) {
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "ဆရာတော်၏ တရားတော်အသံဖိုင်များကို တိုက်ရိုက်ရယူနေပါသည်...",
+                            text = "ဆရာတော်၏ တရားတော်များကို ပြင်ဆင်နေပါသည်...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else if (state.errorMessage != null && state.allAudios.isEmpty()) {
+            item(key = "error") {
+                DhammaEmbossedCard(
+                    shapeRadius = 18.dp,
+                    modifier = Modifier
+                        .padding(bottom = 14.dp)
+                        .testTag("teacher_detail_error_state")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        DhammaEmbossedSecondaryButton(
+                            text = "ပြန်ကြိုးစားမည်",
+                            icon = Icons.Rounded.Refresh,
+                            onClick = onRefresh,
+                            modifier = Modifier.testTag("teacher_detail_retry_button")
                         )
                     }
                 }
@@ -717,6 +783,24 @@ private fun TeacherDetailContent(
                 }
             }
         }
+    }
+
+    DhammaScrollToTopButton(
+        visible = showDetailScrollToTop,
+        onClick = {
+            detailScope.launch {
+                if (detailListState.firstVisibleItemIndex > 12) {
+                    detailListState.scrollToItem(0)
+                } else {
+                    detailListState.animateScrollToItem(0)
+                }
+            }
+        },
+        testTag = "teacher_detail_scroll_to_top",
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = (bottomPaddingDp + 16).dp)
+    )
     }
 
     playlistTargetAudio?.let { audio ->

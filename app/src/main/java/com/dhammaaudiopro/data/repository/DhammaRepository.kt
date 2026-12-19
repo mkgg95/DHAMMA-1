@@ -623,7 +623,7 @@ class DhammaRepository(
                     val formattedTeacher = DhammaDisplayFormatter.formatSayadawName(link.sayadawName)
                     DhammaDisplayFormatter.hasMyanmarScript(formattedTitle) &&
                         DhammaDisplayFormatter.hasMyanmarScript(formattedTeacher)
-                }
+                }.distinctBy { it.canonicalKey.ifBlank { it.id } }
                 if (filtered.isEmpty()) return 0
 
                 val parentEntities = mutableListOf<SayadawEntity>()
@@ -1088,16 +1088,23 @@ class DhammaRepository(
             val orderedEntries = when (sort) {
                 "title" -> filtered.sortedWith { a, b ->
                     val titleCmp = DhammaTitleNaturalSort.compareByTitleAndParts(a.title, a.partKey, b.title, b.partKey)
-                    if (titleCmp != 0) titleCmp else b.publishedDate.compareTo(a.publishedDate)
+                    if (titleCmp != 0) return@sortedWith titleCmp
+                    val dateCmp = b.publishedDate.compareTo(a.publishedDate)
+                    if (dateCmp != 0) dateCmp else a.id.compareTo(b.id)
                 }
                 "sayadaw" -> filtered.sortedWith { a, b ->
                     val teacherCmp = a.teacherNorm.compareTo(b.teacherNorm)
                     if (teacherCmp != 0) return@sortedWith teacherCmp
                     val titleCmp = DhammaTitleNaturalSort.compareByTitleAndParts(a.title, a.partKey, b.title, b.partKey)
-                    if (titleCmp != 0) titleCmp else b.publishedDate.compareTo(a.publishedDate)
+                    if (titleCmp != 0) return@sortedWith titleCmp
+                    val dateCmp = b.publishedDate.compareTo(a.publishedDate)
+                    if (dateCmp != 0) dateCmp else a.id.compareTo(b.id)
                 }
                 else -> DhammaTitleNaturalSort.orderSeriesNaturallyPreservingBaseOrder(
-                    items = filtered,
+                    items = filtered.sortedWith(
+                        compareByDescending<IndexedAudioEntry> { it.publishedDate }
+                            .thenBy { it.id }
+                    ),
                     teacherKeySelector = { it.sayadawId.ifBlank { it.sayadawName } },
                     partKeySelector = { it.partKey },
                     titleSelector = { it.title }
@@ -1117,10 +1124,14 @@ class DhammaRepository(
             val byId = LinkedHashMap<String, DhammaAudio>(pageIds.size)
             for (chunk in pageIds.chunked(450)) {
                 for (entity in catalogDao.getAudiosByIds(chunk)) {
-                    byId[entity.id] = entity.toModel(slugsById[entity.sayadawId].orEmpty())
+                    if (DhammaMediaType.fromRaw(entity.mediaType) == mediaType) {
+                        byId[entity.id] = entity.toModel(slugsById[entity.sayadawId].orEmpty())
+                    }
                 }
             }
-            val ordered = deduplicateAudiosByCanonicalUrl(pageIds.mapNotNull { byId[it] })
+            val ordered = deduplicateAudiosByCanonicalUrl(
+                pageIds.mapNotNull { byId[it] }.filter { it.mediaType == mediaType }
+            )
             return@withContext ordered to total
         }
 
@@ -1153,7 +1164,8 @@ class DhammaRepository(
                 if (titleCmp != 0) return@Comparator titleCmp
                 val scoreCmp = b.second.compareTo(a.second)
                 if (scoreCmp != 0) return@Comparator scoreCmp
-                b.first.publishedDate.compareTo(a.first.publishedDate)
+                val dateCmp = b.first.publishedDate.compareTo(a.first.publishedDate)
+                if (dateCmp != 0) dateCmp else a.first.id.compareTo(b.first.id)
             }
             "sayadaw" -> Comparator<Pair<IndexedAudioEntry, Int>> { a, b ->
                 val teacherCmp = a.first.teacherNorm.compareTo(b.first.teacherNorm)
@@ -1162,16 +1174,18 @@ class DhammaRepository(
                     a.first.title, a.first.partKey, b.first.title, b.first.partKey
                 )
                 if (titleCmp != 0) return@Comparator titleCmp
-                b.second.compareTo(a.second)
+                val scoreCmp = b.second.compareTo(a.second)
+                if (scoreCmp != 0) scoreCmp else a.first.id.compareTo(b.first.id)
             }
             else -> Comparator<Pair<IndexedAudioEntry, Int>> { a, b ->
                 val scoreCmp = b.second.compareTo(a.second)
                 if (scoreCmp != 0) return@Comparator scoreCmp
                 val dateCmp = b.first.publishedDate.compareTo(a.first.publishedDate)
                 if (dateCmp != 0) return@Comparator dateCmp
-                DhammaTitleNaturalSort.compareByTitleAndParts(
+                val titleCmp = DhammaTitleNaturalSort.compareByTitleAndParts(
                     a.first.title, a.first.partKey, b.first.title, b.first.partKey
                 )
+                if (titleCmp != 0) titleCmp else a.first.id.compareTo(b.first.id)
             }
         }
         scored.sortWith(comparator)
@@ -1201,10 +1215,14 @@ class DhammaRepository(
         val byId = LinkedHashMap<String, DhammaAudio>(pageIds.size)
         for (chunk in pageIds.chunked(450)) {
             for (entity in catalogDao.getAudiosByIds(chunk)) {
-                byId[entity.id] = entity.toModel(slugsById[entity.sayadawId].orEmpty())
+                if (DhammaMediaType.fromRaw(entity.mediaType) == mediaType) {
+                    byId[entity.id] = entity.toModel(slugsById[entity.sayadawId].orEmpty())
+                }
             }
         }
-        val ordered = deduplicateAudiosByCanonicalUrl(pageIds.mapNotNull { byId[it] })
+        val ordered = deduplicateAudiosByCanonicalUrl(
+            pageIds.mapNotNull { byId[it] }.filter { it.mediaType == mediaType }
+        )
         ordered to total
     }
 
