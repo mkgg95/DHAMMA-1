@@ -143,6 +143,7 @@ import com.dhammaaudiopro.ui.components.FullAudioPlayerOverlay
 import com.dhammaaudiopro.ui.components.MiniAudioPlayerDock
 import com.dhammaaudiopro.ui.components.PdfReaderOverlay
 import com.dhammaaudiopro.ui.components.VideoPlayerOverlay
+import com.dhammaaudiopro.ui.screens.AccountScreen
 import com.dhammaaudiopro.ui.screens.AdminDashboardScreen
 import com.dhammaaudiopro.ui.screens.HomeScreen
 import com.dhammaaudiopro.ui.screens.LibraryScreen
@@ -338,6 +339,8 @@ private fun DhammaAppShell(
     val latestAudios by viewModel.latestAudios.collectAsStateWithLifecycle()
     val suttaCounts by viewModel.suttaCounts.collectAsStateWithLifecycle()
     val continueItem by viewModel.continueListening.collectAsStateWithLifecycle()
+    val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val continueReading by viewModel.continueReading.collectAsStateWithLifecycle()
     val recentItems by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val favoriteAudioIds by viewModel.favoriteAudioIds.collectAsStateWithLifecycle()
     val favoriteTeacherIds by viewModel.favoriteTeacherIds.collectAsStateWithLifecycle()
@@ -350,6 +353,10 @@ private fun DhammaAppShell(
     val teacherDirQuery by viewModel.teacherDirQuery.collectAsStateWithLifecycle()
     val teacherDirSort by viewModel.teacherDirSort.collectAsStateWithLifecycle()
     val teacherDetail by viewModel.teacherDetail.collectAsStateWithLifecycle()
+    val showAccountHub by viewModel.showAccountHub.collectAsStateWithLifecycle()
+    val accountUser by viewModel.accountUser.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val storageUsage by viewModel.storageUsage.collectAsStateWithLifecycle()
     val currentAudioId by viewModel.currentAudioId.collectAsStateWithLifecycle()
     val isAudioPlaying by viewModel.isAudioPlaying.collectAsStateWithLifecycle()
     val hasMiniPlayer by viewModel.hasMiniPlayer.collectAsStateWithLifecycle()
@@ -363,8 +370,8 @@ private fun DhammaAppShell(
         mutableStateOf(!adminState.isOpen && !isPlayerExpanded)
     }
 
-    LaunchedEffect(adminState.isOpen, isPlayerExpanded, videoPlayerState.item, pdfReaderState.item) {
-        if (adminState.isOpen || isPlayerExpanded || videoPlayerState.item != null || pdfReaderState.item != null) {
+    LaunchedEffect(adminState.isOpen, isPlayerExpanded, videoPlayerState.item, pdfReaderState.item, showAccountHub) {
+        if (adminState.isOpen || isPlayerExpanded || videoPlayerState.item != null || pdfReaderState.item != null || showAccountHub) {
             showSplashOverlay = false
         }
     }
@@ -470,6 +477,7 @@ private fun DhammaAppShell(
             videoPlayerState.item == null &&
             pdfReaderState.item == null &&
             !adminState.isOpen &&
+            !showAccountHub &&
             teacherDetail.teacher == null &&
             !showExitDialog
     ) {
@@ -482,6 +490,7 @@ private fun DhammaAppShell(
             videoPlayerState.item == null &&
             pdfReaderState.item == null &&
             !adminState.isOpen &&
+            !showAccountHub &&
             teacherDetail.teacher == null &&
             !showExitDialog
     ) {
@@ -669,7 +678,13 @@ private fun DhammaAppShell(
                                 onResumeProgress = { viewModel.resumeProgress(it) },
                                 onToggleFavoriteAudio = { viewModel.toggleFavoriteAudio(it) },
                                 onShareAudio = onShareAudio,
-                                onSyncRetry = { viewModel.syncLibrary(10) }
+                                onSyncRetry = { viewModel.syncLibrary(10) },
+                                accountUser = accountUser,
+                                syncStatus = syncStatus,
+                                continueWatching = continueWatching,
+                                continueReading = continueReading,
+                                onOpenAccount = { viewModel.openAccountHub() },
+                                onQuickDestination = { viewModel.openQuickDestination(it) }
                             )
 
                             AppTab.DHAMMA -> {
@@ -701,6 +716,7 @@ private fun DhammaAppShell(
                                     onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
                                     onToggleFavorite = { viewModel.toggleFavoriteAudio(it) },
                                     onDownload = { viewModel.startDownload(it) },
+                                    onPauseDownload = { viewModel.pauseDownload(it) },
                                     onCancelDownload = { viewModel.cancelDownload(it) },
                                     onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
                                     onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
@@ -784,6 +800,7 @@ private fun DhammaAppShell(
                                     onPauseAllDownloads = { viewModel.pauseAllDownloads() },
                                     onResumeAllDownloads = { viewModel.resumeAllDownloads() },
                                     onDeleteDownload = { viewModel.deleteDownload(it) },
+                                    onDeleteSelectedDownloads = { viewModel.deleteSelectedDownloads(it) },
                                     onDeleteAllDownloads = { viewModel.deleteAllDownloads() }
                                 )
                             }
@@ -803,13 +820,47 @@ private fun DhammaAppShell(
                                 onContactDeveloper = onContactDeveloper,
                                 onCopySupportEmail = onCopySupportEmail,
                                 onOpenSupportEmail = onOpenSupportEmail,
-                                onManageOfflineStorage = { viewModel.openSavedSection(SavedSection.DOWNLOADS) }
+                                onManageOfflineStorage = { viewModel.openSavedSection(SavedSection.DOWNLOADS) },
+                                accountUser = accountUser,
+                                syncStatus = syncStatus,
+                                storageUsage = storageUsage,
+                                onOpenAccount = { viewModel.openAccountHub() }
                             )
                         }
                         }
                     }
                 }
             }
+        }
+
+        // Google Account, Cloud Backup, Sync & Storage Hub Overlay
+        AnimatedVisibility(
+            visible = showAccountHub,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            AccountScreen(
+                accountUser = accountUser,
+                syncStatus = syncStatus,
+                storageUsage = storageUsage,
+                isOnline = isOnline,
+                onClose = { viewModel.closeAccountHub() },
+                onSignIn = { viewModel.signInWithGoogle(context) },
+                onSignOut = { viewModel.signOut() },
+                onSwitchAccount = { viewModel.switchAccount(context) },
+                onBackupNow = { viewModel.backupNow() },
+                onRestoreFromCloud = { viewModel.restoreFromCloud() },
+                onConfirmMigrateGuestData = { viewModel.confirmMigrateGuestData() },
+                onDismissGuestMigrationPrompt = { viewModel.dismissGuestMigrationPrompt() },
+                onClearCache = { viewModel.clearCacheOnly() },
+                onManageDownloads = {
+                    viewModel.closeAccountHub()
+                    viewModel.openSavedSection(SavedSection.DOWNLOADS)
+                },
+                onClearLocalUserData = { viewModel.clearLocalUserDataOnly() },
+                onDeleteCloudData = { viewModel.deleteCloudUserDataOnly() },
+                onDeleteAccount = { viewModel.deleteAccountCompletely() }
+            )
         }
 
         // Protected Admin Dashboard Overlay (Hidden Entry + Standalone Local Auth)
@@ -897,17 +948,27 @@ private fun DhammaAppShell(
             exit = slideOutVertically { it }
         ) {
             videoPlayerState.item?.let { videoItem ->
+                val videoBookmarks by remember(videoItem.id) {
+                    viewModel.observeBookmarksForMedia(videoItem.id)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
                 VideoPlayerOverlay(
                     item = videoItem,
                     initialPositionSec = videoPlayerState.initialPositionSec,
                     offlineFilePath = videoPlayerState.offlineFilePath,
                     downloadRecord = downloadsById[videoItem.id],
                     isFavorite = favoriteAudioIds.contains(videoItem.id),
+                    bookmarks = videoBookmarks,
                     onSaveProgress = { posSec, durSec, completed ->
                         viewModel.saveVideoWatchProgress(videoItem, posSec, durSec, completed)
                     },
                     onToggleFavorite = { viewModel.toggleFavoriteAudio(videoItem) },
                     onStartDownload = { viewModel.startDownload(videoItem) },
+                    onPauseDownload = { viewModel.pauseDownload(videoItem.id) },
+                    onAddBookmark = { posSec, note -> viewModel.addVideoBookmark(videoItem, posSec, note) },
+                    onDeleteBookmark = { bmId -> viewModel.deleteBookmark(bmId) },
+                    onContinueInBackgroundAudio = { posSec ->
+                        viewModel.continueVideoInBackgroundAudio(videoItem, posSec)
+                    },
                     onClose = { viewModel.closeVideoPlayer() }
                 )
             }
@@ -920,17 +981,28 @@ private fun DhammaAppShell(
             exit = slideOutVertically { it }
         ) {
             pdfReaderState.item?.let { pdfItem ->
+                val pdfBookmarks by remember(pdfItem.id) {
+                    viewModel.observeBookmarksForMedia(pdfItem.id)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
                 PdfReaderOverlay(
                     item = pdfItem,
                     initialPage = pdfReaderState.initialPage,
                     offlineFilePath = pdfReaderState.offlineFilePath,
                     downloadRecord = downloadsById[pdfItem.id],
                     isFavorite = favoriteAudioIds.contains(pdfItem.id),
+                    initialContinuousMode = settings.pdfContinuousMode,
+                    bookmarks = pdfBookmarks,
                     onPageProgress = { page1Based, totalPages ->
                         viewModel.savePdfReadProgress(pdfItem, page1Based, totalPages)
                     },
+                    onToggleContinuousMode = { continuous ->
+                        viewModel.updateSettings { it.copy(pdfContinuousMode = continuous) }
+                    },
+                    onAddBookmark = { pageNum, note -> viewModel.addPdfBookmark(pdfItem, pageNum, note) },
+                    onDeleteBookmark = { bmId -> viewModel.deleteBookmark(bmId) },
                     onToggleFavorite = { viewModel.toggleFavoriteAudio(pdfItem) },
                     onStartDownload = { viewModel.startDownload(pdfItem) },
+                    onPauseDownload = { viewModel.pauseDownload(pdfItem.id) },
                     onClose = { viewModel.closePdfReader() }
                 )
             }

@@ -20,12 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -70,8 +74,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dhammaaudio.kmpzqx.R
+import com.dhammaaudiopro.data.model.AccountUser
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.LibraryStats
+import com.dhammaaudiopro.data.model.StorageUsageSummary
+import com.dhammaaudiopro.data.model.SyncStatusUiState
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
@@ -103,7 +110,11 @@ fun SettingsScreen(
     onContactDeveloper: () -> Unit,
     onCopySupportEmail: (String) -> Unit,
     onOpenSupportEmail: (subject: String, body: String) -> Unit,
-    onManageOfflineStorage: () -> Unit = {}
+    onManageOfflineStorage: () -> Unit = {},
+    accountUser: AccountUser = AccountUser(),
+    syncStatus: SyncStatusUiState = SyncStatusUiState(),
+    storageUsage: StorageUsageSummary = StorageUsageSummary(),
+    onOpenAccount: () -> Unit = {}
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -143,11 +154,46 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("ဆက်တင်", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            text = "အသံဖွင့်စနစ်၊ Offline သိမ်းဆည်းမှုနှင့် Support Center",
+                            text = "အသံဖွင့်စနစ်၊ Cloud Sync၊ Offline သိမ်းဆည်းမှုနှင့် Support Center",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // 0. Google Account & Cloud Sync Hub
+        item(key = "account_section") {
+            Column(
+                modifier = Modifier.dhammaSmoothScrollCard(listState, "account_section"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Google Account နှင့် Cloud Backup",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                DhammaEmbossedCard(shapeRadius = 18.dp) {
+                    val accTitle = if (accountUser.isSignedIn) {
+                        accountUser.displayName.ifBlank { accountUser.email.ifBlank { "Google Account" } }
+                    } else {
+                        "Google Account ဖြင့် ဝင်ရောက်ရန်"
+                    }
+                    val accSubtitle = if (accountUser.isSignedIn) {
+                        "${accountUser.email} · ${syncStatus.state.label}"
+                    } else {
+                        "Guest Mode · Cloud Backup, Sync & Restore အသုံးပြုရန် ဝင်ရောက်ပါ"
+                    }
+                    ClickableSettingRow(
+                        icon = if (accountUser.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
+                        badgeTone = if (accountUser.isSignedIn) BadgeTone.EMERALD else BadgeTone.TEAL,
+                        title = accTitle,
+                        subtitle = accSubtitle,
+                        highlighted = accountUser.isSignedIn,
+                        onClick = onOpenAccount,
+                        modifier = Modifier.testTag("settings_account_row")
+                    )
                 }
             }
         }
@@ -286,6 +332,28 @@ fun SettingsScreen(
                 DhammaEmbossedCard(shapeRadius = 18.dp) {
                     Column {
                         SettingRowContainer(
+                            icon = Icons.Rounded.DownloadForOffline,
+                            badgeTone = BadgeTone.EMERALD,
+                            title = "နားထောင်ပြီးသော တရား အလိုအလျောက် Offline သိမ်းရန်",
+                            subtitle = "အသံတရားဖွင့်လိုက်တိုင်း Offline အသင့်ဖြစ်စေရန် အလိုအလျောက် သိမ်းဆည်းမည်"
+                        ) {
+                            Switch(
+                                checked = settings.autoOfflineSave,
+                                onCheckedChange = { checked -> onUpdateSettings { it.copy(autoOfflineSave = checked) } },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier.testTag("settings_auto_offline_switch")
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        SettingRowContainer(
                             icon = Icons.Rounded.WifiLock,
                             badgeTone = BadgeTone.TEAL,
                             title = "Wi-Fi ဖြင့်သာ Download လုပ်ရန်",
@@ -293,7 +361,14 @@ fun SettingsScreen(
                         ) {
                             Switch(
                                 checked = settings.wifiOnlyDownload,
-                                onCheckedChange = { checked -> onUpdateSettings { it.copy(wifiOnlyDownload = checked) } },
+                                onCheckedChange = { checked ->
+                                    onUpdateSettings {
+                                        it.copy(
+                                            wifiOnlyDownload = checked,
+                                            allowMobileDataDownload = if (checked) false else it.allowMobileDataDownload
+                                        )
+                                    }
+                                },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
                                     checkedTrackColor = DeepTealPrimary,
@@ -307,11 +382,50 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                        SettingRowContainer(
+                            icon = Icons.Rounded.SignalCellularAlt,
+                            badgeTone = BadgeTone.TEAL,
+                            title = "Mobile Data ဖြင့် Download ခွင့်ပြုရန်",
+                            subtitle = "Wi-Fi မရှိချိန် မိုဘိုင်းအင်တာနက်ဖြင့် Download ဆွဲခွင့်ပြုမည်"
+                        ) {
+                            Switch(
+                                checked = settings.allowMobileDataDownload && !settings.wifiOnlyDownload,
+                                onCheckedChange = { checked ->
+                                    onUpdateSettings {
+                                        it.copy(
+                                            allowMobileDataDownload = checked,
+                                            wifiOnlyDownload = if (checked) false else it.wifiOnlyDownload
+                                        )
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = DeepTealPrimary,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier.testTag("settings_mobile_data_switch")
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        val storageSubtitle = buildString {
+                            append("Offline ${formatNumber(downloadCount)} ဖိုင် (${formatBytes(downloadedBytes)})")
+                            if (storageUsage.offlineTotalBytes > 0L) {
+                                append(" · အသံ ${formatBytes(storageUsage.audioBytes)}, ဗီဒီယို ${formatBytes(storageUsage.videoBytes)}, PDF ${formatBytes(storageUsage.pdfBytes)}")
+                            }
+                            if (storageUsage.availableDeviceBytes > 0L) {
+                                append(" · ကျန်နေရာ ${formatBytes(storageUsage.availableDeviceBytes)}")
+                            }
+                        }
+
                         ClickableSettingRow(
                             icon = Icons.Rounded.OfflinePin,
                             badgeTone = BadgeTone.EMERALD,
-                            title = "Offline သိမ်းဆည်းထားသော တရားတော်",
-                            subtitle = "အင်တာနက်မလို နာယူနိုင်သည့် တရားတော် ${formatNumber(downloadCount)} ပုဒ် (${formatBytes(downloadedBytes)}) · စီမံရန်",
+                            title = "Offline သိမ်းဆည်းမှုနှင့် စက်နေရာ",
+                            subtitle = storageSubtitle,
                             onClick = onManageOfflineStorage,
                             modifier = Modifier.testTag("settings_manage_offline_row")
                         )
@@ -321,8 +435,8 @@ fun SettingsScreen(
                         SettingRowContainer(
                             icon = Icons.Rounded.CleaningServices,
                             badgeTone = BadgeTone.WARM_CRIMSON,
-                            title = "ယာယီမှတ်တမ်း ရှင်းလင်းရန်",
-                            subtitle = "ရှာဖွေမှုမှတ်တမ်း ${formatNumber(searchHistoryCount)} ခုကို ရှင်းလင်းမည် (Offline ဖိုင်များ မပျက်ပါ)"
+                            title = "Cache နှင့် ယာယီမှတ်တမ်း ရှင်းလင်းရန်",
+                            subtitle = "Cache ${formatBytes(storageUsage.cacheBytes)} နှင့် ရှာဖွေမှု ${formatNumber(searchHistoryCount)} ခုကို ရှင်းမည် (Offline ဖိုင်များ မပျက်ပါ)"
                         ) {
                             DhammaEmbossedSecondaryButton(
                                 onClick = onClearCache,

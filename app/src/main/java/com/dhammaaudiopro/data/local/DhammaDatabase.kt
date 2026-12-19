@@ -100,12 +100,16 @@ data class DhammaAudioEntity(
     val pageCount: Int = 0,
     val localFilePath: String = "",
     val fileHash: String = "",
+    val resolution: String = "",
     val available: Boolean = true
 )
 
 @Entity(
     tableName = "favorites",
-    indices = [Index(value = ["itemType", "itemId"], unique = true)]
+    indices = [
+        Index(value = ["ownerUid", "itemType", "itemId"], unique = true),
+        Index(value = ["ownerUid", "deleted"])
+    ]
 )
 data class FavoriteEntity(
     @PrimaryKey val id: String,
@@ -113,17 +117,27 @@ data class FavoriteEntity(
     val itemId: String,
     val title: String,
     val subtitle: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val ownerUid: String = "",
+    val syncPending: Boolean = false,
+    val deleted: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "playlists")
+@Entity(
+    tableName = "playlists",
+    indices = [Index(value = ["ownerUid", "deleted"])]
+)
 data class PlaylistEntity(
     @PrimaryKey val id: String,
     val name: String,
     val description: String = "",
     val audioIdsCsv: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val ownerUid: String = "",
+    val syncPending: Boolean = false,
+    val deleted: Boolean = false
 )
 
 @Entity(
@@ -152,15 +166,20 @@ data class DownloadEntity(
     val downloadedAt: Long = System.currentTimeMillis(),
     val mediaType: String = "AUDIO",
     val pageCount: Int = 0,
-    val fileHash: String = ""
+    val fileHash: String = "",
+    val resolution: String = ""
 )
 
 @Entity(
     tableName = "playback_progress",
-    indices = [Index(value = ["updatedAt"])]
+    primaryKeys = ["audioId", "ownerUid"],
+    indices = [
+        Index(value = ["updatedAt"]),
+        Index(value = ["ownerUid", "mediaType", "deleted"])
+    ]
 )
 data class PlaybackProgressEntity(
-    @PrimaryKey val audioId: String,
+    val audioId: String,
     val title: String,
     val teacherId: String = "",
     val teacherName: String,
@@ -175,7 +194,31 @@ data class PlaybackProgressEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val mediaType: String = "AUDIO",
     val lastReadPage: Int = 0,
-    val totalPages: Int = 0
+    val totalPages: Int = 0,
+    val ownerUid: String = "",
+    val syncPending: Boolean = false,
+    val deleted: Boolean = false
+)
+
+@Entity(
+    tableName = "bookmarks",
+    indices = [
+        Index(value = ["ownerUid", "mediaId", "deleted"]),
+        Index(value = ["ownerUid", "updatedAt"])
+    ]
+)
+data class BookmarkEntity(
+    @PrimaryKey val id: String,
+    val mediaId: String,
+    val mediaType: String = "VIDEO",
+    val positionSec: Int = 0,
+    val pageNumber: Int = 0,
+    val note: String = "",
+    val ownerUid: String = "",
+    val syncPending: Boolean = false,
+    val deleted: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(
@@ -189,13 +232,17 @@ data class SearchHistoryEntity(
 
 @Entity(tableName = "app_settings")
 data class AppSettingsEntity(
-    @PrimaryKey val id: Int = 1,
+    @PrimaryKey val ownerUid: String = "",
     val darkTheme: Boolean = false,
     val audioQuality: String = "high",
     val defaultSpeed: Float = 1.0f,
     val wifiOnlyDownload: Boolean = false,
+    val autoOfflineSave: Boolean = false,
+    val allowMobileDataDownload: Boolean = true,
+    val pdfContinuousMode: Boolean = true,
     val notificationsEnabled: Boolean = true,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val syncPending: Boolean = false
 )
 
 @Entity(
@@ -576,11 +623,26 @@ interface CatalogDao {
 
 @Dao
 interface FavoriteDao {
-    @Query("SELECT * FROM favorites ORDER BY createdAt DESC")
+    @Query("SELECT * FROM favorites WHERE deleted = 0 ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<FavoriteEntity>>
 
-    @Query("SELECT * FROM favorites")
+    @Query("SELECT * FROM favorites WHERE ownerUid = :ownerUid AND deleted = 0 ORDER BY createdAt DESC")
+    fun observeAllForOwner(ownerUid: String): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites WHERE deleted = 0")
     suspend fun getAllOnce(): List<FavoriteEntity>
+
+    @Query("SELECT * FROM favorites WHERE ownerUid = :ownerUid")
+    suspend fun getAllForOwnerIncludingDeleted(ownerUid: String): List<FavoriteEntity>
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE ownerUid = :ownerUid AND syncPending = 1")
+    suspend fun countPendingForOwner(ownerUid: String): Int
+
+    @Query("SELECT COUNT(*) FROM favorites WHERE ownerUid = :ownerUid AND deleted = 0")
+    suspend fun countActiveForOwner(ownerUid: String): Int
+
+    @Query("SELECT * FROM favorites WHERE ownerUid = :ownerUid AND itemType = :itemType AND itemId = :itemId LIMIT 1")
+    suspend fun getByOwnerAndItem(ownerUid: String, itemType: String, itemId: String): FavoriteEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: FavoriteEntity)
@@ -588,26 +650,59 @@ interface FavoriteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: FavoriteEntity)
 
+    @Query("UPDATE favorites SET syncPending = 0 WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("UPDATE favorites SET deleted = 1, syncPending = :syncPending, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun softDeleteById(id: String, updatedAt: Long, syncPending: Boolean)
+
     @Query("DELETE FROM favorites WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM favorites WHERE ownerUid = :ownerUid")
+    suspend fun deleteAllForOwner(ownerUid: String)
 }
 
 @Dao
 interface PlaylistDao {
-    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM playlists WHERE deleted = 0 ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<PlaylistEntity>>
 
-    @Query("SELECT * FROM playlists")
+    @Query("SELECT * FROM playlists WHERE ownerUid = :ownerUid AND deleted = 0 ORDER BY updatedAt DESC")
+    fun observeAllForOwner(ownerUid: String): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlists WHERE deleted = 0")
     suspend fun getAllOnce(): List<PlaylistEntity>
 
-    @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
+    @Query("SELECT * FROM playlists WHERE ownerUid = :ownerUid")
+    suspend fun getAllForOwnerIncludingDeleted(ownerUid: String): List<PlaylistEntity>
+
+    @Query("SELECT COUNT(*) FROM playlists WHERE ownerUid = :ownerUid AND syncPending = 1")
+    suspend fun countPendingForOwner(ownerUid: String): Int
+
+    @Query("SELECT COUNT(*) FROM playlists WHERE ownerUid = :ownerUid AND deleted = 0")
+    suspend fun countActiveForOwner(ownerUid: String): Int
+
+    @Query("SELECT * FROM playlists WHERE id = :id AND deleted = 0 LIMIT 1")
     suspend fun getById(id: String): PlaylistEntity?
+
+    @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
+    suspend fun getByIdIncludingDeleted(id: String): PlaylistEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(playlist: PlaylistEntity)
 
+    @Query("UPDATE playlists SET syncPending = 0 WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("UPDATE playlists SET deleted = 1, syncPending = :syncPending, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun softDeleteById(id: String, updatedAt: Long, syncPending: Boolean)
+
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM playlists WHERE ownerUid = :ownerUid")
+    suspend fun deleteAllForOwner(ownerUid: String)
 }
 
 @Dao
@@ -667,20 +762,92 @@ interface DownloadDao {
 
 @Dao
 interface PlaybackProgressDao {
-    @Query("SELECT * FROM playback_progress WHERE mediaType = 'AUDIO' AND completed = 0 AND positionSec > 5 ORDER BY updatedAt DESC LIMIT 1")
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = '' AND mediaType = 'AUDIO' AND deleted = 0 AND completed = 0 AND positionSec > 5 ORDER BY updatedAt DESC LIMIT 1")
     fun observeContinueListening(): Flow<PlaybackProgressEntity?>
 
-    @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC LIMIT 20")
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid AND mediaType = 'AUDIO' AND deleted = 0 AND completed = 0 AND positionSec > 5 ORDER BY updatedAt DESC LIMIT 1")
+    fun observeContinueListeningForOwner(ownerUid: String): Flow<PlaybackProgressEntity?>
+
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid AND mediaType = 'VIDEO' AND deleted = 0 AND completed = 0 AND positionSec > 0 ORDER BY updatedAt DESC LIMIT 1")
+    fun observeContinueWatchingForOwner(ownerUid: String): Flow<PlaybackProgressEntity?>
+
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid AND mediaType = 'PDF' AND deleted = 0 AND completed = 0 AND lastReadPage > 0 ORDER BY updatedAt DESC LIMIT 1")
+    fun observeContinueReadingForOwner(ownerUid: String): Flow<PlaybackProgressEntity?>
+
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = '' AND deleted = 0 ORDER BY updatedAt DESC LIMIT 20")
     fun observeRecentlyPlayed(): Flow<List<PlaybackProgressEntity>>
 
-    @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC LIMIT 50")
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid AND deleted = 0 ORDER BY updatedAt DESC LIMIT 30")
+    fun observeRecentlyPlayedForOwner(ownerUid: String): Flow<List<PlaybackProgressEntity>>
+
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid AND mediaType = :mediaType AND deleted = 0 ORDER BY updatedAt DESC LIMIT 30")
+    fun observeHistoryForOwnerAndType(ownerUid: String, mediaType: String): Flow<List<PlaybackProgressEntity>>
+
+    @Query("SELECT * FROM playback_progress WHERE deleted = 0 ORDER BY updatedAt DESC LIMIT 50")
     suspend fun getAllOnce(): List<PlaybackProgressEntity>
 
-    @Query("SELECT * FROM playback_progress WHERE audioId = :audioId LIMIT 1")
+    @Query("SELECT * FROM playback_progress WHERE ownerUid = :ownerUid")
+    suspend fun getAllForOwnerIncludingDeleted(ownerUid: String): List<PlaybackProgressEntity>
+
+    @Query("SELECT COUNT(*) FROM playback_progress WHERE ownerUid = :ownerUid AND syncPending = 1")
+    suspend fun countPendingForOwner(ownerUid: String): Int
+
+    @Query("SELECT COUNT(*) FROM playback_progress WHERE ownerUid = :ownerUid AND deleted = 0")
+    suspend fun countActiveForOwner(ownerUid: String): Int
+
+    @Query("SELECT * FROM playback_progress WHERE audioId = :audioId AND ownerUid = '' AND deleted = 0 LIMIT 1")
     suspend fun getById(audioId: String): PlaybackProgressEntity?
+
+    @Query("SELECT * FROM playback_progress WHERE audioId = :audioId AND ownerUid = :ownerUid AND deleted = 0 LIMIT 1")
+    suspend fun getByIdForOwner(audioId: String, ownerUid: String): PlaybackProgressEntity?
+
+    @Query("SELECT * FROM playback_progress WHERE audioId = :audioId AND ownerUid = :ownerUid LIMIT 1")
+    suspend fun getByIdIncludingDeleted(audioId: String, ownerUid: String): PlaybackProgressEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: PlaybackProgressEntity)
+
+    @Query("UPDATE playback_progress SET syncPending = 0 WHERE ownerUid = :ownerUid AND audioId IN (:audioIds)")
+    suspend fun markSyncedForOwner(ownerUid: String, audioIds: List<String>)
+
+    @Query("DELETE FROM playback_progress WHERE ownerUid = :ownerUid")
+    suspend fun deleteAllForOwner(ownerUid: String)
+}
+
+@Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM bookmarks WHERE ownerUid = :ownerUid AND deleted = 0 ORDER BY createdAt DESC")
+    fun observeAllForOwner(ownerUid: String): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks WHERE ownerUid = :ownerUid AND mediaId = :mediaId AND deleted = 0 ORDER BY positionSec ASC, pageNumber ASC, createdAt DESC")
+    fun observeForMediaAndOwner(ownerUid: String, mediaId: String): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks WHERE ownerUid = :ownerUid")
+    suspend fun getAllForOwnerIncludingDeleted(ownerUid: String): List<BookmarkEntity>
+
+    @Query("SELECT * FROM bookmarks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BookmarkEntity?
+
+    @Query("SELECT COUNT(*) FROM bookmarks WHERE ownerUid = :ownerUid AND syncPending = 1")
+    suspend fun countPendingForOwner(ownerUid: String): Int
+
+    @Query("SELECT COUNT(*) FROM bookmarks WHERE ownerUid = :ownerUid AND deleted = 0")
+    suspend fun countActiveForOwner(ownerUid: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: BookmarkEntity)
+
+    @Query("UPDATE bookmarks SET deleted = 1, syncPending = :syncPending, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun softDeleteById(id: String, updatedAt: Long, syncPending: Boolean)
+
+    @Query("UPDATE bookmarks SET syncPending = 0 WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM bookmarks WHERE ownerUid = :ownerUid")
+    suspend fun deleteAllForOwner(ownerUid: String)
 }
 
 @Dao
@@ -697,14 +864,29 @@ interface SearchHistoryDao {
 
 @Dao
 interface AppSettingsDao {
-    @Query("SELECT * FROM app_settings WHERE id = 1")
+    @Query("SELECT * FROM app_settings WHERE ownerUid = '' LIMIT 1")
     fun observeSettings(): Flow<AppSettingsEntity?>
 
-    @Query("SELECT * FROM app_settings WHERE id = 1")
+    @Query("SELECT * FROM app_settings WHERE ownerUid = :ownerUid LIMIT 1")
+    fun observeSettingsForOwner(ownerUid: String): Flow<AppSettingsEntity?>
+
+    @Query("SELECT * FROM app_settings WHERE ownerUid = '' LIMIT 1")
     suspend fun getOnce(): AppSettingsEntity?
+
+    @Query("SELECT * FROM app_settings WHERE ownerUid = :ownerUid LIMIT 1")
+    suspend fun getOnceForOwner(ownerUid: String): AppSettingsEntity?
+
+    @Query("SELECT COUNT(*) FROM app_settings WHERE ownerUid = :ownerUid AND syncPending = 1")
+    suspend fun countPendingForOwner(ownerUid: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(settings: AppSettingsEntity)
+
+    @Query("UPDATE app_settings SET syncPending = 0 WHERE ownerUid = :ownerUid")
+    suspend fun markSyncedForOwner(ownerUid: String)
+
+    @Query("DELETE FROM app_settings WHERE ownerUid = :ownerUid")
+    suspend fun deleteForOwner(ownerUid: String)
 }
 
 @Dao
@@ -854,6 +1036,7 @@ interface AdminAccountDao {
         PlaylistEntity::class,
         DownloadEntity::class,
         PlaybackProgressEntity::class,
+        BookmarkEntity::class,
         SearchHistoryEntity::class,
         AppSettingsEntity::class,
         DhammaEventEntity::class,
@@ -863,7 +1046,7 @@ interface AdminAccountDao {
         EventVerificationEntity::class,
         DiscoveryLogEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class DhammaDatabase : RoomDatabase() {
@@ -872,6 +1055,7 @@ abstract class DhammaDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun downloadDao(): DownloadDao
     abstract fun playbackProgressDao(): PlaybackProgressDao
+    abstract fun bookmarkDao(): BookmarkDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun appSettingsDao(): AppSettingsDao
     abstract fun dhammaEventDao(): DhammaEventDao
@@ -1132,6 +1316,165 @@ abstract class DhammaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                fun existingColumns(table: String): Set<String> {
+                    val cols = HashSet<String>()
+                    db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                        val nameIdx = cursor.getColumnIndex("name")
+                        while (cursor.moveToNext()) {
+                            if (nameIdx >= 0) cols.add(cursor.getString(nameIdx))
+                        }
+                    }
+                    return cols
+                }
+
+                // 1. Add resolution column to dhamma_audios & downloads
+                if ("resolution" !in existingColumns("dhamma_audios")) {
+                    db.execSQL("ALTER TABLE `dhamma_audios` ADD COLUMN `resolution` TEXT NOT NULL DEFAULT ''")
+                }
+                if ("resolution" !in existingColumns("downloads")) {
+                    db.execSQL("ALTER TABLE `downloads` ADD COLUMN `resolution` TEXT NOT NULL DEFAULT ''")
+                }
+
+                // 2. Rebuild favorites for multi-account ownerUid + sync metadata
+                val favCols = existingColumns("favorites")
+                if ("ownerUid" !in favCols) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `favorites_new` (
+                            `id` TEXT NOT NULL,
+                            `itemType` TEXT NOT NULL,
+                            `itemId` TEXT NOT NULL,
+                            `title` TEXT NOT NULL,
+                            `subtitle` TEXT NOT NULL,
+                            `createdAt` INTEGER NOT NULL,
+                            `ownerUid` TEXT NOT NULL,
+                            `syncPending` INTEGER NOT NULL,
+                            `deleted` INTEGER NOT NULL,
+                            `updatedAt` INTEGER NOT NULL,
+                            PRIMARY KEY(`id`)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        "INSERT OR REPLACE INTO `favorites_new` (`id`, `itemType`, `itemId`, `title`, `subtitle`, `createdAt`, `ownerUid`, `syncPending`, `deleted`, `updatedAt`) " +
+                            "SELECT `id`, `itemType`, `itemId`, `title`, `subtitle`, `createdAt`, '', 0, 0, `createdAt` FROM `favorites`"
+                    )
+                    db.execSQL("DROP TABLE IF EXISTS `favorites`")
+                    db.execSQL("ALTER TABLE `favorites_new` RENAME TO `favorites`")
+                }
+                db.execSQL("DROP INDEX IF EXISTS `index_favorites_itemType_itemId`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_favorites_ownerUid_itemType_itemId` ON `favorites` (`ownerUid`, `itemType`, `itemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_favorites_ownerUid_deleted` ON `favorites` (`ownerUid`, `deleted`)")
+
+                // 3. Upgrade playlists with ownerUid + sync metadata
+                val plCols = existingColumns("playlists")
+                if ("ownerUid" !in plCols) {
+                    db.execSQL("ALTER TABLE `playlists` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+                }
+                if ("syncPending" !in plCols) {
+                    db.execSQL("ALTER TABLE `playlists` ADD COLUMN `syncPending` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("deleted" !in plCols) {
+                    db.execSQL("ALTER TABLE `playlists` ADD COLUMN `deleted` INTEGER NOT NULL DEFAULT 0")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlists_ownerUid_deleted` ON `playlists` (`ownerUid`, `deleted`)")
+
+                // 4. Rebuild playback_progress with composite PK (audioId, ownerUid)
+                val progCols = existingColumns("playback_progress")
+                if ("ownerUid" !in progCols) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `playback_progress_new` (
+                            `audioId` TEXT NOT NULL,
+                            `title` TEXT NOT NULL,
+                            `teacherId` TEXT NOT NULL,
+                            `teacherName` TEXT NOT NULL,
+                            `categoryId` TEXT NOT NULL,
+                            `categoryName` TEXT NOT NULL,
+                            `audioUrl` TEXT NOT NULL,
+                            `coverUrl` TEXT NOT NULL,
+                            `format` TEXT NOT NULL,
+                            `positionSec` INTEGER NOT NULL,
+                            `durationSec` INTEGER NOT NULL,
+                            `completed` INTEGER NOT NULL,
+                            `updatedAt` INTEGER NOT NULL,
+                            `mediaType` TEXT NOT NULL,
+                            `lastReadPage` INTEGER NOT NULL,
+                            `totalPages` INTEGER NOT NULL,
+                            `ownerUid` TEXT NOT NULL,
+                            `syncPending` INTEGER NOT NULL,
+                            `deleted` INTEGER NOT NULL,
+                            PRIMARY KEY(`audioId`, `ownerUid`)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        "INSERT OR REPLACE INTO `playback_progress_new` " +
+                            "(`audioId`, `title`, `teacherId`, `teacherName`, `categoryId`, `categoryName`, `audioUrl`, `coverUrl`, `format`, `positionSec`, `durationSec`, `completed`, `updatedAt`, `mediaType`, `lastReadPage`, `totalPages`, `ownerUid`, `syncPending`, `deleted`) " +
+                            "SELECT `audioId`, `title`, `teacherId`, `teacherName`, `categoryId`, `categoryName`, `audioUrl`, `coverUrl`, `format`, `positionSec`, `durationSec`, `completed`, `updatedAt`, `mediaType`, `lastReadPage`, `totalPages`, '', 0, 0 FROM `playback_progress`"
+                    )
+                    db.execSQL("DROP TABLE IF EXISTS `playback_progress`")
+                    db.execSQL("ALTER TABLE `playback_progress_new` RENAME TO `playback_progress`")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playback_progress_updatedAt` ON `playback_progress` (`updatedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playback_progress_ownerUid_mediaType_deleted` ON `playback_progress` (`ownerUid`, `mediaType`, `deleted`)")
+
+                // 5. Rebuild app_settings with ownerUid PK & new preferences
+                val setCols = existingColumns("app_settings")
+                if ("ownerUid" !in setCols || "id" in setCols) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `app_settings_new` (
+                            `ownerUid` TEXT NOT NULL,
+                            `darkTheme` INTEGER NOT NULL,
+                            `audioQuality` TEXT NOT NULL,
+                            `defaultSpeed` REAL NOT NULL,
+                            `wifiOnlyDownload` INTEGER NOT NULL,
+                            `autoOfflineSave` INTEGER NOT NULL,
+                            `allowMobileDataDownload` INTEGER NOT NULL,
+                            `pdfContinuousMode` INTEGER NOT NULL,
+                            `notificationsEnabled` INTEGER NOT NULL,
+                            `updatedAt` INTEGER NOT NULL,
+                            `syncPending` INTEGER NOT NULL,
+                            PRIMARY KEY(`ownerUid`)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        "INSERT OR REPLACE INTO `app_settings_new` " +
+                            "(`ownerUid`, `darkTheme`, `audioQuality`, `defaultSpeed`, `wifiOnlyDownload`, `autoOfflineSave`, `allowMobileDataDownload`, `pdfContinuousMode`, `notificationsEnabled`, `updatedAt`, `syncPending`) " +
+                            "SELECT '', `darkTheme`, `audioQuality`, `defaultSpeed`, `wifiOnlyDownload`, 0, 1, 1, `notificationsEnabled`, `updatedAt`, 0 FROM `app_settings` LIMIT 1"
+                    )
+                    db.execSQL("DROP TABLE IF EXISTS `app_settings`")
+                    db.execSQL("ALTER TABLE `app_settings_new` RENAME TO `app_settings`")
+                }
+
+                // 6. Create bookmarks table
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bookmarks` (
+                        `id` TEXT NOT NULL,
+                        `mediaId` TEXT NOT NULL,
+                        `mediaType` TEXT NOT NULL,
+                        `positionSec` INTEGER NOT NULL,
+                        `pageNumber` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `ownerUid` TEXT NOT NULL,
+                        `syncPending` INTEGER NOT NULL,
+                        `deleted` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_ownerUid_mediaId_deleted` ON `bookmarks` (`ownerUid`, `mediaId`, `deleted`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_ownerUid_updatedAt` ON `bookmarks` (`ownerUid`, `updatedAt`)")
+            }
+        }
+
         fun getInstance(context: Context): DhammaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -1140,7 +1483,7 @@ abstract class DhammaDatabase : RoomDatabase() {
                     "dhamma_audio_pro.db"
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

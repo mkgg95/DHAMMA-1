@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function hasExactKeys(allowedKeys) {
+      return incoming().keys().hasAll(allowedKeys) && incoming().keys().hasOnly(allowedKeys);
+    }
+
+    function isValidUserProfile(userId) {
+      return hasExactKeys([
+          'uid', 'email', 'displayName', 'photoUrl',
+          'lastSyncAt', 'lastBackupAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().uid == userId
+        && isValidId(incoming().uid)
+        && incoming().email is string && incoming().email.size() <= 256
+        && incoming().displayName is string && incoming().displayName.size() <= 160
+        && incoming().photoUrl is string && incoming().photoUrl.size() <= 1024
+        && incoming().lastSyncAt is int && incoming().lastSyncAt >= 0
+        && incoming().lastBackupAt is int && incoming().lastBackupAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    function isValidFavorite() {
+      return hasExactKeys([
+          'id', 'itemType', 'itemId', 'title', 'subtitle',
+          'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id is string && incoming().id.size() >= 1 && incoming().id.size() <= 160
+        && incoming().itemType in ['audio', 'teacher']
+        && incoming().itemId is string && incoming().itemId.size() >= 1 && incoming().itemId.size() <= 160
+        && incoming().title is string && incoming().title.size() <= 400
+        && incoming().subtitle is string && incoming().subtitle.size() <= 400
+        && incoming().deleted is bool
+        && incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    function isValidPlaylist() {
+      return hasExactKeys([
+          'id', 'name', 'description', 'audioIds',
+          'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id is string && incoming().id.size() >= 1 && incoming().id.size() <= 160
+        && incoming().name is string && incoming().name.size() <= 160
+        && incoming().description is string && incoming().description.size() <= 500
+        && incoming().audioIds is list && incoming().audioIds.size() <= 200
+        && incoming().deleted is bool
+        && incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    function isValidProgress() {
+      return hasExactKeys([
+          'audioId', 'mediaType', 'title', 'teacherId', 'teacherName',
+          'categoryId', 'categoryName', 'audioUrl', 'coverUrl', 'format',
+          'positionSec', 'durationSec', 'lastReadPage', 'totalPages',
+          'completed', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().audioId is string && incoming().audioId.size() >= 1 && incoming().audioId.size() <= 160
+        && incoming().mediaType in ['AUDIO', 'VIDEO', 'PDF']
+        && incoming().title is string && incoming().title.size() <= 400
+        && incoming().teacherId is string && incoming().teacherId.size() <= 160
+        && incoming().teacherName is string && incoming().teacherName.size() <= 300
+        && incoming().categoryId is string && incoming().categoryId.size() <= 120
+        && incoming().categoryName is string && incoming().categoryName.size() <= 200
+        && incoming().audioUrl is string && incoming().audioUrl.size() <= 1024
+        && incoming().coverUrl is string && incoming().coverUrl.size() <= 1024
+        && incoming().format is string && incoming().format.size() <= 32
+        && incoming().positionSec is int && incoming().positionSec >= 0 && incoming().positionSec <= 864000
+        && incoming().durationSec is int && incoming().durationSec >= 0 && incoming().durationSec <= 864000
+        && incoming().lastReadPage is int && incoming().lastReadPage >= 0 && incoming().lastReadPage <= 50000
+        && incoming().totalPages is int && incoming().totalPages >= 0 && incoming().totalPages <= 50000
+        && incoming().completed is bool
+        && incoming().deleted is bool
+        && incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    function isValidBookmark() {
+      return hasExactKeys([
+          'id', 'mediaId', 'mediaType', 'positionSec', 'pageNumber',
+          'note', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id is string && incoming().id.size() >= 1 && incoming().id.size() <= 160
+        && incoming().mediaId is string && incoming().mediaId.size() >= 1 && incoming().mediaId.size() <= 160
+        && incoming().mediaType in ['AUDIO', 'VIDEO', 'PDF']
+        && incoming().positionSec is int && incoming().positionSec >= 0 && incoming().positionSec <= 864000
+        && incoming().pageNumber is int && incoming().pageNumber >= 0 && incoming().pageNumber <= 50000
+        && incoming().note is string && incoming().note.size() <= 500
+        && incoming().deleted is bool
+        && incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    function isValidSettings(settingId) {
+      return settingId == 'preferences'
+        && hasExactKeys([
+          'id', 'audioQuality', 'defaultSpeed', 'wifiOnlyDownload',
+          'autoOfflineSave', 'allowMobileDataDownload', 'notificationsEnabled',
+          'pdfContinuousMode', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == 'preferences'
+        && incoming().audioQuality in ['standard', 'high']
+        && incoming().defaultSpeed is number && incoming().defaultSpeed >= 0.5 && incoming().defaultSpeed <= 2.5
+        && incoming().wifiOnlyDownload is bool
+        && incoming().autoOfflineSave is bool
+        && incoming().allowMobileDataDownload is bool
+        && incoming().notificationsEnabled is bool
+        && incoming().pdfContinuousMode is bool
+        && incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0
+        && isValidTimestamp(incoming().createdAt)
+        && isValidTimestamp(incoming().updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(userId);
+      allow update: if isOwner(userId) && isValidUserProfile(userId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId);
+
+      match /favorites/{favId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(favId)
+          && isValidFavorite();
+        allow update: if isOwner(userId) && isValidId(favId)
+          && isValidFavorite()
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /playlists/{playlistId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(playlistId)
+          && isValidPlaylist();
+        allow update: if isOwner(userId) && isValidId(playlistId)
+          && isValidPlaylist()
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /progress/{progressId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(progressId)
+          && isValidProgress();
+        allow update: if isOwner(userId) && isValidId(progressId)
+          && isValidProgress()
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(bookmarkId)
+          && isValidBookmark();
+        allow update: if isOwner(userId) && isValidId(bookmarkId)
+          && isValidBookmark()
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /settings/{settingId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(settingId)
+          && isValidSettings(settingId);
+        allow update: if isOwner(userId) && isValidId(settingId)
+          && isValidSettings(settingId)
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

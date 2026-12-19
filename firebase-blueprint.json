@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Google account profile and cloud backup sync metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "email": { "type": "string", "description": "User Google account email." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "photoUrl": { "type": "string", "description": "Profile photo URL." },
+        "lastSyncAt": { "type": "integer", "description": "Epoch ms of last automatic sync." },
+        "lastBackupAt": { "type": "integer", "description": "Epoch ms of last explicit backup." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["uid", "email", "displayName", "photoUrl", "lastSyncAt", "lastBackupAt", "createdAt", "updatedAt"]
+    },
+    "UserFavorite": {
+      "title": "UserFavorite",
+      "description": "Saved favorite Dhamma audio/video/PDF or Sayadaw owned by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Canonical favorite ID." },
+        "itemType": { "type": "string", "enum": ["audio", "teacher"], "description": "Favorite target type." },
+        "itemId": { "type": "string", "description": "Referenced media or Sayadaw ID." },
+        "title": { "type": "string", "description": "Display title snapshot." },
+        "subtitle": { "type": "string", "description": "Display subtitle snapshot." },
+        "deleted": { "type": "boolean", "description": "Tombstone flag for multi-device deletions." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client modification epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["id", "itemType", "itemId", "title", "subtitle", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "UserPlaylist": {
+      "title": "UserPlaylist",
+      "description": "Custom Dhamma playlist created by the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Playlist ID." },
+        "name": { "type": "string", "description": "Playlist name." },
+        "description": { "type": "string", "description": "Playlist description." },
+        "audioIds": { "type": "array", "items": { "type": "string" }, "description": "Ordered media IDs." },
+        "deleted": { "type": "boolean", "description": "Tombstone flag for multi-device deletions." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client modification epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["id", "name", "description", "audioIds", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "UserMediaProgress": {
+      "title": "UserMediaProgress",
+      "description": "Resume position or reading page for Audio, Video, or PDF media.",
+      "type": "object",
+      "properties": {
+        "audioId": { "type": "string", "description": "Referenced media ID." },
+        "mediaType": { "type": "string", "enum": ["AUDIO", "VIDEO", "PDF"], "description": "Media type." },
+        "title": { "type": "string", "description": "Media title." },
+        "teacherId": { "type": "string", "description": "Sayadaw ID." },
+        "teacherName": { "type": "string", "description": "Sayadaw name." },
+        "categoryId": { "type": "string", "description": "Category ID." },
+        "categoryName": { "type": "string", "description": "Category name." },
+        "audioUrl": { "type": "string", "description": "Media stream URL." },
+        "coverUrl": { "type": "string", "description": "Cover artwork URL." },
+        "format": { "type": "string", "description": "Format label (MP3/MP4/PDF)." },
+        "positionSec": { "type": "integer", "description": "Playback position in seconds." },
+        "durationSec": { "type": "integer", "description": "Total duration in seconds." },
+        "lastReadPage": { "type": "integer", "description": "Last read 1-based PDF page." },
+        "totalPages": { "type": "integer", "description": "Total PDF page count." },
+        "completed": { "type": "boolean", "description": "Completion flag." },
+        "deleted": { "type": "boolean", "description": "Tombstone flag." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client modification epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": [
+        "audioId", "mediaType", "title", "teacherId", "teacherName", "categoryId",
+        "categoryName", "audioUrl", "coverUrl", "format", "positionSec", "durationSec",
+        "lastReadPage", "totalPages", "completed", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "Video timestamp or PDF page bookmark saved by the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Bookmark ID." },
+        "mediaId": { "type": "string", "description": "Referenced media ID." },
+        "mediaType": { "type": "string", "enum": ["AUDIO", "VIDEO", "PDF"], "description": "Media type." },
+        "positionSec": { "type": "integer", "description": "Timestamp in seconds for audio/video." },
+        "pageNumber": { "type": "integer", "description": "1-based page number for PDF." },
+        "note": { "type": "string", "description": "Optional user note." },
+        "deleted": { "type": "boolean", "description": "Tombstone flag." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client modification epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["id", "mediaId", "mediaType", "positionSec", "pageNumber", "note", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-account user playback, download, and PDF reader preferences.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Constant setting doc key 'preferences'." },
+        "audioQuality": { "type": "string", "enum": ["standard", "high"], "description": "Audio stream quality." },
+        "defaultSpeed": { "type": "number", "description": "Default playback speed multiplier." },
+        "wifiOnlyDownload": { "type": "boolean", "description": "Restrict downloads to Wi-Fi." },
+        "autoOfflineSave": { "type": "boolean", "description": "Automatically download played audio." },
+        "allowMobileDataDownload": { "type": "boolean", "description": "Allow downloads over mobile data." },
+        "notificationsEnabled": { "type": "boolean", "description": "Enable playback/event notifications." },
+        "pdfContinuousMode": { "type": "boolean", "description": "Continuous scroll mode for PDF reader." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client modification epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": [
+        "id", "audioQuality", "defaultSpeed", "wifiOnlyDownload", "autoOfflineSave",
+        "allowMobileDataDownload", "notificationsEnabled", "pdfContinuousMode",
+        "clientUpdatedAt", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User root document holding Google profile and sync timestamps."
+    },
+    "/users/{userId}/favorites/{favId}": {
+      "schema": { "$ref": "#/entities/UserFavorite" },
+      "description": "User-owned favorites subcollection."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/UserPlaylist" },
+      "description": "User-owned playlists subcollection."
+    },
+    "/users/{userId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/UserMediaProgress" },
+      "description": "User-owned audio/video/PDF playback and reading progress subcollection."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "User-owned video and PDF bookmarks subcollection."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User-owned app preferences document ('preferences')."
+    }
+  }
+}

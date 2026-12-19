@@ -21,24 +21,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -81,6 +92,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaBookmark
 import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
@@ -120,6 +132,11 @@ private sealed interface PdfLoadState {
     data class Error(val message: String) : PdfLoadState
 }
 
+private data class PdfSearchHit(
+    val page1Based: Int,
+    val snippet: String
+)
+
 @Composable
 fun PdfReaderOverlay(
     item: DhammaAudio,
@@ -127,9 +144,15 @@ fun PdfReaderOverlay(
     offlineFilePath: String?,
     downloadRecord: DownloadRecord?,
     isFavorite: Boolean,
+    initialContinuousMode: Boolean = true,
+    bookmarks: List<DhammaBookmark> = emptyList(),
     onPageProgress: (page1Based: Int, totalPages: Int) -> Unit,
+    onToggleContinuousMode: (Boolean) -> Unit = {},
+    onAddBookmark: (pageNumber: Int, note: String) -> Unit = { _, _ -> },
+    onDeleteBookmark: (String) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onStartDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -143,7 +166,16 @@ fun PdfReaderOverlay(
     }
     var currentPage1Based by remember(item.id) { mutableIntStateOf(initialPage.coerceAtLeast(1)) }
     var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
+    var isContinuousMode by remember(item.id) { mutableStateOf(initialContinuousMode) }
+
     var showJumpDialog by remember(item.id) { mutableStateOf(false) }
+    var showBookmarksDialog by remember(item.id) { mutableStateOf(false) }
+    var showSearchDialog by remember(item.id) { mutableStateOf(false) }
+    var bookmarkNoteInput by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchInProgress by remember { mutableStateOf(false) }
+    var searchStatusNote by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<List<PdfSearchHit>>(emptyList()) }
 
     val renderMutex = remember(item.id, offlineFilePath, retryNonce) { Mutex() }
     val bitmapCache = remember(item.id, offlineFilePath, retryNonce) {
@@ -244,19 +276,20 @@ fun PdfReaderOverlay(
     }
 
     // Restore initial read page once Ready
-    LaunchedEffect(loadState) {
+    LaunchedEffect(loadState, isContinuousMode) {
         val ready = loadState as? PdfLoadState.Ready ?: return@LaunchedEffect
-        val targetIndex = (initialPage - 1).coerceIn(0, ready.totalPages - 1)
+        val targetIndex = (currentPage1Based - 1).coerceIn(0, ready.totalPages - 1)
         currentPage1Based = targetIndex + 1
-        if (targetIndex > 0) {
+        if (isContinuousMode && targetIndex > 0) {
             listState.scrollToItem(targetIndex)
         }
         latestSaveProgress(targetIndex + 1, ready.totalPages)
     }
 
-    // Track current visible page continuously and persist
-    LaunchedEffect(loadState, listState) {
+    // Track current visible page in Continuous Vertical mode
+    LaunchedEffect(loadState, listState, isContinuousMode) {
         val ready = loadState as? PdfLoadState.Ready ?: return@LaunchedEffect
+        if (!isContinuousMode) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex + 1 }
             .distinctUntilChanged()
             .collect { page1 ->
@@ -281,6 +314,16 @@ fun PdfReaderOverlay(
         DhammaDisplayFormatter.formatSayadawName(item.teacherName)
     }
 
+    fun jumpToPage(page1Based: Int) {
+        val ready = loadState as? PdfLoadState.Ready ?: return
+        val target = page1Based.coerceIn(1, ready.totalPages)
+        currentPage1Based = target
+        latestSaveProgress(target, ready.totalPages)
+        if (isContinuousMode) {
+            scope.launch { listState.scrollToItem(target - 1) }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -296,7 +339,7 @@ fun PdfReaderOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -329,33 +372,39 @@ fun PdfReaderOverlay(
                     }
 
                     IconButton(
-                        onClick = { zoomScale = (zoomScale - 0.25f).coerceIn(1f, 3f) },
-                        enabled = zoomScale > 1f,
-                        modifier = Modifier.testTag("pdf_zoom_out_button")
+                        onClick = { showSearchDialog = true },
+                        modifier = Modifier.testTag("pdf_search_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ZoomOut,
-                            contentDescription = "ချုံ့မည်",
-                            tint = if (zoomScale > 1f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "စာသားရှာမည်",
+                            tint = InkCharcoal
                         )
                     }
 
-                    Text(
-                        text = "${(zoomScale * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DeepTealPrimary
-                    )
-
                     IconButton(
-                        onClick = { zoomScale = (zoomScale + 0.25f).coerceIn(1f, 3f) },
-                        enabled = zoomScale < 3f,
-                        modifier = Modifier.testTag("pdf_zoom_in_button")
+                        onClick = {
+                            val next = !isContinuousMode
+                            isContinuousMode = next
+                            onToggleContinuousMode(next)
+                        },
+                        modifier = Modifier.testTag("pdf_layout_mode_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ZoomIn,
-                            contentDescription = "ချဲ့မည်",
-                            tint = if (zoomScale < 3f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
+                            imageVector = if (isContinuousMode) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.ViewAgenda,
+                            contentDescription = if (isContinuousMode) "စာမျက်နှာတစ်ခုချင်းဖတ်မည်" else "ဆက်တိုက်ဆွဲဖတ်မည်",
+                            tint = DeepTealPrimary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showBookmarksDialog = true },
+                        modifier = Modifier.testTag("pdf_bookmarks_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = "Bookmarks",
+                            tint = if (bookmarks.isNotEmpty()) LightGoldAccent else InkCharcoal
                         )
                     }
 
@@ -371,7 +420,13 @@ fun PdfReaderOverlay(
                     }
 
                     IconButton(
-                        onClick = onStartDownload,
+                        onClick = {
+                            when (downloadRecord?.status) {
+                                "downloading" -> onPauseDownload()
+                                "completed" -> Unit
+                                else -> onStartDownload()
+                            }
+                        },
                         modifier = Modifier.testTag("pdf_download_button")
                     ) {
                         val isSaved = !offlineFilePath.isNullOrBlank() || downloadRecord?.status == "completed"
@@ -392,6 +447,51 @@ fun PdfReaderOverlay(
                                 imageVector = Icons.Rounded.Download,
                                 contentDescription = "Offline သိမ်းမည်",
                                 tint = DeepTealPrimary
+                            )
+                        }
+                    }
+                }
+
+                // Compact secondary toolbar: Zoom + Reading mode indicator
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isContinuousMode) "ဆက်တိုက်ဖတ်ရှုမှုပုံစံ" else "တစ်မျက်နှာချင်းဖတ်ရှုမှုပုံစံ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SlateSecondary
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale - 0.25f).coerceIn(1f, 3f) },
+                            enabled = zoomScale > 1f,
+                            modifier = Modifier.testTag("pdf_zoom_out_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ZoomOut,
+                                contentDescription = "ချုံ့မည်",
+                                tint = if (zoomScale > 1f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
+                            )
+                        }
+                        Text(
+                            text = "${(zoomScale * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DeepTealPrimary
+                        )
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale + 0.25f).coerceIn(1f, 3f) },
+                            enabled = zoomScale < 3f,
+                            modifier = Modifier.testTag("pdf_zoom_in_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ZoomIn,
+                                contentDescription = "ချဲ့မည်",
+                                tint = if (zoomScale < 3f) InkCharcoal else SlateSecondary.copy(alpha = 0.4f)
                             )
                         }
                     }
@@ -487,65 +587,125 @@ fun PdfReaderOverlay(
                             Modifier
                         }
 
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(scrollModifier)
-                                .testTag("pdf_pages_list"),
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 12.dp,
-                                bottom = 84.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            items(
-                                count = st.totalPages,
-                                key = { pageIdx -> pageIdx }
+                        if (isContinuousMode) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(scrollModifier)
+                                    .testTag("pdf_pages_list"),
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 12.dp,
+                                    bottom = 88.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                items(
+                                    count = st.totalPages,
+                                    key = { pageIdx -> pageIdx }
+                                ) { pageIdx ->
+                                    PdfPageCard(
+                                        renderer = st.renderer,
+                                        renderMutex = renderMutex,
+                                        pageIndex = pageIdx,
+                                        targetWidthPx = targetWidthPx,
+                                        displayWidthDp = zoomedWidthDp,
+                                        bitmapCache = bitmapCache
+                                    )
+                                }
+                            }
+                        } else {
+                            val pagerState = rememberPagerState(
+                                initialPage = (currentPage1Based - 1).coerceIn(0, st.totalPages - 1),
+                                pageCount = { st.totalPages }
+                            )
+                            LaunchedEffect(currentPage1Based) {
+                                val targetIdx = (currentPage1Based - 1).coerceIn(0, st.totalPages - 1)
+                                if (pagerState.currentPage != targetIdx) {
+                                    pagerState.scrollToPage(targetIdx)
+                                }
+                            }
+                            LaunchedEffect(pagerState) {
+                                snapshotFlow { pagerState.currentPage + 1 }
+                                    .distinctUntilChanged()
+                                    .collect { page1 ->
+                                        val clamped = page1.coerceIn(1, st.totalPages)
+                                        currentPage1Based = clamped
+                                        latestSaveProgress(clamped, st.totalPages)
+                                    }
+                            }
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = zoomScale <= 1.05f,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("pdf_single_page_pager")
                             ) { pageIdx ->
-                                PdfPageCard(
-                                    renderer = st.renderer,
-                                    renderMutex = renderMutex,
-                                    pageIndex = pageIdx,
-                                    targetWidthPx = targetWidthPx,
-                                    displayWidthDp = zoomedWidthDp,
-                                    bitmapCache = bitmapCache
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .then(scrollModifier)
+                                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 88.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    PdfPageCard(
+                                        renderer = st.renderer,
+                                        renderMutex = renderMutex,
+                                        pageIndex = pageIdx,
+                                        targetWidthPx = targetWidthPx,
+                                        displayWidthDp = zoomedWidthDp,
+                                        bitmapCache = bitmapCache
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Bottom floating Page Counter & Jump-to-page bar
+                    // Bottom floating Page Counter & Jump / Add Bookmark pill
                     Surface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(bottom = 14.dp)
-                            .clickable { showJumpDialog = true }
                             .testTag("pdf_page_counter_pill"),
                         shape = RoundedCornerShape(999.dp),
-                        color = InkCharcoal.copy(alpha = 0.88f),
+                        color = InkCharcoal.copy(alpha = 0.90f),
                         shadowElevation = 6.dp
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "စာမျက်နှာ $currentPage1Based / ${st.totalPages}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CardCoolWhite
+                                color = CardCoolWhite,
+                                modifier = Modifier
+                                    .clickable { showJumpDialog = true }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp)
                             )
                             Text(
                                 text = if (st.isOffline) "Offline" else "Online",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF91ECE6)
                             )
+                            IconButton(
+                                onClick = { showBookmarksDialog = true },
+                                modifier = Modifier.testTag("pdf_quick_bookmark_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = "စာမျက်နှာ Bookmark မှတ်မည်",
+                                    tint = LightGoldAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -583,10 +743,7 @@ fun PdfReaderOverlay(
                     onClick = {
                         val target = pageInput.toIntOrNull()?.coerceIn(1, readyState.totalPages) ?: currentPage1Based
                         showJumpDialog = false
-                        currentPage1Based = target
-                        scope.launch {
-                            listState.scrollToItem(target - 1)
-                        }
+                        jumpToPage(target)
                     },
                     modifier = Modifier.testTag("pdf_jump_confirm")
                 ) {
@@ -600,6 +757,249 @@ fun PdfReaderOverlay(
             }
         )
     }
+
+    if (showBookmarksDialog && readyState != null) {
+        AlertDialog(
+            onDismissRequest = { showBookmarksDialog = false },
+            title = { Text("စာအုပ် Bookmarks (${bookmarks.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = bookmarkNoteInput,
+                        onValueChange = { bookmarkNoteInput = it },
+                        label = { Text("မှတ်ချက် (မထည့်လည်းရပါသည်)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_bookmark_note_input")
+                    )
+                    Button(
+                        onClick = {
+                            onAddBookmark(currentPage1Based.coerceIn(1, readyState.totalPages), bookmarkNoteInput.trim())
+                            bookmarkNoteInput = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepTealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_save_bookmark_button")
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("စာမျက်နှာ $currentPage1Based ကို Bookmark မှတ်မည်")
+                    }
+                    if (bookmarks.isEmpty()) {
+                        Text(
+                            text = "သိမ်းဆည်းထားသော Bookmark မရှိသေးပါ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateSecondary
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(bookmarks, key = { it.id }) { bm ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MistSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showBookmarksDialog = false
+                                            jumpToPage(bm.pageNumber.coerceAtLeast(1))
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "စာမျက်နှာ ${bm.pageNumber}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = DeepTealPrimary
+                                            )
+                                            if (bm.note.isNotBlank()) {
+                                                Text(
+                                                    text = bm.note,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = InkCharcoal,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { onDeleteBookmark(bm.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = "Bookmark ဖျက်မည်",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBookmarksDialog = false }) {
+                    Text("ပြီးပြီ")
+                }
+            }
+        )
+    }
+
+    if (showSearchDialog && readyState != null) {
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false },
+            title = { Text("PDF စာသား ရှာဖွေရန်") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        label = { Text("ရှာလိုသော စကားလုံး") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_search_input")
+                    )
+                    Button(
+                        onClick = {
+                            val clean = searchQuery.trim()
+                            if (clean.isEmpty()) return@Button
+                            searchInProgress = true
+                            searchStatusNote = ""
+                            searchHits = emptyList()
+                            scope.launch {
+                                val (hits, supported) = searchPdfPagesText(
+                                    renderer = readyState.renderer,
+                                    renderMutex = renderMutex,
+                                    totalPages = readyState.totalPages,
+                                    query = clean
+                                )
+                                searchInProgress = false
+                                searchHits = hits
+                                searchStatusNote = when {
+                                    !supported -> "Scanned PDF သို့မဟုတ် Android ဗားရှင်းကြောင့် စာသားရှာဖွေ၍မရပါ — စာမျက်နှာနံပါတ်ဖြင့် ခုန်ဖတ်နိုင်ပါသည်"
+                                    hits.isEmpty() -> "\"$clean\" ကို စာအုပ်အတွင်း မတွေ့ရှိပါ"
+                                    else -> "စာမျက်နှာ ${hits.size} ခုတွင် တွေ့ရှိပါသည်"
+                                }
+                            }
+                        },
+                        enabled = !searchInProgress && searchQuery.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepTealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_search_execute_button")
+                    ) {
+                        Text(if (searchInProgress) "ရှာဖွေနေပါသည်..." else "ရှာဖွေမည်")
+                    }
+                    if (searchStatusNote.isNotBlank()) {
+                        Text(
+                            text = searchStatusNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateSecondary
+                        )
+                    }
+                    if (searchHits.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(searchHits, key = { it.page1Based }) { hit ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MistSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showSearchDialog = false
+                                            jumpToPage(hit.page1Based)
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(
+                                            text = "စာမျက်နှာ ${hit.page1Based}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DeepTealPrimary
+                                        )
+                                        Text(
+                                            text = hit.snippet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkCharcoal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearchDialog = false }) {
+                    Text("ပိတ်မည်")
+                }
+            }
+        )
+    }
+}
+
+private suspend fun searchPdfPagesText(
+    renderer: PdfRenderer,
+    renderMutex: Mutex,
+    totalPages: Int,
+    query: String
+): Pair<List<PdfSearchHit>, Boolean> = withContext(Dispatchers.IO) {
+    val getTextMethod = runCatching {
+        PdfRenderer.Page::class.java.getMethod("getTextContents")
+    }.getOrNull() ?: return@withContext emptyList<PdfSearchHit>() to false
+
+    val hits = mutableListOf<PdfSearchHit>()
+    val limitPages = minOf(totalPages, 120)
+    var anyTextExtracted = false
+    renderMutex.withLock {
+        for (i in 0 until limitPages) {
+            runCatching {
+                renderer.openPage(i).use { page ->
+                    val textContents = getTextMethod.invoke(page) as? List<*> ?: emptyList<Any>()
+                    val pageText = buildString {
+                        textContents.forEach { block ->
+                            if (block == null) return@forEach
+                            val getter = block.javaClass.methods.firstOrNull { it.name == "getText" && it.parameterCount == 0 }
+                            val str = getter?.invoke(block) as? String
+                            if (!str.isNullOrBlank()) {
+                                if (isNotEmpty()) append(' ')
+                                append(str)
+                            }
+                        }
+                    }
+                    if (pageText.isNotBlank()) anyTextExtracted = true
+                    val idx = pageText.indexOf(query, ignoreCase = true)
+                    if (idx >= 0) {
+                        val start = (idx - 30).coerceAtLeast(0)
+                        val end = (idx + query.length + 50).coerceAtMost(pageText.length)
+                        hits += PdfSearchHit(
+                            page1Based = i + 1,
+                            snippet = pageText.substring(start, end).replace('\n', ' ').trim()
+                        )
+                    }
+                }
+            }
+            if (hits.size >= 25) break
+        }
+    }
+    hits to (anyTextExtracted || hits.isNotEmpty())
 }
 
 @Composable

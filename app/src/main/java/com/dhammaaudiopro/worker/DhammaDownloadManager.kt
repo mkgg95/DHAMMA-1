@@ -1,6 +1,8 @@
 package com.dhammaaudiopro.worker
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.StatFs
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -8,6 +10,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.dhammaaudiopro.data.model.DhammaMediaType
+import com.dhammaaudiopro.data.model.DownloadRecord
+import com.dhammaaudiopro.data.model.StorageUsageSummary
 import java.io.File
 
 class DhammaDownloadManager(context: Context) {
@@ -24,7 +29,7 @@ class DhammaDownloadManager(context: Context) {
         audioId: String,
         remoteUrl: String,
         wifiOnly: Boolean = false,
-        mediaType: com.dhammaaudiopro.data.model.DhammaMediaType = com.dhammaaudiopro.data.model.DhammaMediaType.AUDIO
+        mediaType: DhammaMediaType = DhammaMediaType.AUDIO
     ) {
         val safeId = sanitizeId(audioId) ?: return
         val wm = workManager ?: return
@@ -51,6 +56,31 @@ class DhammaDownloadManager(context: Context) {
             ExistingWorkPolicy.KEEP,
             request
         )
+    }
+
+    fun isNetworkConnected(): Boolean {
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun isUnmeteredWifiConnected(): Boolean {
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    fun canStartDownloadNow(wifiOnly: Boolean, allowMobileDataDownload: Boolean): Boolean {
+        if (!isNetworkConnected()) return false
+        return if (wifiOnly || !allowMobileDataDownload) {
+            isUnmeteredWifiConnected()
+        } else {
+            true
+        }
     }
 
     fun pause(audioId: String) {
@@ -126,6 +156,70 @@ class DhammaDownloadManager(context: Context) {
         }
     }
 
+    fun clearAppCache(): Long {
+        var cleared = 0L
+        cleared += clearChildrenAndMeasure(appContext.cacheDir)
+        appContext.externalCacheDir?.let { cleared += clearChildrenAndMeasure(it) }
+        return cleared
+    }
+
+    fun computeStorageSummary(downloads: List<DownloadRecord>): StorageUsageSummary {
+        val localFiles = getVerifiedLocalFilesMap()
+        val bySafeId = downloads.associateBy { sanitizeId(it.audioId) ?: it.audioId }
+
+        var audioBytes = 0L
+        var videoBytes = 0L
+        var pdfBytes = 0L
+
+        for ((safeId, file) in localFiles) {
+            val len = file.length().coerceAtLeast(0L)
+            val ext = file.extension.lowercase()
+            val resolvedType = bySafeId[safeId]?.mediaType ?: when {
+                ext == "pdf" -> DhammaMediaType.PDF
+                ext in VIDEO_EXTS -> DhammaMediaType.VIDEO
+                else -> DhammaMediaType.AUDIO
+            }
+            when (resolvedType) {
+                DhammaMediaType.AUDIO -> audioBytes += len
+                DhammaMediaType.VIDEO -> videoBytes += len
+                DhammaMediaType.PDF -> pdfBytes += len
+            }
+        }
+
+        val cacheBytes = dirSize(appContext.cacheDir) +
+            (appContext.externalCacheDir?.let { dirSize(it) } ?: 0L)
+
+        return StorageUsageSummary(
+            audioBytes = audioBytes,
+            videoBytes = videoBytes,
+            pdfBytes = pdfBytes,
+            offlineTotalBytes = audioBytes + videoBytes + pdfBytes,
+            cacheBytes = cacheBytes,
+            availableDeviceBytes = getAvailableBytes()
+        )
+    }
+
+    private fun dirSize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        if (dir.isFile) return dir.length().coerceAtLeast(0L)
+        var total = 0L
+        dir.listFiles()?.forEach { child ->
+            total += dirSize(child)
+        }
+        return total
+    }
+
+    private fun clearChildrenAndMeasure(dir: File?): Long {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return 0L
+        var freed = 0L
+        dir.listFiles()?.forEach { child ->
+            val childSize = dirSize(child)
+            val deleted = runCatching { child.deleteRecursively() }.getOrDefault(false)
+            if (deleted) freed += childSize
+        }
+        return freed
+    }
+
     private fun sanitizeId(raw: String): String? =
         raw.replace(Regex("[^a-zA-Z0-9_-]"), "").takeIf { it.isNotEmpty() }
 
@@ -134,9 +228,11 @@ class DhammaDownloadManager(context: Context) {
     companion object {
         const val TAG_ALL_DOWNLOADS = "dhamma_offline_downloads"
         private const val MIN_VALID_AUDIO_BYTES = 1024L
+        private val VIDEO_EXTS = setOf("mp4", "m4v", "webm", "mkv")
         private val SUPPORTED_EXTS = listOf(
             "mp3", "m4a", "aac", "wav", "ogg", "flac",
             "mp4", "m4v", "webm", "mkv", "pdf"
         )
     }
 }
+

@@ -104,6 +104,7 @@ data class DhammaAudio(
     val pageCount: Int = 0,
     val localFilePath: String = "",
     val fileHash: String = "",
+    val resolution: String = "",
     val available: Boolean = true
 )
 
@@ -143,7 +144,8 @@ data class DownloadRecord(
     val downloadedAt: Long = System.currentTimeMillis(),
     val mediaType: DhammaMediaType = DhammaMediaType.AUDIO,
     val pageCount: Int = 0,
-    val fileHash: String = ""
+    val fileHash: String = "",
+    val resolution: String = ""
 )
 
 data class PlaybackProgress(
@@ -170,6 +172,9 @@ data class UserAppSettings(
     val audioQuality: String = "high", // "standard" | "high"
     val defaultSpeed: Float = 1.0f,
     val wifiOnlyDownload: Boolean = false,
+    val autoOfflineSave: Boolean = false,
+    val allowMobileDataDownload: Boolean = true,
+    val pdfContinuousMode: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -1150,4 +1155,79 @@ data class AdminEventDraft(
     val lifecycleStatus: EventLifecycleStatus = EventLifecycleStatus.UPCOMING,
     val pinned: Boolean = false
 )
+
+enum class HomeQuickMenuDestination {
+    AUDIO_LIBRARY,
+    VIDEO_LIBRARY,
+    PDF_LIBRARY,
+    CONTINUE_LISTENING,
+    CONTINUE_WATCHING,
+    CONTINUE_READING,
+    DOWNLOADS,
+    FAVORITES,
+    MY_ACCOUNT
+}
+
+enum class SyncStateType(val label: String) {
+    GUEST("Guest Mode"),
+    SYNCED("Sync ပြီး"),
+    SYNCING("Sync လုပ်နေသည်"),
+    PENDING("Sync စောင့်နေသည်"),
+    OFFLINE("Offline"),
+    ERROR("Sync အမှား")
+}
+
+data class AccountUser(
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    val isSignedIn: Boolean = uid.isNotBlank()
+)
+
+data class PendingSyncSummary(
+    val favorites: Int = 0,
+    val playlists: Int = 0,
+    val bookmarks: Int = 0,
+    val progress: Int = 0,
+    val settingsPending: Int = 0
+) {
+    val totalCount: Int
+        get() = favorites + playlists + bookmarks + progress + settingsPending
+}
+
+data class SyncStatusUiState(
+    val state: SyncStateType = SyncStateType.GUEST,
+    val lastSyncAt: Long = 0L,
+    val lastBackupAt: Long = 0L,
+    val pendingSummary: PendingSyncSummary = PendingSyncSummary(),
+    val errorMessage: String? = null,
+    val statusMessage: String = "",
+    val backupInProgress: Boolean = false,
+    val restoreInProgress: Boolean = false,
+    val hasGuestDataPendingPrompt: Boolean = false,
+    val guestItemsCount: Int = 0
+)
+
+data class StorageUsageSummary(
+    val audioBytes: Long = 0L,
+    val videoBytes: Long = 0L,
+    val pdfBytes: Long = 0L,
+    val offlineTotalBytes: Long = 0L,
+    val cacheBytes: Long = 0L,
+    val availableDeviceBytes: Long = 0L
+)
+
+data class DhammaBookmark(
+    val id: String,
+    val mediaId: String,
+    val mediaType: DhammaMediaType = DhammaMediaType.VIDEO,
+    val positionSec: Int = 0,
+    val pageNumber: Int = 0,
+    val note: String = "",
+    val ownerUid: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 

@@ -34,19 +34,25 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
@@ -89,11 +95,15 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dhammaaudio.kmpzqx.R
+import com.dhammaaudiopro.data.model.AccountUser
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
+import com.dhammaaudiopro.data.model.HomeQuickMenuDestination
 import com.dhammaaudiopro.data.model.LibraryStats
 import com.dhammaaudiopro.data.model.PlaybackProgress
+import com.dhammaaudiopro.data.model.SyncStateType
+import com.dhammaaudiopro.data.model.SyncStatusUiState
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import com.dhammaaudiopro.ui.components.AnimatedActionIconTile
@@ -187,7 +197,13 @@ fun HomeScreen(
     onResumeProgress: (PlaybackProgress) -> Unit,
     onToggleFavoriteAudio: (DhammaAudio) -> Unit,
     onShareAudio: (DhammaAudio) -> Unit,
-    onSyncRetry: () -> Unit
+    onSyncRetry: () -> Unit,
+    accountUser: AccountUser = AccountUser(),
+    syncStatus: SyncStatusUiState = SyncStatusUiState(),
+    continueWatching: PlaybackProgress? = null,
+    continueReading: PlaybackProgress? = null,
+    onOpenAccount: () -> Unit = {},
+    onQuickDestination: (HomeQuickMenuDestination) -> Unit = {}
 ) {
     val greeting = remember {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -279,7 +295,7 @@ fun HomeScreen(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AnimatedActionIconTile(
                             onClick = onOpenSearch,
                             modifier = Modifier.testTag("home_search_button")
@@ -288,7 +304,7 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "တရားတော် ရှာဖွေရန်",
                                 tint = if (isDark) MaterialTheme.colorScheme.tertiary else InkCharcoal,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         AnimatedActionIconTile(
@@ -300,7 +316,7 @@ fun HomeScreen(
                                 imageVector = if (favoriteCount > 0) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "အကြိုက်ဆုံး တရားတော်များ (${formatNumber(favoriteCount)})",
                                 tint = if (favoriteCount > 0) DangerCrimson else if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else InkCharcoal,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         AnimatedActionIconTile(
@@ -316,8 +332,34 @@ fun HomeScreen(
                                 } else {
                                     if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else InkCharcoal
                                 },
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+                        AnimatedActionIconTile(
+                            onClick = onOpenAccount,
+                            highlighted = accountUser.isSignedIn,
+                            modifier = Modifier.testTag("home_account_button")
+                        ) {
+                            if (accountUser.isSignedIn && accountUser.photoUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(accountUser.photoUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "ကျွန်ုပ်၏အကောင့်",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (accountUser.isSignedIn) Icons.Rounded.Person else Icons.Rounded.AccountCircle,
+                                    contentDescription = "ကျွန်ုပ်၏အကောင့် (${syncStatus.state.label})",
+                                    tint = if (accountUser.isSignedIn) EmeraldDone else InkCharcoal,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -404,6 +446,16 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // 1b. Home Quick Menu Grid (Direct access to Audio, Video, PDF, Continue sections, Downloads, Favorites, Account)
+        item(key = "quick_menu") {
+            HomeQuickMenuGrid(
+                accountSignedIn = accountUser.isSignedIn,
+                syncState = syncStatus.state,
+                onQuickDestination = onQuickDestination,
+                modifier = Modifier.dhammaSmoothScrollCard(mainListState, "quick_menu")
+            )
         }
 
         // 2. Opening Horizontal Pastel Showcase Cards (Sleek color-blocked deck immediately visible)
@@ -568,6 +620,221 @@ fun HomeScreen(
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(99.dp)),
                                 color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3c. Continue Watching (Video) Resume Card
+        if (continueWatching != null && !continueWatching.completed && continueWatching.positionSec > 0) {
+            item(key = "continue_watching") {
+                val progFraction = if (continueWatching.durationSec > 0) {
+                    (continueWatching.positionSec.toFloat() / continueWatching.durationSec).coerceIn(0f, 1f)
+                } else 0f
+                DhammaEmbossedCard(
+                    shapeRadius = 20.dp,
+                    onClick = { onResumeProgress(continueWatching) },
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(mainListState, "continue_watching")
+                        .testTag("home_continue_watching_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SacredIconBadge(
+                                    icon = Icons.Rounded.OndemandVideo,
+                                    tone = BadgeTone.TEAL,
+                                    size = 30.dp,
+                                    iconSize = 16.dp
+                                )
+                                Text(
+                                    text = "ဆက်လက်ကြည့်ရှုရန် (ဗီဒီယို)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = DeepTealPrimary
+                                )
+                            }
+                            Text(
+                                text = buildString {
+                                    append(formatTimeSec(continueWatching.positionSec))
+                                    if (continueWatching.durationSec > 0) {
+                                        append(" / ").append(formatTimeSec(continueWatching.durationSec))
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DhammaCoverImage(
+                                categoryId = continueWatching.categoryId,
+                                customUrl = continueWatching.coverUrl,
+                                contentDescription = continueWatching.title,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(13.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = continueWatching.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = continueWatching.teacherName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            DhammaPlayOrb(
+                                onClick = { onResumeProgress(continueWatching) },
+                                icon = Icons.Rounded.PlayArrow,
+                                contentDescription = "ဆက်လက်ကြည့်ရှုရန်",
+                                size = 42.dp,
+                                iconSize = 21.dp,
+                                useEmeraldHighlight = true
+                            )
+                        }
+
+                        if (continueWatching.durationSec > 0) {
+                            LinearProgressIndicator(
+                                progress = { progFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(99.dp)),
+                                color = DeepTealPrimary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3d. Continue Reading (PDF) Resume Card
+        if (continueReading != null && continueReading.lastReadPage > 0) {
+            item(key = "continue_reading") {
+                val totalPgs = continueReading.totalPages.coerceAtLeast(1)
+                val readFrac = (continueReading.lastReadPage.toFloat() / totalPgs).coerceIn(0f, 1f)
+                val percent = (readFrac * 100f).toInt().coerceIn(0, 100)
+                DhammaEmbossedCard(
+                    shapeRadius = 20.dp,
+                    onClick = { onResumeProgress(continueReading) },
+                    modifier = Modifier
+                        .dhammaSmoothScrollCard(mainListState, "continue_reading")
+                        .testTag("home_continue_reading_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SacredIconBadge(
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                    tone = BadgeTone.SUNSET_GRADIENT,
+                                    size = 30.dp,
+                                    iconSize = 16.dp
+                                )
+                                Text(
+                                    text = "ဆက်လက်ဖတ်ရှုရန် (PDF)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = DeepTealPrimary
+                                )
+                            }
+                            Text(
+                                text = if (continueReading.totalPages > 0) {
+                                    "စာမျက်နှာ ${formatNumber(continueReading.lastReadPage)} / ${formatNumber(continueReading.totalPages)} ($percent%)"
+                                } else {
+                                    "စာမျက်နှာ ${formatNumber(continueReading.lastReadPage)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DhammaCoverImage(
+                                categoryId = continueReading.categoryId,
+                                customUrl = continueReading.coverUrl,
+                                contentDescription = continueReading.title,
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(13.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = continueReading.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = continueReading.teacherName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            DhammaPlayOrb(
+                                onClick = { onResumeProgress(continueReading) },
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = "ဆက်လက်ဖတ်ရှုရန်",
+                                size = 42.dp,
+                                iconSize = 19.dp,
+                                useEmeraldHighlight = false
+                            )
+                        }
+
+                        if (continueReading.totalPages > 0) {
+                            LinearProgressIndicator(
+                                progress = { readFrac },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(99.dp)),
+                                color = WarmGoldAccent,
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
@@ -1909,3 +2176,95 @@ private fun FeaturedSayadawCard(
         }
     }
 }
+
+private data class QuickMenuSpec(
+    val destination: HomeQuickMenuDestination,
+    val label: String,
+    val icon: ImageVector,
+    val tone: BadgeTone,
+    val badgeText: String = ""
+)
+
+@Composable
+private fun HomeQuickMenuGrid(
+    accountSignedIn: Boolean,
+    syncState: SyncStateType,
+    onQuickDestination: (HomeQuickMenuDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val menuItems = remember(accountSignedIn, syncState) {
+        listOf(
+            QuickMenuSpec(HomeQuickMenuDestination.AUDIO_LIBRARY, "အသံတရား", Icons.Rounded.GraphicEq, BadgeTone.TEAL),
+            QuickMenuSpec(HomeQuickMenuDestination.VIDEO_LIBRARY, "ဗီဒီယိုတရား", Icons.Rounded.OndemandVideo, BadgeTone.EMERALD),
+            QuickMenuSpec(HomeQuickMenuDestination.PDF_LIBRARY, "တရားစာအုပ်", Icons.AutoMirrored.Rounded.MenuBook, BadgeTone.SUNSET_GRADIENT),
+            QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_LISTENING, "ဆက်နားထောင်ရန်", Icons.Rounded.Headphones, BadgeTone.TEAL),
+            QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_WATCHING, "ဆက်ကြည့်ရန်", Icons.Rounded.PlayCircle, BadgeTone.EMERALD),
+            QuickMenuSpec(HomeQuickMenuDestination.CONTINUE_READING, "ဆက်ဖတ်ရန်", Icons.AutoMirrored.Rounded.MenuBook, BadgeTone.SUNSET_GRADIENT),
+            QuickMenuSpec(HomeQuickMenuDestination.DOWNLOADS, "ဒေါင်းလုဒ်များ", Icons.Rounded.DownloadDone, BadgeTone.EMERALD),
+            QuickMenuSpec(HomeQuickMenuDestination.FAVORITES, "အကြိုက်ဆုံး", Icons.Rounded.Favorite, BadgeTone.WARM_CRIMSON),
+            QuickMenuSpec(
+                destination = HomeQuickMenuDestination.MY_ACCOUNT,
+                label = "ကျွန်ုပ်၏အကောင့်",
+                icon = if (accountSignedIn) Icons.Rounded.Person else Icons.Rounded.AccountCircle,
+                tone = if (accountSignedIn) BadgeTone.EMERALD else BadgeTone.TEAL,
+                badgeText = if (accountSignedIn && syncState == SyncStateType.SYNCED) "Synced" else ""
+            )
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "အမြန်ဝင်ရောက်ရန်",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        val rows = remember(menuItems) { menuItems.chunked(3) }
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowItems.forEach { spec ->
+                    DhammaEmbossedCard(
+                        shapeRadius = 16.dp,
+                        onClick = { onQuickDestination(spec.destination) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 82.dp)
+                            .testTag("home_quick_${spec.destination.name.lowercase()}")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SacredIconBadge(
+                                icon = spec.icon,
+                                tone = spec.tone,
+                                size = 34.dp,
+                                iconSize = 18.dp
+                            )
+                            Text(
+                                text = spec.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 14.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

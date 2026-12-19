@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +74,7 @@ import com.dhammaaudiopro.ui.components.AudioTrackRow
 import com.dhammaaudiopro.ui.components.BadgeTone
 import com.dhammaaudiopro.ui.components.DhammaCoverImage
 import com.dhammaaudiopro.ui.components.DhammaEmbossedCard
+import com.dhammaaudiopro.ui.components.DhammaEmbossedFilterPill
 import com.dhammaaudiopro.ui.components.DhammaEmbossedSecondaryButton
 import com.dhammaaudiopro.ui.components.DhammaRaisedButton
 import com.dhammaaudiopro.ui.components.DhammaSearchBar
@@ -129,6 +132,7 @@ fun SavedScreen(
     onPauseAllDownloads: () -> Unit,
     onResumeAllDownloads: () -> Unit = {},
     onDeleteDownload: (String) -> Unit,
+    onDeleteSelectedDownloads: (Set<String>) -> Unit = {},
     onDeleteAllDownloads: () -> Unit
 ) {
     val subTab = selectedSection
@@ -141,7 +145,11 @@ fun SavedScreen(
     var editPlaylistDesc by remember { mutableStateOf("") }
     var playlistDialogAudio by remember { mutableStateOf<DhammaAudio?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmDeleteSelected by remember { mutableStateOf(false) }
     var confirmDeleteSingle by remember { mutableStateOf<DownloadRecord?>(null) }
+    var downloadMediaFilter by remember { mutableStateOf<DhammaMediaType?>(null) }
+    var isSelectMode by remember { mutableStateOf(false) }
+    var selectedDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val expandedSearch = remember(searchQuery) { BilingualSearchMap.expandSearchQuery(searchQuery) }
 
@@ -175,10 +183,12 @@ fun SavedScreen(
                 }
         }
     }
-    val filteredDownloads = remember(downloads, expandedSearch) {
-        if (expandedSearch.normalized.isEmpty()) downloads
-        else downloads.filter { d ->
-            BilingualSearchMap.matchesText(expandedSearch, "${d.title} ${d.teacherName}")
+    val filteredDownloads = remember(downloads, expandedSearch, downloadMediaFilter) {
+        downloads.filter { d ->
+            val typeOk = downloadMediaFilter == null || d.mediaType == downloadMediaFilter
+            val queryOk = expandedSearch.normalized.isEmpty() ||
+                BilingualSearchMap.matchesText(expandedSearch, "${d.title} ${d.teacherName}")
+            typeOk && queryOk
         }
     }
     val completedDownloads = remember(downloads) { downloads.filter { it.status == "completed" } }
@@ -618,6 +628,17 @@ fun SavedScreen(
                                     }
                                     if (downloads.isNotEmpty()) {
                                         DhammaEmbossedSecondaryButton(
+                                            onClick = {
+                                                isSelectMode = !isSelectMode
+                                                if (!isSelectMode) selectedDownloadIds = emptySet()
+                                            },
+                                            icon = Icons.Rounded.CheckBox,
+                                            text = if (isSelectMode) "ပိတ်ရန်" else "ရွေးချယ်ရန်",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("downloads_select_mode_button")
+                                        )
+                                        DhammaEmbossedSecondaryButton(
                                             onClick = { confirmDeleteAll = true },
                                             icon = Icons.Rounded.Delete,
                                             iconTint = MaterialTheme.colorScheme.error,
@@ -626,6 +647,77 @@ fun SavedScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                }
+                            }
+                            if (downloads.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DhammaEmbossedFilterPill(
+                                        label = "အားလုံး",
+                                        selected = downloadMediaFilter == null,
+                                        onClick = { downloadMediaFilter = null },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_filter_all")
+                                    )
+                                    DhammaEmbossedFilterPill(
+                                        label = "အသံ",
+                                        selected = downloadMediaFilter == DhammaMediaType.AUDIO,
+                                        onClick = { downloadMediaFilter = DhammaMediaType.AUDIO },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_filter_audio")
+                                    )
+                                    DhammaEmbossedFilterPill(
+                                        label = "ဗီဒီယို",
+                                        selected = downloadMediaFilter == DhammaMediaType.VIDEO,
+                                        onClick = { downloadMediaFilter = DhammaMediaType.VIDEO },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_filter_video")
+                                    )
+                                    DhammaEmbossedFilterPill(
+                                        label = "PDF",
+                                        selected = downloadMediaFilter == DhammaMediaType.PDF,
+                                        onClick = { downloadMediaFilter = DhammaMediaType.PDF },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_filter_pdf")
+                                    )
+                                }
+                            }
+                            if (isSelectMode && filteredDownloads.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val allVisibleSelected = filteredDownloads.all { selectedDownloadIds.contains(it.audioId) }
+                                    DhammaEmbossedSecondaryButton(
+                                        text = if (allVisibleSelected) "အားလုံးဖြုတ်" else "အားလုံးရွေး",
+                                        onClick = {
+                                            selectedDownloadIds = if (allVisibleSelected) {
+                                                emptySet()
+                                            } else {
+                                                filteredDownloads.map { it.audioId }.toSet()
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("downloads_select_all_toggle")
+                                    )
+                                    DhammaRaisedButton(
+                                        text = "ရွေးထားသည်ဖျက် (${selectedDownloadIds.size})",
+                                        icon = Icons.Rounded.Delete,
+                                        isDestructive = true,
+                                        enabled = selectedDownloadIds.isNotEmpty(),
+                                        onClick = { confirmDeleteSelected = true },
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .testTag("downloads_delete_selected_button")
+                                    )
                                 }
                             }
                         }
@@ -679,11 +771,25 @@ fun SavedScreen(
                         val isFailed = rec.status == "failed"
                         val active = currentAudioId == rec.audioId
 
+                        val isSelected = selectedDownloadIds.contains(rec.audioId)
                         DhammaEmbossedCard(
                             shapeRadius = 16.dp,
-                            onClick = if (isDone) {
-                                { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }
-                            } else null,
+                            highlighted = isSelected || active,
+                            onClick = when {
+                                isSelectMode -> {
+                                    {
+                                        selectedDownloadIds = if (isSelected) {
+                                            selectedDownloadIds - rec.audioId
+                                        } else {
+                                            selectedDownloadIds + rec.audioId
+                                        }
+                                    }
+                                }
+                                isDone -> {
+                                    { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }
+                                }
+                                else -> null
+                            },
                             modifier = Modifier
                                 .dhammaSmoothScrollCard(listState, itemKey)
                                 .padding(bottom = 10.dp)
@@ -694,6 +800,19 @@ fun SavedScreen(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (isSelectMode) {
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { checked ->
+                                            selectedDownloadIds = if (checked) {
+                                                selectedDownloadIds + rec.audioId
+                                            } else {
+                                                selectedDownloadIds - rec.audioId
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("dl_checkbox_${rec.audioId}")
+                                    )
+                                }
                                 DhammaCoverImage(
                                     categoryId = "cat-discourse",
                                     customUrl = rec.coverUrl,
@@ -958,12 +1077,62 @@ fun SavedScreen(
                         isDestructive = true,
                         onClick = {
                             onDeleteAllDownloads()
+                            isSelectMode = false
+                            selectedDownloadIds = emptySet()
                             confirmDeleteAll = false
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                    )
+                }
+            },
+            dismissButton = null
+        )
+    }
+
+    if (confirmDeleteSelected && selectedDownloadIds.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSelected = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("ရွေးချယ်ထားသော Offline ဖိုင်များ ဖျက်မလား?") },
+            text = {
+                Text(
+                    text = "Offline ဖိုင် ${selectedDownloadIds.size} ခုကိုသာ စက်အတွင်းမှ ဖျက်ပါမည်။ အကြိုက်ဆုံး၊ Playlist နှင့် နားထောင်မှုမှတ်တမ်းများ မပျက်ပါ။",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            confirmButton = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DhammaEmbossedSecondaryButton(
+                        text = "မလုပ်တော့ပါ",
+                        onClick = { confirmDeleteSelected = false },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    )
+                    DhammaRaisedButton(
+                        text = "ဖျက်မည် (${selectedDownloadIds.size})",
+                        icon = Icons.Rounded.Delete,
+                        isDestructive = true,
+                        onClick = {
+                            onDeleteSelectedDownloads(selectedDownloadIds)
+                            selectedDownloadIds = emptySet()
+                            isSelectMode = false
+                            confirmDeleteSelected = false
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("confirm_delete_selected_downloads_button")
                     )
                 }
             },

@@ -73,12 +73,13 @@ class DhammaVideoPdfSystemTest {
             .addMigrations(
                 DhammaDatabase.MIGRATION_4_5,
                 DhammaDatabase.MIGRATION_5_6,
-                DhammaDatabase.MIGRATION_6_7
+                DhammaDatabase.MIGRATION_6_7,
+                DhammaDatabase.MIGRATION_7_8
             )
             .build()
 
         try {
-            assertEquals(7, upgradedDb.openHelper.writableDatabase.version)
+            assertEquals(8, upgradedDb.openHelper.writableDatabase.version)
             val audio = upgradedDb.catalogDao().getAudioById("aud-v6-1")
             assertNotNull(audio)
             assertEquals("AUDIO", audio!!.mediaType)

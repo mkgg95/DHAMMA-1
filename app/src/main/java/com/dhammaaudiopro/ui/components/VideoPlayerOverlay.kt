@@ -6,35 +6,49 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -42,21 +56,29 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -81,14 +104,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaBookmark
 import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DownloadRecord
 import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
@@ -98,8 +125,16 @@ import com.dhammaaudiopro.ui.theme.EmeraldAccent
 import com.dhammaaudiopro.ui.theme.PlayerMintHighlight
 import com.dhammaaudiopro.ui.theme.WarmGoldAccent
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+
+private data class VideoTrackOption(
+    val label: String,
+    val group: Tracks.Group?,
+    val trackIndex: Int,
+    val selected: Boolean
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -109,9 +144,14 @@ fun VideoPlayerOverlay(
     offlineFilePath: String?,
     downloadRecord: DownloadRecord?,
     isFavorite: Boolean,
+    bookmarks: List<DhammaBookmark> = emptyList(),
     onSaveProgress: (positionSec: Int, durationSec: Int, completed: Boolean) -> Unit,
     onToggleFavorite: () -> Unit,
     onStartDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
+    onAddBookmark: (positionSec: Int, note: String) -> Unit = { _, _ -> },
+    onDeleteBookmark: (String) -> Unit = {},
+    onContinueInBackgroundAudio: (positionSec: Int) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -129,15 +169,24 @@ fun VideoPlayerOverlay(
     var retryNonce by remember(item.id) { mutableIntStateOf(0) }
     var isFullscreen by remember(item.id) { mutableStateOf(false) }
     var controlsVisible by remember(item.id) { mutableStateOf(true) }
+    var isControlsLocked by remember(item.id) { mutableStateOf(false) }
     var isPlaying by remember(item.id) { mutableStateOf(false) }
     var isBuffering by remember(item.id) { mutableStateOf(!isOffline) }
     var positionSec by remember(item.id) { mutableIntStateOf(initialPositionSec.coerceAtLeast(0)) }
     var durationSec by remember(item.id) { mutableIntStateOf(item.durationSec.coerceAtLeast(0)) }
+    var playbackSpeed by remember(item.id) { mutableFloatStateOf(1.0f) }
     var volumeLevel by remember(item.id) { mutableFloatStateOf(1f) }
     var isMuted by remember(item.id) { mutableStateOf(false) }
+    var brightnessFrac by remember(item.id) { mutableFloatStateOf(-1f) }
+    var showBrightnessBadge by remember(item.id) { mutableStateOf(false) }
     var isScrubbing by remember(item.id) { mutableStateOf(false) }
     var scrubPositionSec by remember(item.id) { mutableFloatStateOf(initialPositionSec.toFloat()) }
     var errorMessage by remember(item.id, retryNonce) { mutableStateOf<String?>(null) }
+
+    var showTracksDialog by remember(item.id) { mutableStateOf(false) }
+    var showBookmarksDialog by remember(item.id) { mutableStateOf(false) }
+    var bookmarkNoteInput by remember { mutableStateOf("") }
+    var tracksSnapshot by remember(item.id) { mutableStateOf(Tracks.EMPTY) }
 
     val exoPlayer = remember(item.id, offlineFilePath, retryNonce) {
         ExoPlayer.Builder(context).build().apply {
@@ -149,6 +198,23 @@ fun VideoPlayerOverlay(
             setMediaItem(MediaItem.fromUri(mediaUri))
             playWhenReady = true
             prepare()
+        }
+    }
+
+    // Apply brightness adjustment to window while open
+    LaunchedEffect(brightnessFrac, activity) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (brightnessFrac in 0.05f..1.0f) {
+            val lp = window.attributes
+            lp.screenBrightness = brightnessFrac
+            window.attributes = lp
+        }
+    }
+
+    LaunchedEffect(showBrightnessBadge) {
+        if (showBrightnessBadge) {
+            delay(1600L)
+            showBrightnessBadge = false
         }
     }
 
@@ -177,6 +243,9 @@ fun VideoPlayerOverlay(
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 val window = act.window
                 if (window != null) {
+                    val lp = window.attributes
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = lp
                     WindowCompat.getInsetsController(window, view)
                         .show(WindowInsetsCompat.Type.systemBars())
                 }
@@ -196,6 +265,10 @@ fun VideoPlayerOverlay(
                         latestSaveProgress(cur, dur, dur > 0 && cur >= dur - 8)
                     }
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                tracksSnapshot = tracks
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -278,15 +351,18 @@ fun VideoPlayerOverlay(
     }
 
     // Auto-hide controls while playing
-    LaunchedEffect(controlsVisible, isPlaying) {
-        if (controlsVisible && isPlaying) {
-            delay(4_000L)
+    LaunchedEffect(controlsVisible, isPlaying, isControlsLocked) {
+        if (controlsVisible && isPlaying && !isControlsLocked) {
+            delay(4_500L)
             controlsVisible = false
         }
     }
 
     BackHandler {
-        if (isFullscreen) {
+        if (isControlsLocked) {
+            isControlsLocked = false
+            controlsVisible = true
+        } else if (isFullscreen) {
             isFullscreen = false
         } else {
             val cur = (exoPlayer.currentPosition / 1000L).toInt().coerceAtLeast(0)
@@ -311,33 +387,85 @@ fun VideoPlayerOverlay(
             .background(Color(0xFF0A111A))
             .testTag("video_player_overlay")
     ) {
-        // Native Media3 PlayerView surface
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    player = exoPlayer
-                }
-            },
-            update = { pv ->
-                if (pv.player !== exoPlayer) {
-                    pv.player = exoPlayer
-                }
-            },
+        // Native Media3 PlayerView surface + left-half brightness drag gesture
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    controlsVisible = !controlsVisible
+                .pointerInput(isControlsLocked) {
+                    if (isControlsLocked) return@pointerInput
+                    detectVerticalDragGestures { change, dragAmount ->
+                        if (change.position.x < size.width * 0.45f) {
+                            change.consume()
+                            val current = if (brightnessFrac < 0f) 0.55f else brightnessFrac
+                            val next = (current - dragAmount / 600f).coerceIn(0.08f, 1.0f)
+                            brightnessFrac = next
+                            showBrightnessBadge = true
+                        }
+                    }
                 }
-        )
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        player = exoPlayer
+                    }
+                },
+                update = { pv ->
+                    if (pv.player !== exoPlayer) {
+                        pv.player = exoPlayer
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        controlsVisible = !controlsVisible
+                    }
+            )
+        }
+
+        // Floating Brightness HUD Indicator
+        AnimatedVisibility(
+            visible = showBrightnessBadge && brightnessFrac > 0f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 68.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xCC0D1A26),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BrightnessHigh,
+                        contentDescription = null,
+                        tint = WarmGoldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "အလင်း ${(brightnessFrac * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CardCoolWhite
+                    )
+                }
+            }
+        }
 
         // Buffering indicator
         if (isBuffering && errorMessage == null) {
@@ -402,9 +530,46 @@ fun VideoPlayerOverlay(
             }
         }
 
+        // Screen Lock Floating Pill when controls are locked
+        if (isControlsLocked && controlsVisible && errorMessage == null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xCC112030),
+                border = BorderStroke(1.dp, WarmGoldAccent.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 26.dp)
+                    .minimumInteractiveComponentSize()
+                    .clickable {
+                        isControlsLocked = false
+                        controlsVisible = true
+                    }
+                    .testTag("video_unlock_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LockOpen,
+                        contentDescription = "Lock ဖွင့်မည်",
+                        tint = WarmGoldAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "မျက်နှာပြင် Lock ဖွင့်ရန် နှိပ်ပါ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CardCoolWhite
+                    )
+                }
+            }
+        }
+
         // Translucent Player HUD Controls
         AnimatedVisibility(
-            visible = controlsVisible && errorMessage == null,
+            visible = controlsVisible && !isControlsLocked && errorMessage == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -470,13 +635,24 @@ fun VideoPlayerOverlay(
                                     color = if (isOffline) EmeraldAccent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = if (isOffline) "Offline" else "ဗီဒီယို",
+                                        text = if (isOffline) "Offline" else item.resolution.ifBlank { "ဗီဒီယို" },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isOffline) PlayerMintHighlight else CardCoolWhite,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
+                        }
+
+                        IconButton(
+                            onClick = { showBookmarksDialog = true },
+                            modifier = Modifier.testTag("video_bookmarks_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmarks,
+                                contentDescription = "Bookmarks",
+                                tint = if (bookmarks.isNotEmpty()) WarmGoldAccent else CardCoolWhite
+                            )
                         }
 
                         IconButton(
@@ -491,7 +667,13 @@ fun VideoPlayerOverlay(
                         }
 
                         IconButton(
-                            onClick = onStartDownload,
+                            onClick = {
+                                when (downloadRecord?.status) {
+                                    "downloading" -> onPauseDownload()
+                                    "completed" -> Unit
+                                    else -> onStartDownload()
+                                }
+                            },
                             modifier = Modifier.testTag("video_download_button")
                         ) {
                             val isSaved = isOffline || downloadRecord?.status == "completed"
@@ -609,19 +791,146 @@ fun VideoPlayerOverlay(
                     }
                 }
 
-                // Bottom Scrubbing & Volume Bar
+                // Bottom Controls, Speed Pills, Quality/Audio/Lock & Seek Bar
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0x900A111A), Color(0xE00A111A))
+                                listOf(Color.Transparent, Color(0x950A111A), Color(0xE80A111A))
                             )
                         )
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
+                    // Quick feature pills: Speed selector, Quality/Subtitle, Background Audio, Bookmark, Lock
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                            val selected = kotlin.math.abs(playbackSpeed - spd) < 0.05f
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) DeepTealPrimary else Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) PlayerMintHighlight else Color.White.copy(alpha = 0.22f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        playbackSpeed = spd
+                                        exoPlayer.setPlaybackSpeed(spd)
+                                    }
+                                    .testTag("video_speed_${spd}")
+                            ) {
+                                Text(
+                                    text = if (spd == 1.0f) "1x" else "${spd}x",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = CardCoolWhite,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { showTracksDialog = true }
+                                .testTag("video_quality_tracks_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = PlayerMintHighlight,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "အရည်အသွေး",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CardCoolWhite
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    val cur = (exoPlayer.currentPosition / 1000L).toInt().coerceAtLeast(0)
+                                    val dur = if (exoPlayer.duration > 0L) (exoPlayer.duration / 1000L).toInt() else durationSec
+                                    if (cur > 2) latestSaveProgress(cur, dur, false)
+                                    onContinueInBackgroundAudio(cur)
+                                }
+                                .testTag("video_background_audio_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = WarmGoldAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "နောက်ခံအသံ",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CardCoolWhite
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { isControlsLocked = true }
+                                .testTag("video_lock_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = CardCoolWhite,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Lock",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CardCoolWhite
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
                     val activePos = if (isScrubbing) scrubPositionSec.toInt() else positionSec
                     val maxSlider = durationSec.coerceAtLeast(1).toFloat()
                     Slider(
@@ -660,6 +969,17 @@ fun VideoPlayerOverlay(
                         Spacer(Modifier.weight(1f))
 
                         IconButton(
+                            onClick = { showBookmarksDialog = true },
+                            modifier = Modifier.testTag("video_add_bookmark_shortcut")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BookmarkAdd,
+                                contentDescription = "Bookmark မှတ်မည်",
+                                tint = WarmGoldAccent
+                            )
+                        }
+
+                        IconButton(
                             onClick = {
                                 isMuted = !isMuted
                                 exoPlayer.volume = if (isMuted) 0f else volumeLevel
@@ -691,7 +1011,7 @@ fun VideoPlayerOverlay(
                                 inactiveTrackColor = Color.White.copy(alpha = 0.25f)
                             ),
                             modifier = Modifier
-                                .width(108.dp)
+                                .width(92.dp)
                                 .testTag("video_volume_slider")
                         )
 
@@ -709,6 +1029,229 @@ fun VideoPlayerOverlay(
                 }
             }
         }
+    }
+
+    if (showTracksDialog) {
+        val videoOptions = remember(tracksSnapshot) {
+            buildList {
+                add(VideoTrackOption("Auto (အလိုအလျောက်)", null, -1, false))
+                tracksSnapshot.groups
+                    .filter { it.type == C.TRACK_TYPE_VIDEO }
+                    .forEach { group ->
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val label = if (fmt.height > 0) "${fmt.height}p (${fmt.width}x${fmt.height})" else "Track ${i + 1}"
+                            add(VideoTrackOption(label, group, i, group.isTrackSelected(i)))
+                        }
+                    }
+            }
+        }
+        val textOptions = remember(tracksSnapshot) {
+            buildList {
+                tracksSnapshot.groups
+                    .filter { it.type == C.TRACK_TYPE_TEXT }
+                    .forEach { group ->
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val label = fmt.label ?: fmt.language ?: "စာတန်းထိုး ${i + 1}"
+                            add(VideoTrackOption(label, group, i, group.isTrackSelected(i)))
+                        }
+                    }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showTracksDialog = false },
+            title = { Text("ဗီဒီယို အရည်အသွေးနှင့် စာတန်းထိုး") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "အရည်အသွေး (Resolution)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = DeepTealPrimary
+                    )
+                    videoOptions.forEach { opt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
+                                    if (opt.group == null) {
+                                        builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                    } else {
+                                        builder.setOverrideForType(
+                                            TrackSelectionOverride(opt.group.mediaTrackGroup, opt.trackIndex)
+                                        )
+                                    }
+                                    exoPlayer.trackSelectionParameters = builder.build()
+                                    showTracksDialog = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(opt.label, style = MaterialTheme.typography.bodyMedium)
+                            if (opt.selected) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = DeepTealPrimary)
+                            }
+                        }
+                    }
+                    if (textOptions.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "စာတန်းထိုး (Subtitles)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DeepTealPrimary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                        .build()
+                                    showTracksDialog = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("စာတန်းထိုး ပိတ်မည်", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        textOptions.forEach { opt ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        opt.group?.let { grp ->
+                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                .buildUpon()
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                .setOverrideForType(
+                                                    TrackSelectionOverride(grp.mediaTrackGroup, opt.trackIndex)
+                                                )
+                                                .build()
+                                        }
+                                        showTracksDialog = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(opt.label, style = MaterialTheme.typography.bodyMedium)
+                                if (opt.selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = DeepTealPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTracksDialog = false }) {
+                    Text("ပိတ်မည်")
+                }
+            }
+        )
+    }
+
+    if (showBookmarksDialog) {
+        val currentSec = (exoPlayer.currentPosition / 1000L).toInt().coerceAtLeast(0)
+        AlertDialog(
+            onDismissRequest = { showBookmarksDialog = false },
+            title = { Text("ဗီဒီယို Bookmarks (${bookmarks.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = bookmarkNoteInput,
+                        onValueChange = { bookmarkNoteInput = it },
+                        label = { Text("မှတ်ချက် (မထည့်လည်းရပါသည်)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("video_bookmark_note_input")
+                    )
+                    Button(
+                        onClick = {
+                            onAddBookmark(currentSec, bookmarkNoteInput.trim())
+                            bookmarkNoteInput = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = DeepTealPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("video_save_bookmark_button")
+                    ) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("လက်ရှိအချိန် (${formatVideoDuration(currentSec)}) မှတ်မည်")
+                    }
+                    if (bookmarks.isEmpty()) {
+                        Text(
+                            text = "သိမ်းဆည်းထားသော Bookmark မရှိသေးပါ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(bookmarks, key = { it.id }) { bm ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            exoPlayer.seekTo(bm.positionSec * 1000L)
+                                            positionSec = bm.positionSec
+                                            showBookmarksDialog = false
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = formatVideoDuration(bm.positionSec),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = DeepTealPrimary
+                                            )
+                                            if (bm.note.isNotBlank()) {
+                                                Text(
+                                                    text = bm.note,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { onDeleteBookmark(bm.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = "Bookmark ဖျက်မည်",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBookmarksDialog = false }) {
+                    Text("ပြီးပြီ")
+                }
+            }
+        )
     }
 }
 

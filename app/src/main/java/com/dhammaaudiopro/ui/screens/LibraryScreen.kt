@@ -113,6 +113,7 @@ fun LibraryScreen(
     onPlayAudio: (DhammaAudio, List<DhammaAudio>) -> Unit,
     onToggleFavorite: (DhammaAudio) -> Unit,
     onDownload: (DhammaAudio) -> Unit,
+    onPauseDownload: (String) -> Unit = {},
     onCancelDownload: (String) -> Unit,
     onAddToPlaylist: (playlistId: String, audioId: String) -> Unit,
     onCreatePlaylistWithAudio: (name: String, audioId: String) -> Unit,
@@ -863,6 +864,7 @@ fun LibraryScreen(
                             onOpen = { onPlayAudio(item, state.items) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onDownload = { onDownload(item) },
+                            onPauseDownload = { onPauseDownload(item.id) },
                             onCancelDownload = { onCancelDownload(item.id) }
                         )
                         DhammaMediaType.PDF -> PdfMediaCard(
@@ -872,6 +874,7 @@ fun LibraryScreen(
                             onOpen = { onPlayAudio(item, state.items) },
                             onToggleFavorite = { onToggleFavorite(item) },
                             onDownload = { onDownload(item) },
+                            onPauseDownload = { onPauseDownload(item.id) },
                             onCancelDownload = { onCancelDownload(item.id) }
                         )
                         DhammaMediaType.AUDIO -> AudioTrackRow(

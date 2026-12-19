@@ -2,6 +2,7 @@ package com.dhammaaudiopro.viewmodel
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -21,6 +22,7 @@ import com.dhammaaudiopro.data.local.AdminSessionStore
 import com.dhammaaudiopro.data.local.DhammaDatabase
 import com.dhammaaudiopro.data.local.LocalAdminAuthManager
 import com.dhammaaudiopro.data.local.LocalAuthResult
+import com.dhammaaudiopro.data.model.AccountUser
 import com.dhammaaudiopro.data.model.AdminAccountSummary
 import com.dhammaaudiopro.data.model.AdminBackupSummary
 import com.dhammaaudiopro.data.model.AdminDiscoveryResult
@@ -30,6 +32,7 @@ import com.dhammaaudiopro.data.model.AdminTab
 import com.dhammaaudiopro.data.model.AppTab
 import com.dhammaaudiopro.data.model.AudioSortOption
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaBookmark
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaEvent
 import com.dhammaaudiopro.data.model.DhammaMediaType
@@ -41,29 +44,39 @@ import com.dhammaaudiopro.data.model.EventSourceConfig
 import com.dhammaaudiopro.data.model.EventSourcePlatform
 import com.dhammaaudiopro.data.model.EventVerificationAuditEntry
 import com.dhammaaudiopro.data.model.EventVerificationStatus
+import com.dhammaaudiopro.data.model.HomeQuickMenuDestination
 import com.dhammaaudiopro.data.model.LibraryStats
+import com.dhammaaudiopro.data.model.PendingSyncSummary
 import com.dhammaaudiopro.data.model.PlaybackProgress
 import com.dhammaaudiopro.data.model.Playlist
 import com.dhammaaudiopro.data.model.RepeatMode
 import com.dhammaaudiopro.data.model.SavedSection
 import com.dhammaaudiopro.data.model.SayadawSortOption
 import com.dhammaaudiopro.data.model.SleepMode
+import com.dhammaaudiopro.data.model.StorageUsageSummary
+import com.dhammaaudiopro.data.model.SyncStateType
+import com.dhammaaudiopro.data.model.SyncStatusUiState
 import com.dhammaaudiopro.data.model.Teacher
 import com.dhammaaudiopro.data.model.UserAppSettings
 import com.dhammaaudiopro.data.remote.BilingualSearchMap
+import com.dhammaaudiopro.data.remote.CloudSyncRepository
 import com.dhammaaudiopro.data.remote.DhammaDownloadScraper
 import com.dhammaaudiopro.data.remote.DhammaEventProcessor
+import com.dhammaaudiopro.data.remote.GoogleAuthManager
 import com.dhammaaudiopro.data.remote.LocalDhammaDiscoveryEngine
 import com.dhammaaudiopro.data.repository.DhammaRepository
 import com.dhammaaudiopro.service.DhammaPlaybackService
+import com.dhammaaudiopro.worker.CloudSyncWorker
 import com.dhammaaudiopro.worker.DhammaDownloadManager
 import com.dhammaaudiopro.worker.DhammaEventReminderScheduler
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.firebase.FirebaseApp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -184,9 +197,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private val discoveryEngine = LocalDhammaDiscoveryEngine(db)
     private val backupManager = AdminBackupManager(db)
     private val syncPrefs by lazy {
-        application.getSharedPreferences("dhamma_sync_prefs", android.content.Context.MODE_PRIVATE)
+        application.getSharedPreferences("dhamma_sync_prefs", Context.MODE_PRIVATE)
+    }
+    private val authManager: GoogleAuthManager? by lazy {
+        if (FirebaseApp.getApps(application).isEmpty()) null
+        else runCatching { GoogleAuthManager(application) }.getOrNull()
+    }
+    private val cloudSyncRepo: CloudSyncRepository? by lazy {
+        if (FirebaseApp.getApps(application).isEmpty()) null
+        else runCatching { CloudSyncRepository(application, db) }.getOrNull()
     }
     private var adminDataJob: Job? = null
+    private var cloudSyncJob: Job? = null
 
     // ----- Navigation State -----
     private val _activeTab = MutableStateFlow(AppTab.HOME)
@@ -194,6 +216,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _savedSection = MutableStateFlow(SavedSection.FAVORITES)
     val savedSection: StateFlow<SavedSection> = _savedSection.asStateFlow()
+
+    private val _showAccountHub = MutableStateFlow(false)
+    val showAccountHub: StateFlow<Boolean> = _showAccountHub.asStateFlow()
+
+    private val _accountUser = MutableStateFlow(AccountUser())
+    val accountUser: StateFlow<AccountUser> = _accountUser.asStateFlow()
+
+    private val _syncStatus = MutableStateFlow(SyncStatusUiState())
+    val syncStatus: StateFlow<SyncStatusUiState> = _syncStatus.asStateFlow()
+
+    private val _storageUsage = MutableStateFlow(StorageUsageSummary())
+    val storageUsage: StateFlow<StorageUsageSummary> = _storageUsage.asStateFlow()
 
     private val _isOnline = MutableStateFlow(checkOnlineNow())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
@@ -283,8 +317,29 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     val continueListening: StateFlow<PlaybackProgress?> = repo.continueListeningFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val continueWatching: StateFlow<PlaybackProgress?> = repo.continueWatchingFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val continueReading: StateFlow<PlaybackProgress?> = repo.continueReadingFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val listeningHistory: StateFlow<List<PlaybackProgress>> = repo.listeningHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchHistory: StateFlow<List<PlaybackProgress>> = repo.watchHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val readingHistory: StateFlow<List<PlaybackProgress>> = repo.readingHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val recentlyPlayed: StateFlow<List<PlaybackProgress>> = repo.recentlyPlayedFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bookmarks: StateFlow<List<DhammaBookmark>> = repo.bookmarksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun observeBookmarksForMedia(mediaId: String): Flow<List<DhammaBookmark>> =
+        repo.observeBookmarksForMedia(mediaId)
 
     val searchHistory: StateFlow<List<String>> = repo.searchHistoryFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -417,6 +472,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
         startProgressTicker()
         observeSavedAudioLookup()
+        observeAuthAndAccountState()
 
         viewModelScope.launch {
             val savedSettings = repo.settingsFlow.first()
@@ -428,9 +484,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             repo.reconcileDownloadsWithDisk { audioId ->
                 downloadManager.getVerifiedLocalFile(audioId) != null
             }
-            _availableStorageBytes.value = withContext(Dispatchers.IO) {
-                downloadManager.getAvailableBytes()
-            }
+            refreshAvailableStorage()
             if (!skipAutoSyncForTesting) {
                 val (audioCount, sayadawCount) = repo.getLocalCatalogSnapshotCounts()
                 val lastSyncAt = syncPrefs.getLong(KEY_LAST_CATALOG_SYNC_MS, 0L)
@@ -439,6 +493,60 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     syncLibrary(priorityBatchSize = 10, force = (audioCount == 0 || sayadawCount == 0))
                 } else {
                     hasCompletedInitialSync = true
+                }
+            }
+        }
+    }
+
+    private fun observeAuthAndAccountState() {
+        viewModelScope.launch {
+            downloads.collect { list ->
+                _storageUsage.value = withContext(Dispatchers.IO) {
+                    downloadManager.computeStorageSummary(list)
+                }
+                if (_accountUser.value.isSignedIn && list.any { it.status == "completed" }) {
+                    scheduleCloudSyncIfSignedIn()
+                }
+            }
+        }
+        val manager = authManager ?: return
+        viewModelScope.launch {
+            manager.authStateFlow().collect { user ->
+                _accountUser.value = user
+                repo.setActiveOwnerUid(user.uid)
+                if (!user.isSignedIn) {
+                    _syncStatus.value = SyncStatusUiState(state = SyncStateType.GUEST)
+                } else {
+                    val syncRepo = cloudSyncRepo
+                    val guestCount = if (syncRepo != null) {
+                        val dismissedKey = "${KEY_GUEST_PROMPT_DISMISSED_PREFIX}${user.uid}"
+                        if (syncPrefs.getBoolean(dismissedKey, false)) 0 else syncRepo.countGuestData()
+                    } else 0
+                    val pending = syncRepo?.computePendingSummary(user.uid) ?: PendingSyncSummary()
+                    val (lastSync, lastBackup) = if (_isOnline.value && syncRepo != null) {
+                        syncRepo.fetchLastSyncTimestamps(user.uid)
+                    } else {
+                        syncPrefs.getLong("${KEY_LAST_ACCOUNT_SYNC_PREFIX}${user.uid}", 0L) to
+                            syncPrefs.getLong("${KEY_LAST_ACCOUNT_BACKUP_PREFIX}${user.uid}", 0L)
+                    }
+                    _syncStatus.update { curr ->
+                        curr.copy(
+                            state = when {
+                                !_isOnline.value -> SyncStateType.OFFLINE
+                                pending.totalCount > 0 -> SyncStateType.PENDING
+                                else -> SyncStateType.SYNCED
+                            },
+                            lastSyncAt = lastSync.takeIf { it > 0L } ?: curr.lastSyncAt,
+                            lastBackupAt = lastBackup.takeIf { it > 0L } ?: curr.lastBackupAt,
+                            pendingSummary = pending,
+                            errorMessage = null,
+                            hasGuestDataPendingPrompt = guestCount > 0,
+                            guestItemsCount = guestCount
+                        )
+                    }
+                    if (!skipAutoSyncForTesting && _isOnline.value) {
+                        triggerCloudSyncInternal(user = user, isExplicitBackup = false)
+                    }
                 }
             }
         }
@@ -1857,6 +1965,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     if (track != null) {
                         viewModelScope.launch {
                             repo.savePlaybackProgress(track, st.durationSec, st.durationSec, completed = true)
+                            scheduleCloudSyncIfSignedIn()
                         }
                     }
                     if (st.sleepMode == SleepMode.END_OF_TRACK) {
@@ -2007,6 +2116,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 durationSec = safeDur,
                 completed = completed
             )
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
@@ -2024,7 +2134,48 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 lastReadPage = page1Based.coerceAtLeast(1),
                 totalPages = safeTotal
             )
+            scheduleCloudSyncIfSignedIn()
         }
+    }
+
+    fun addVideoBookmark(item: DhammaAudio, positionSec: Int, note: String = "") {
+        viewModelScope.launch {
+            repo.addBookmark(
+                media = item.copy(mediaType = DhammaMediaType.VIDEO),
+                positionSec = positionSec.coerceAtLeast(0),
+                pageNumber = 0,
+                note = note
+            )
+            scheduleCloudSyncIfSignedIn()
+            showSnackbar("ဗီဒီယို Bookmark သိမ်းဆည်းပြီးပါပြီ")
+        }
+    }
+
+    fun addPdfBookmark(item: DhammaAudio, pageNumber: Int, note: String = "") {
+        viewModelScope.launch {
+            repo.addBookmark(
+                media = item.copy(mediaType = DhammaMediaType.PDF),
+                positionSec = 0,
+                pageNumber = pageNumber.coerceAtLeast(1),
+                note = note
+            )
+            scheduleCloudSyncIfSignedIn()
+            showSnackbar("စာမျက်နှာ $pageNumber Bookmark သိမ်းဆည်းပြီးပါပြီ")
+        }
+    }
+
+    fun deleteBookmark(bookmarkId: String) {
+        viewModelScope.launch {
+            repo.deleteBookmark(bookmarkId)
+            scheduleCloudSyncIfSignedIn()
+        }
+    }
+
+    fun continueVideoInBackgroundAudio(item: DhammaAudio, positionSec: Int) {
+        _videoPlayerState.value = VideoPlayerUiState()
+        val audioLike = item.copy(mediaType = DhammaMediaType.AUDIO)
+        playAudio(audioLike, listOf(audioLike), resumeSec = positionSec.coerceAtLeast(0))
+        showSnackbar("နောက်ခံအသံစနစ်ဖြင့် ဆက်လက်ဖွင့်ထားပါသည်")
     }
 
     fun closeVideoPlayer() {
@@ -2200,6 +2351,17 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 return@launch
+            }
+            if (!isOffline &&
+                audio.mediaType == DhammaMediaType.AUDIO &&
+                audio.audioUrl.isNotBlank() &&
+                settings.value.autoOfflineSave &&
+                downloadManager.canStartDownloadNow(
+                    wifiOnly = settings.value.wifiOnlyDownload,
+                    allowMobileDataDownload = settings.value.allowMobileDataDownload
+                )
+            ) {
+                startDownload(audio, silent = true)
             }
 
             _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
@@ -2473,6 +2635,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             val done = st.durationSec > 0 && st.positionSec >= st.durationSec - 10
             viewModelScope.launch {
                 repo.savePlaybackProgress(track, st.positionSec, st.durationSec, completed = done)
+                scheduleCloudSyncIfSignedIn()
             }
         }
     }
@@ -2483,6 +2646,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val isFav = favoriteAudioIds.value.contains(audio.id)
         viewModelScope.launch {
             repo.toggleFavoriteAudio(audio, isFav)
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
@@ -2490,12 +2654,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val isFav = favoriteTeacherIds.value.contains(teacher.id)
         viewModelScope.launch {
             repo.toggleFavoriteTeacher(teacher, isFav)
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
     fun createPlaylist(name: String, description: String, initialAudioId: String? = null) {
         viewModelScope.launch {
             repo.createPlaylist(name, description, initialAudioId)
+            scheduleCloudSyncIfSignedIn()
             showSnackbar("Playlist အသစ် ဖန်တီးပြီးပါပြီ")
         }
     }
@@ -2504,6 +2670,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val updated = repo.renamePlaylist(playlistId, name, description)
             if (updated != null) {
+                scheduleCloudSyncIfSignedIn()
                 showSnackbar("Playlist အမည် ပြင်ဆင်ပြီးပါပြီ")
             }
         }
@@ -2512,12 +2679,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch {
             repo.deletePlaylist(playlistId)
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
     fun addAudioToPlaylist(playlistId: String, audioId: String) {
         viewModelScope.launch {
             repo.addAudioToPlaylist(playlistId, audioId)
+            scheduleCloudSyncIfSignedIn()
             showSnackbar("Playlist ထဲသို့ ထည့်သွင်းပြီးပါပြီ")
         }
     }
@@ -2525,11 +2694,12 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun removeAudioFromPlaylist(playlistId: String, audioId: String) {
         viewModelScope.launch {
             repo.removeAudioFromPlaylist(playlistId, audioId)
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
-    fun startDownload(audio: DhammaAudio) {
-        val wifiOnly = settings.value.wifiOnlyDownload
+    fun startDownload(audio: DhammaAudio, silent: Boolean = false) {
+        val effectiveWifiOnly = settings.value.wifiOnlyDownload || !settings.value.allowMobileDataDownload
         viewModelScope.launch {
             val verifiedFile = withContext(Dispatchers.IO) {
                 downloadManager.getVerifiedLocalFile(audio.id)
@@ -2553,10 +2723,13 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     downloadedAt = System.currentTimeMillis(),
                     mediaType = audio.mediaType,
                     pageCount = audio.pageCount,
-                    fileHash = audio.fileHash
+                    fileHash = audio.fileHash,
+                    resolution = audio.resolution
                 )
                 repo.upsertDownload(completedRecord)
-                showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                if (!silent) {
+                    showSnackbar("Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                }
                 return@launch
             }
             val audioCanon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
@@ -2573,11 +2746,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         downloadManager.getVerifiedLocalFile(sameUrlExisting.audioId)
                     }
                     if (dupFile != null) {
-                        showSnackbar("ဤဖိုင်ကို Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                        if (!silent) {
+                            showSnackbar("ဤဖိုင်ကို Offline သိမ်းဆည်းပြီးသား ဖြစ်ပါသည်")
+                        }
                         return@launch
                     }
                 } else {
-                    showSnackbar("ဤဖိုင်ကို Download လုပ်နေပါသည်")
+                    if (!silent) {
+                        showSnackbar("ဤဖိုင်ကို Download လုပ်နေပါသည်")
+                    }
                     return@launch
                 }
             }
@@ -2602,14 +2779,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     downloadedAt = System.currentTimeMillis(),
                     mediaType = audio.mediaType,
                     pageCount = audio.pageCount,
-                    fileHash = audio.fileHash
+                    fileHash = audio.fileHash,
+                    resolution = audio.resolution
                 )
             )
             withContext(Dispatchers.IO) {
                 downloadManager.enqueueSingle(
                     audioId = audio.id,
                     remoteUrl = audio.audioUrl,
-                    wifiOnly = wifiOnly,
+                    wifiOnly = effectiveWifiOnly,
                     mediaType = audio.mediaType
                 )
             }
@@ -2765,11 +2943,24 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun deleteSelectedDownloads(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                ids.forEach { downloadManager.deleteOfflineFile(it) }
+            }
+            ids.forEach { repo.deleteDownloadRecord(it) }
+            refreshAvailableStorage()
+            showSnackbar("Offline ဖိုင် ${ids.size} ခုကို ဖျက်ပြီးပါပြီ (အကြိုက်ဆုံးနှင့် မှတ်တမ်းများ မပျက်ပါ)")
+        }
+    }
+
     fun deleteAllDownloads() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { downloadManager.deleteAllOfflineFiles() }
             repo.deleteAllDownloadRecords()
             refreshAvailableStorage()
+            showSnackbar("Offline ဖိုင်များအားလုံးကို ဖျက်ပြီးပါပြီ")
         }
     }
 
@@ -2789,7 +2980,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 mediaType = record.mediaType,
                 fileSizeBytes = record.totalBytes,
                 pageCount = record.pageCount,
-                fileHash = record.fileHash
+                fileHash = record.fileHash,
+                resolution = record.resolution
             )
         )
     }
@@ -2798,12 +2990,19 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repo.clearSearchHistory() }
     }
 
+    fun clearCacheOnly() {
+        viewModelScope.launch {
+            val clearedBytes = withContext(Dispatchers.IO) { downloadManager.clearAppCache() }
+            refreshAvailableStorage()
+            val mb = clearedBytes / (1024f * 1024f)
+            showSnackbar("Cache (${String.format("%.1f", mb)} MB) ရှင်းလင်းပြီးပါပြီ")
+        }
+    }
+
     fun clearCacheAndHistory() {
         viewModelScope.launch {
             repo.clearSearchHistory()
-            withContext(Dispatchers.IO) {
-                getApplication<Application>().cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            }
+            withContext(Dispatchers.IO) { downloadManager.clearAppCache() }
             refreshAvailableStorage()
             showSnackbar("ရှာဖွေမှုမှတ်တမ်းနှင့် ယာယီဖိုင်များကို ရှင်းလင်းပြီးပါပြီ")
         }
@@ -2818,18 +3017,376 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             repo.saveSettings(next)
             mediaController?.setPlaybackSpeed(next.defaultSpeed)
             _playerState.update { it.copy(speed = next.defaultSpeed) }
+            scheduleCloudSyncIfSignedIn()
         }
     }
 
     fun refreshAvailableStorage() {
         viewModelScope.launch {
-            _availableStorageBytes.value = withContext(Dispatchers.IO) {
-                downloadManager.getAvailableBytes()
-            }
+            val avail = withContext(Dispatchers.IO) { downloadManager.getAvailableBytes() }
+            val usage = withContext(Dispatchers.IO) { downloadManager.computeStorageSummary(downloads.value) }
+            _availableStorageBytes.value = avail
+            _storageUsage.value = usage
         }
     }
 
     fun getAvailableStorageBytes(): Long = _availableStorageBytes.value
+
+    // ----- Home Quick Menu Navigation -----
+
+    fun openQuickDestination(destination: HomeQuickMenuDestination) {
+        when (destination) {
+            HomeQuickMenuDestination.AUDIO_LIBRARY -> {
+                setLibraryMediaType(DhammaMediaType.AUDIO)
+                selectTab(AppTab.DHAMMA)
+            }
+            HomeQuickMenuDestination.VIDEO_LIBRARY -> {
+                setLibraryMediaType(DhammaMediaType.VIDEO)
+                selectTab(AppTab.DHAMMA)
+            }
+            HomeQuickMenuDestination.PDF_LIBRARY -> {
+                setLibraryMediaType(DhammaMediaType.PDF)
+                selectTab(AppTab.DHAMMA)
+            }
+            HomeQuickMenuDestination.CONTINUE_LISTENING -> {
+                val item = continueListening.value
+                if (item != null) resumeProgress(item)
+                else {
+                    setLibraryMediaType(DhammaMediaType.AUDIO)
+                    selectTab(AppTab.DHAMMA)
+                }
+            }
+            HomeQuickMenuDestination.CONTINUE_WATCHING -> {
+                val item = continueWatching.value
+                if (item != null) resumeProgress(item)
+                else {
+                    setLibraryMediaType(DhammaMediaType.VIDEO)
+                    selectTab(AppTab.DHAMMA)
+                }
+            }
+            HomeQuickMenuDestination.CONTINUE_READING -> {
+                val item = continueReading.value
+                if (item != null) resumeProgress(item)
+                else {
+                    setLibraryMediaType(DhammaMediaType.PDF)
+                    selectTab(AppTab.DHAMMA)
+                }
+            }
+            HomeQuickMenuDestination.DOWNLOADS -> {
+                selectSavedSection(SavedSection.DOWNLOADS)
+                selectTab(AppTab.SAVED)
+            }
+            HomeQuickMenuDestination.FAVORITES -> {
+                selectSavedSection(SavedSection.FAVORITES)
+                selectTab(AppTab.SAVED)
+            }
+            HomeQuickMenuDestination.MY_ACCOUNT -> openAccountHub()
+        }
+    }
+
+    // ----- Google Account Sign-In, Cloud Backup, Sync & Restore -----
+
+    fun openAccountHub() {
+        _showAccountHub.value = true
+        viewModelScope.launch {
+            refreshPendingAndGuestCounts()
+            refreshAvailableStorage()
+        }
+    }
+
+    fun closeAccountHub() {
+        _showAccountHub.value = false
+    }
+
+    fun signInWithGoogle(hostContext: Context) {
+        val manager = authManager
+        if (manager == null) {
+            showSnackbar("Firebase Auth ချိတ်ဆက်မှု မတွေ့ရှိပါ")
+            return
+        }
+        viewModelScope.launch {
+            _syncStatus.update { it.copy(state = SyncStateType.SYNCING, errorMessage = null) }
+            val res = manager.signInInteractive(hostContext)
+            res.onSuccess { user ->
+                _accountUser.value = user
+                repo.setActiveOwnerUid(user.uid)
+                showSnackbar("${user.displayName} ဖြင့် Google Account ဝင်ရောက်ပြီးပါပြီ")
+            }.onFailure { err ->
+                _syncStatus.update {
+                    it.copy(
+                        state = if (_accountUser.value.isSignedIn) SyncStateType.ERROR else SyncStateType.GUEST,
+                        errorMessage = err.message ?: "Google Sign-In မအောင်မြင်ပါ"
+                    )
+                }
+                showSnackbar(err.message ?: "Google Sign-In မအောင်မြင်ပါ")
+            }
+        }
+    }
+
+    fun signOut() {
+        val manager = authManager ?: return
+        viewModelScope.launch {
+            manager.signOut()
+            _accountUser.value = AccountUser()
+            repo.setActiveOwnerUid("")
+            _syncStatus.value = SyncStatusUiState(state = SyncStateType.GUEST)
+            showSnackbar("Google Account မှ ထွက်လိုက်ပါပြီ")
+        }
+    }
+
+    fun switchAccount(hostContext: Context) {
+        val manager = authManager ?: return
+        viewModelScope.launch {
+            _syncStatus.update { it.copy(state = SyncStateType.SYNCING, errorMessage = null) }
+            val res = manager.switchAccount(hostContext)
+            res.onSuccess { user ->
+                _accountUser.value = user
+                repo.setActiveOwnerUid(user.uid)
+                showSnackbar("Account (${user.email.ifBlank { user.displayName }}) သို့ ပြောင်းလဲပြီးပါပြီ")
+            }.onFailure { err ->
+                _syncStatus.update {
+                    it.copy(
+                        state = if (_accountUser.value.isSignedIn) SyncStateType.ERROR else SyncStateType.GUEST,
+                        errorMessage = err.message ?: "Account ပြောင်းလဲ၍ မရပါ"
+                    )
+                }
+            }
+        }
+    }
+
+    fun backupNow() {
+        val user = _accountUser.value
+        if (!user.isSignedIn) {
+            showSnackbar("Cloud Backup လုပ်ရန် Google Account ဝင်ရောက်ပါ")
+            return
+        }
+        if (!_isOnline.value) {
+            _syncStatus.update { it.copy(state = SyncStateType.OFFLINE) }
+            showSnackbar("အင်တာနက်မရှိပါ — Offline Queue ထဲတွင် သိမ်းဆည်းထားပါသည်")
+            return
+        }
+        viewModelScope.launch {
+            triggerCloudSyncInternal(user = user, isExplicitBackup = true)
+        }
+    }
+
+    fun restoreFromCloud() {
+        val user = _accountUser.value
+        val syncRepo = cloudSyncRepo
+        if (!user.isSignedIn || syncRepo == null) {
+            showSnackbar("Restore လုပ်ရန် Google Account ဝင်ရောက်ပါ")
+            return
+        }
+        if (!_isOnline.value) {
+            showSnackbar("Restore လုပ်ရန် အင်တာနက်ချိတ်ဆက်မှု လိုအပ်ပါသည်")
+            return
+        }
+        viewModelScope.launch {
+            _syncStatus.update { it.copy(state = SyncStateType.SYNCING, restoreInProgress = true, errorMessage = null) }
+            val res = syncRepo.restoreFromCloud(user)
+            val pending = syncRepo.computePendingSummary(user.uid)
+            val now = System.currentTimeMillis()
+            res.onSuccess { summary ->
+                syncPrefs.edit().putLong("${KEY_LAST_ACCOUNT_SYNC_PREFIX}${user.uid}", now).apply()
+                _syncStatus.update {
+                    it.copy(
+                        state = if (pending.totalCount > 0) SyncStateType.PENDING else SyncStateType.SYNCED,
+                        lastSyncAt = now,
+                        pendingSummary = pending,
+                        restoreInProgress = false,
+                        statusMessage = "Restore ပြီး: အကြိုက်ဆုံး ${summary.favoritesRestored}, Playlist ${summary.playlistsRestored}, မှတ်တမ်း ${summary.listeningRestored + summary.watchingRestored + summary.readingRestored}"
+                    )
+                }
+                showSnackbar("Cloud မှ ဒေတာ (${summary.totalRestored} ခု) ပြန်လည်ရယူပြီးပါပြီ")
+            }.onFailure { err ->
+                _syncStatus.update {
+                    it.copy(
+                        state = SyncStateType.ERROR,
+                        restoreInProgress = false,
+                        errorMessage = err.message ?: "Restore မအောင်မြင်ပါ"
+                    )
+                }
+                showSnackbar("Restore မအောင်မြင်ပါ — ${err.message.orEmpty()}")
+            }
+        }
+    }
+
+    fun confirmMigrateGuestData() {
+        val user = _accountUser.value
+        val syncRepo = cloudSyncRepo
+        if (!user.isSignedIn || syncRepo == null) return
+        viewModelScope.launch {
+            val res = syncRepo.migrateGuestDataToUid(user.uid)
+            syncPrefs.edit().putBoolean("${KEY_GUEST_PROMPT_DISMISSED_PREFIX}${user.uid}", true).apply()
+            res.onSuccess { count ->
+                syncRepo.clearLocalGuestData()
+                _syncStatus.update { it.copy(hasGuestDataPendingPrompt = false, guestItemsCount = 0) }
+                showSnackbar("Guest ဒေတာ $count ခုကို သင့် Account ထဲသို့ ပေါင်းစည်းပြီးပါပြီ")
+                if (_isOnline.value) {
+                    triggerCloudSyncInternal(user = user, isExplicitBackup = true)
+                } else {
+                    refreshPendingAndGuestCounts()
+                }
+            }.onFailure { err ->
+                showSnackbar(err.message ?: "ဒေတာပေါင်းစည်း၍ မရပါ")
+            }
+        }
+    }
+
+    fun dismissGuestMigrationPrompt() {
+        val uid = _accountUser.value.uid
+        if (uid.isNotBlank()) {
+            syncPrefs.edit().putBoolean("${KEY_GUEST_PROMPT_DISMISSED_PREFIX}$uid", true).apply()
+        }
+        _syncStatus.update { it.copy(hasGuestDataPendingPrompt = false) }
+    }
+
+    fun clearLocalUserDataOnly() {
+        val syncRepo = cloudSyncRepo
+        val uid = _accountUser.value.uid
+        viewModelScope.launch {
+            if (syncRepo != null) {
+                syncRepo.clearLocalUserData(uid, includePhysicalDownloads = false)
+            }
+            refreshPendingAndGuestCounts()
+            showSnackbar("ဖုန်းအတွင်းရှိ ကိုယ်ပိုင်ဒေတာများကို ဖယ်ရှားပြီးပါပြီ (Cloud Backup မပျက်ပါ)")
+        }
+    }
+
+    fun deleteCloudUserDataOnly() {
+        val uid = _accountUser.value.uid
+        val syncRepo = cloudSyncRepo
+        if (uid.isBlank() || syncRepo == null) return
+        viewModelScope.launch {
+            _syncStatus.update { it.copy(state = SyncStateType.SYNCING, errorMessage = null) }
+            val res = syncRepo.deleteCloudUserData(uid)
+            res.onSuccess {
+                _syncStatus.update {
+                    it.copy(
+                        state = SyncStateType.SYNCED,
+                        pendingSummary = PendingSyncSummary(),
+                        lastBackupAt = 0L,
+                        statusMessage = "Cloud Data များအားလုံးကို ဖျက်ပြီးပါပြီ"
+                    )
+                }
+                showSnackbar("Cloud ပေါ်ရှိ ကိုယ်ပိုင်ဒေတာများအားလုံးကို ဖျက်ပြီးပါပြီ")
+            }.onFailure { err ->
+                _syncStatus.update { it.copy(state = SyncStateType.ERROR, errorMessage = err.message) }
+                showSnackbar(err.message ?: "Cloud Data ဖျက်၍ မရပါ")
+            }
+        }
+    }
+
+    fun deleteAccountCompletely() {
+        val uid = _accountUser.value.uid
+        val syncRepo = cloudSyncRepo
+        val manager = authManager
+        if (uid.isBlank() || syncRepo == null || manager == null) return
+        viewModelScope.launch {
+            _syncStatus.update { it.copy(state = SyncStateType.SYNCING, errorMessage = null) }
+            val res = syncRepo.deleteAccountAndCloudData(uid)
+            res.onSuccess {
+                manager.signOut()
+                _accountUser.value = AccountUser()
+                repo.setActiveOwnerUid("")
+                _syncStatus.value = SyncStatusUiState(state = SyncStateType.GUEST)
+                showSnackbar("Account နှင့် Cloud Data များအားလုံးကို အပြီးတိုင် ဖျက်သိမ်းပြီးပါပြီ")
+            }.onFailure { err ->
+                _syncStatus.update {
+                    it.copy(
+                        state = SyncStateType.ERROR,
+                        errorMessage = err.message ?: "Account ဖျက်သိမ်းရန် Sign-In ပြန်လုပ်ပေးပါ"
+                    )
+                }
+                showSnackbar("လုံခြုံရေးအရ Google Sign-In ပြန်ဝင်ပြီးမှ Account ဖျက်သိမ်းပါ")
+            }
+        }
+    }
+
+    private fun scheduleCloudSyncIfSignedIn() {
+        val user = _accountUser.value
+        if (!user.isSignedIn || skipAutoSyncForTesting) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            refreshPendingAndGuestCounts()
+            if (_isOnline.value) {
+                triggerCloudSyncInternal(user = user, isExplicitBackup = false)
+            } else {
+                CloudSyncWorker.enqueuePendingSync(app)
+            }
+        }
+    }
+
+    private suspend fun refreshPendingAndGuestCounts() {
+        val user = _accountUser.value
+        val syncRepo = cloudSyncRepo ?: return
+        if (!user.isSignedIn) return
+        val pending = syncRepo.computePendingSummary(user.uid)
+        val guestCount = syncRepo.countGuestData()
+        _syncStatus.update { curr ->
+            curr.copy(
+                pendingSummary = pending,
+                guestItemsCount = guestCount,
+                state = when {
+                    curr.backupInProgress || curr.restoreInProgress -> SyncStateType.SYNCING
+                    !_isOnline.value -> SyncStateType.OFFLINE
+                    pending.totalCount > 0 -> SyncStateType.PENDING
+                    curr.errorMessage != null -> SyncStateType.ERROR
+                    else -> SyncStateType.SYNCED
+                }
+            )
+        }
+    }
+
+    private suspend fun triggerCloudSyncInternal(user: AccountUser, isExplicitBackup: Boolean) {
+        val syncRepo = cloudSyncRepo ?: return
+        if (!user.isSignedIn) return
+        _syncStatus.update {
+            it.copy(
+                state = SyncStateType.SYNCING,
+                backupInProgress = isExplicitBackup,
+                errorMessage = null
+            )
+        }
+        val res = syncRepo.syncAll(user, isExplicitBackup = isExplicitBackup)
+        val pending = syncRepo.computePendingSummary(user.uid)
+        val now = System.currentTimeMillis()
+        res.onSuccess { summary ->
+            syncPrefs.edit().apply {
+                putLong("${KEY_LAST_ACCOUNT_SYNC_PREFIX}${user.uid}", now)
+                if (isExplicitBackup) {
+                    putLong("${KEY_LAST_ACCOUNT_BACKUP_PREFIX}${user.uid}", now)
+                }
+            }.apply()
+            _syncStatus.update { curr ->
+                curr.copy(
+                    state = if (pending.totalCount > 0) SyncStateType.PENDING else SyncStateType.SYNCED,
+                    lastSyncAt = now,
+                    lastBackupAt = if (isExplicitBackup) now else curr.lastBackupAt,
+                    pendingSummary = pending,
+                    backupInProgress = false,
+                    errorMessage = null,
+                    statusMessage = if (isExplicitBackup) "Cloud Backup ပြီးစီးပါပြီ" else curr.statusMessage
+                )
+            }
+            if (isExplicitBackup) {
+                showSnackbar("Cloud Backup အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ")
+            }
+        }.onFailure { err ->
+            CloudSyncWorker.enqueuePendingSync(getApplication())
+            _syncStatus.update { curr ->
+                curr.copy(
+                    state = if (!_isOnline.value) SyncStateType.OFFLINE else SyncStateType.ERROR,
+                    pendingSummary = pending,
+                    backupInProgress = false,
+                    errorMessage = err.message ?: "Cloud Sync မအောင်မြင်ပါ"
+                )
+            }
+            if (isExplicitBackup) {
+                showSnackbar("Backup မအောင်မြင်ပါ — ${err.message.orEmpty()}")
+            }
+        }
+    }
 
     fun showSnackbar(msg: String) {
         _snackbarMessage.value = msg
@@ -2854,6 +3411,17 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 if (!skipAutoSyncForTesting && !hasCompletedInitialSync && !_syncInProgress.value) {
                     syncLibrary(priorityBatchSize = 10)
                 }
+                val user = _accountUser.value
+                if (!skipAutoSyncForTesting && user.isSignedIn && cloudSyncJob?.isActive != true) {
+                    cloudSyncJob = viewModelScope.launch {
+                        val pending = cloudSyncRepo?.computePendingSummary(user.uid)?.totalCount ?: 0
+                        if (pending > 0) {
+                            triggerCloudSyncInternal(user = user, isExplicitBackup = false)
+                        } else {
+                            refreshPendingAndGuestCounts()
+                        }
+                    }
+                }
             }
 
             override fun onLost(network: Network) {
@@ -2869,6 +3437,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         adminDataJob?.cancel()
+        cloudSyncJob?.cancel()
         startTrackJob?.cancel()
         sleepTimerJob?.cancel()
         backgroundExpansionJob?.cancel()
@@ -2889,6 +3458,9 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val KEY_LAST_CATALOG_SYNC_MS = "last_catalog_sync_at_ms"
+        private const val KEY_LAST_ACCOUNT_SYNC_PREFIX = "last_account_sync_"
+        private const val KEY_LAST_ACCOUNT_BACKUP_PREFIX = "last_account_backup_"
+        private const val KEY_GUEST_PROMPT_DISMISSED_PREFIX = "guest_prompt_dismissed_"
         private const val CATALOG_SYNC_COOLDOWN_MS = 12L * 60L * 60L * 1000L
 
         @Volatile

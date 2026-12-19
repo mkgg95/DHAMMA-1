@@ -2191,6 +2191,7 @@ fun VideoMediaCard(
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
     onCancelDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2252,7 +2253,12 @@ fun VideoMediaCard(
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = item.format.ifBlank { "VIDEO" },
+                        text = buildString {
+                            append(item.format.ifBlank { "VIDEO" })
+                            if (item.resolution.isNotBlank()) {
+                                append(" · ").append(item.resolution)
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )
@@ -2371,14 +2377,35 @@ fun VideoMediaCard(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
+                } else if (status == "paused") {
+                    Text(
+                        text = "ခေတ္တရပ် (${downloadRecord.progress}%)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = WarmGoldAccent
+                    )
                 }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (status == "downloading" || status == "paused") {
+                    IconButton(
+                        onClick = onCancelDownload,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("cancel_dl_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "ဒေါင်းလုဒ် ဖျက်သိမ်းရန်",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         when (status) {
-                            "downloading" -> onCancelDownload()
+                            "downloading" -> onPauseDownload()
                             "completed" -> Unit
                             else -> onDownload()
                         }
@@ -2403,10 +2430,17 @@ fun VideoMediaCard(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
-                        "downloading" -> Text(
-                            text = "${downloadRecord.progress}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                        "downloading" -> Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = "Download ခေတ္တရပ်မည်",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        "paused" -> Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Download ဆက်လုပ်မည်",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                         "failed" -> Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -2449,6 +2483,7 @@ fun PdfMediaCard(
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
     onCancelDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2620,6 +2655,18 @@ fun PdfMediaCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                } else if (status == "downloading") {
+                    Text(
+                        text = "${downloadRecord.progress}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else if (status == "paused") {
+                    Text(
+                        text = "ခေတ္တရပ် (${downloadRecord.progress}%)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = WarmGoldAccent
+                    )
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -2639,10 +2686,25 @@ fun PdfMediaCard(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (status == "downloading" || status == "paused") {
+                    IconButton(
+                        onClick = onCancelDownload,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("cancel_dl_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "ဒေါင်းလုဒ် ဖျက်သိမ်းရန်",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         when (status) {
-                            "downloading" -> onCancelDownload()
+                            "downloading" -> onPauseDownload()
                             "completed" -> Unit
                             else -> onDownload()
                         }
@@ -2667,10 +2729,17 @@ fun PdfMediaCard(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
-                        "downloading" -> Text(
-                            text = "${downloadRecord.progress}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                        "downloading" -> Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = "Download ခေတ္တရပ်မည်",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        "paused" -> Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Download ဆက်လုပ်မည်",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                         "failed" -> Icon(
                             imageVector = Icons.Rounded.Refresh,

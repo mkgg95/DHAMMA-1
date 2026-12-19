@@ -411,22 +411,27 @@ class DhammaRepositoryAndRobolectricTest {
     }
 
     @Test
-    fun firebaseSdkAndAccountComponents_areCompletelyRemoved() {
-        val firebasePresent = try {
-            Class.forName("com.google.firebase.FirebaseApp")
-            true
-        } catch (_: ClassNotFoundException) {
-            false
-        }
-        assertTrue("FirebaseApp must not be packaged in APK", !firebasePresent)
+    fun firebaseSdkAndAccountComponents_areConfiguredForGoogleSignInAndCloudSync() {
+        val firebaseAppClass = Class.forName("com.google.firebase.FirebaseApp")
+        val firebaseAuthClass = Class.forName("com.google.firebase.auth.FirebaseAuth")
+        val firestoreClass = Class.forName("com.google.firebase.firestore.FirebaseFirestore")
+        val googleAuthMgrClass = Class.forName("com.dhammaaudiopro.data.remote.GoogleAuthManager")
+        val cloudSyncRepoClass = Class.forName("com.dhammaaudiopro.data.remote.CloudSyncRepository")
+        val cloudSyncWorkerClass = Class.forName("com.dhammaaudiopro.worker.CloudSyncWorker")
+        assertNotNull(firebaseAppClass)
+        assertNotNull(firebaseAuthClass)
+        assertNotNull(firestoreClass)
+        assertNotNull(googleAuthMgrClass)
+        assertNotNull(cloudSyncRepoClass)
+        assertNotNull(cloudSyncWorkerClass)
     }
 
     @Test
-    fun dhammaDatabase_enablesWalJournalModeAndPreservesVersion6() {
+    fun dhammaDatabase_enablesWalJournalModeAndPreservesVersion8() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prodDb = DhammaDatabase.getInstance(context)
         val sqlite = prodDb.openHelper.writableDatabase
-        assertEquals(7, sqlite.version)
+        assertEquals(8, sqlite.version)
         sqlite.query("PRAGMA journal_mode;").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("wal", cursor.getString(0).lowercase())
@@ -501,10 +506,15 @@ class DhammaRepositoryAndRobolectricTest {
 
         val migratedDb = Room.databaseBuilder(context, DhammaDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(DhammaDatabase.MIGRATION_4_5, DhammaDatabase.MIGRATION_5_6, DhammaDatabase.MIGRATION_6_7)
+            .addMigrations(
+                DhammaDatabase.MIGRATION_4_5,
+                DhammaDatabase.MIGRATION_5_6,
+                DhammaDatabase.MIGRATION_6_7,
+                DhammaDatabase.MIGRATION_7_8
+            )
             .build()
         try {
-            assertEquals(7, migratedDb.openHelper.writableDatabase.version)
+            assertEquals(8, migratedDb.openHelper.writableDatabase.version)
             val favs = migratedDb.favoriteDao().getAllOnce()
             val pls = migratedDb.playlistDao().getAllOnce()
             val dls = migratedDb.downloadDao().getAllOnce()

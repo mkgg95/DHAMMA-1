@@ -3,6 +3,7 @@ package com.dhammaaudiopro.data.repository
 import androidx.room.withTransaction
 import com.dhammaaudiopro.data.local.AppSettingsEntity
 import com.dhammaaudiopro.data.local.AudioSearchIndexRow
+import com.dhammaaudiopro.data.local.BookmarkEntity
 import com.dhammaaudiopro.data.local.CategoryEntity
 import com.dhammaaudiopro.data.local.DhammaAudioEntity
 import com.dhammaaudiopro.data.local.DhammaDatabase
@@ -19,6 +20,7 @@ import com.dhammaaudiopro.data.local.SayadawEntity
 import com.dhammaaudiopro.data.local.SearchHistoryEntity
 import com.dhammaaudiopro.data.model.AdminEventDraft
 import com.dhammaaudiopro.data.model.DhammaAudio
+import com.dhammaaudiopro.data.model.DhammaBookmark
 import com.dhammaaudiopro.data.model.DhammaCatalogConstants
 import com.dhammaaudiopro.data.model.DhammaCategory
 import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
@@ -45,13 +47,16 @@ import com.dhammaaudiopro.data.remote.DhammaWebsiteApi
 import com.dhammaaudiopro.data.remote.ParsedMediaLink
 import com.dhammaaudiopro.data.remote.WebsiteAudioDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -70,9 +75,16 @@ class DhammaRepository(
     private val playlistDao = db.playlistDao()
     private val downloadDao = db.downloadDao()
     private val progressDao = db.playbackProgressDao()
+    private val bookmarkDao = db.bookmarkDao()
     private val searchHistoryDao = db.searchHistoryDao()
     private val settingsDao = db.appSettingsDao()
     private val dhammaEventDao = db.dhammaEventDao()
+
+    private val activeOwnerUidFlow = MutableStateFlow("")
+
+    fun setActiveOwnerUid(uid: String) {
+        activeOwnerUidFlow.value = uid
+    }
 
     private val networkSemaphore = Semaphore(3)
     private val searchIndexMutex = Mutex()
@@ -152,26 +164,72 @@ class DhammaRepository(
         }
     }.distinctUntilChanged()
 
-    val favoritesFlow: Flow<List<FavoriteItem>> =
-        favoriteDao.observeAll().map { list -> list.map { it.toModel() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favoritesFlow: Flow<List<FavoriteItem>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        favoriteDao.observeAllForOwner(uid).map { list -> list.map { it.toModel() } }
+    }
 
-    val playlistsFlow: Flow<List<Playlist>> =
-        playlistDao.observeAll().map { list -> list.map { it.toModel() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val playlistsFlow: Flow<List<Playlist>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        playlistDao.observeAllForOwner(uid).map { list -> list.map { it.toModel() } }
+    }
 
     val downloadsFlow: Flow<List<DownloadRecord>> =
         downloadDao.observeAll().map { list -> list.map { it.toModel() } }
 
-    val continueListeningFlow: Flow<PlaybackProgress?> =
-        progressDao.observeContinueListening().map { it?.toModel() }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val continueListeningFlow: Flow<PlaybackProgress?> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeContinueListeningForOwner(uid).map { it?.toModel() }
+    }
 
-    val recentlyPlayedFlow: Flow<List<PlaybackProgress>> =
-        progressDao.observeRecentlyPlayed().map { list -> list.map { it.toModel() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val continueWatchingFlow: Flow<PlaybackProgress?> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeContinueWatchingForOwner(uid).map { it?.toModel() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val continueReadingFlow: Flow<PlaybackProgress?> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeContinueReadingForOwner(uid).map { it?.toModel() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val listeningHistoryFlow: Flow<List<PlaybackProgress>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeHistoryForOwnerAndType(uid, DhammaMediaType.AUDIO.name).map { list -> list.map { it.toModel() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val watchHistoryFlow: Flow<List<PlaybackProgress>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeHistoryForOwnerAndType(uid, DhammaMediaType.VIDEO.name).map { list -> list.map { it.toModel() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val readingHistoryFlow: Flow<List<PlaybackProgress>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeHistoryForOwnerAndType(uid, DhammaMediaType.PDF.name).map { list -> list.map { it.toModel() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recentlyPlayedFlow: Flow<List<PlaybackProgress>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        progressDao.observeRecentlyPlayedForOwner(uid).map { list -> list.map { it.toModel() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val bookmarksFlow: Flow<List<DhammaBookmark>> = activeOwnerUidFlow.flatMapLatest { uid ->
+        bookmarkDao.observeAllForOwner(uid).map { list -> list.map { it.toModel() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeBookmarksForMedia(mediaId: String): Flow<List<DhammaBookmark>> =
+        activeOwnerUidFlow.flatMapLatest { uid ->
+            bookmarkDao.observeForMediaAndOwner(uid, mediaId).map { list -> list.map { it.toModel() } }
+        }
 
     val searchHistoryFlow: Flow<List<String>> =
         searchHistoryDao.observeRecent().map { list -> list.map { it.query } }
 
-    val settingsFlow: Flow<UserAppSettings> =
-        settingsDao.observeSettings().map { it?.toModel() ?: UserAppSettings() }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val settingsFlow: Flow<UserAppSettings> = activeOwnerUidFlow.flatMapLatest { uid ->
+        settingsDao.observeSettingsForOwner(uid).map { it?.toModel() ?: UserAppSettings() }
+    }
 
     val verifiedEventsFlow: Flow<List<DhammaEvent>> = combine(
         dhammaEventDao.observeVerifiedEvents(),
@@ -1320,15 +1378,24 @@ class DhammaRepository(
     }
 
     suspend fun getPlaybackProgress(mediaId: String): PlaybackProgress? =
-        withContext(Dispatchers.IO) { progressDao.getById(mediaId)?.toModel() }
+        withContext(Dispatchers.IO) {
+            progressDao.getByIdForOwner(mediaId, activeOwnerUidFlow.value)?.toModel()
+        }
 
     // ----- Local Personal Data CRUD -----
 
     suspend fun toggleFavoriteAudio(audio: DhammaAudio, currentlyFavorite: Boolean) =
         withContext(Dispatchers.IO) {
-            val id = "audio_${audio.id}"
+            val uid = activeOwnerUidFlow.value
+            val now = System.currentTimeMillis()
+            val existing = favoriteDao.getByOwnerAndItem(uid, "audio", audio.id)
+            val id = existing?.id ?: if (uid.isBlank()) "audio_${audio.id}" else "${uid}__audio_${audio.id}"
             if (currentlyFavorite) {
-                favoriteDao.deleteById(id)
+                if (uid.isBlank()) {
+                    favoriteDao.deleteById(id)
+                } else {
+                    favoriteDao.softDeleteById(id, now, syncPending = true)
+                }
             } else {
                 favoriteDao.upsert(
                     FavoriteEntity(
@@ -1336,7 +1403,12 @@ class DhammaRepository(
                         itemType = "audio",
                         itemId = audio.id,
                         title = audio.title,
-                        subtitle = audio.teacherName
+                        subtitle = audio.teacherName,
+                        createdAt = existing?.createdAt ?: now,
+                        ownerUid = uid,
+                        syncPending = uid.isNotBlank(),
+                        deleted = false,
+                        updatedAt = now
                     )
                 )
             }
@@ -1344,9 +1416,16 @@ class DhammaRepository(
 
     suspend fun toggleFavoriteTeacher(teacher: Teacher, currentlyFavorite: Boolean) =
         withContext(Dispatchers.IO) {
-            val id = "teacher_${teacher.id}"
+            val uid = activeOwnerUidFlow.value
+            val now = System.currentTimeMillis()
+            val existing = favoriteDao.getByOwnerAndItem(uid, "teacher", teacher.id)
+            val id = existing?.id ?: if (uid.isBlank()) "teacher_${teacher.id}" else "${uid}__teacher_${teacher.id}"
             if (currentlyFavorite) {
-                favoriteDao.deleteById(id)
+                if (uid.isBlank()) {
+                    favoriteDao.deleteById(id)
+                } else {
+                    favoriteDao.softDeleteById(id, now, syncPending = true)
+                }
             } else {
                 favoriteDao.upsert(
                     FavoriteEntity(
@@ -1354,7 +1433,12 @@ class DhammaRepository(
                         itemType = "teacher",
                         itemId = teacher.id,
                         title = teacher.name,
-                        subtitle = "${teacher.audioCount} ပုဒ်"
+                        subtitle = "${teacher.audioCount} ပုဒ်",
+                        createdAt = existing?.createdAt ?: now,
+                        ownerUid = uid,
+                        syncPending = uid.isNotBlank(),
+                        deleted = false,
+                        updatedAt = now
                     )
                 )
             }
@@ -1364,6 +1448,7 @@ class DhammaRepository(
         withContext(Dispatchers.IO) {
             val clean = name.trim().take(120)
             if (clean.isEmpty()) return@withContext null
+            val uid = activeOwnerUidFlow.value
             val now = System.currentTimeMillis()
             val entity = PlaylistEntity(
                 id = "pl_${UUID.randomUUID().toString().take(10)}",
@@ -1371,7 +1456,10 @@ class DhammaRepository(
                 description = description.trim().take(400),
                 audioIdsCsv = initialAudioId.orEmpty(),
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                ownerUid = uid,
+                syncPending = uid.isNotBlank(),
+                deleted = false
             )
             playlistDao.upsert(entity)
             entity.toModel()
@@ -1381,36 +1469,60 @@ class DhammaRepository(
         withContext(Dispatchers.IO) {
             val clean = name.trim().take(120)
             if (clean.isEmpty()) return@withContext null
+            val uid = activeOwnerUidFlow.value
             val existing = playlistDao.getById(playlistId) ?: return@withContext null
             val updated = existing.copy(
                 name = clean,
                 description = description.trim().take(400),
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                ownerUid = uid,
+                syncPending = uid.isNotBlank(),
+                deleted = false
             )
             playlistDao.upsert(updated)
             updated.toModel()
         }
 
     suspend fun deletePlaylist(playlistId: String) = withContext(Dispatchers.IO) {
-        playlistDao.deleteById(playlistId)
+        val uid = activeOwnerUidFlow.value
+        val now = System.currentTimeMillis()
+        if (uid.isBlank()) {
+            playlistDao.deleteById(playlistId)
+        } else {
+            playlistDao.softDeleteById(playlistId, now, syncPending = true)
+        }
     }
 
     suspend fun addAudioToPlaylist(playlistId: String, audioId: String) = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
         val existing = playlistDao.getById(playlistId) ?: return@withContext
         val ids = parseCsv(existing.audioIdsCsv).toMutableList()
         if (!ids.contains(audioId) && ids.size < 150) {
             ids.add(audioId)
             playlistDao.upsert(
-                existing.copy(audioIdsCsv = ids.joinToString(","), updatedAt = System.currentTimeMillis())
+                existing.copy(
+                    audioIdsCsv = ids.joinToString(","),
+                    updatedAt = System.currentTimeMillis(),
+                    ownerUid = uid,
+                    syncPending = uid.isNotBlank(),
+                    deleted = false
+                )
             )
         }
     }
 
     suspend fun removeAudioFromPlaylist(playlistId: String, audioId: String) = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
         val existing = playlistDao.getById(playlistId) ?: return@withContext
         val ids = parseCsv(existing.audioIdsCsv).filterNot { it == audioId }
         playlistDao.upsert(
-            existing.copy(audioIdsCsv = ids.joinToString(","), updatedAt = System.currentTimeMillis())
+            existing.copy(
+                audioIdsCsv = ids.joinToString(","),
+                updatedAt = System.currentTimeMillis(),
+                ownerUid = uid,
+                syncPending = uid.isNotBlank(),
+                deleted = false
+            )
         )
     }
 
@@ -1434,7 +1546,8 @@ class DhammaRepository(
                 downloadedAt = record.downloadedAt,
                 mediaType = record.mediaType.name,
                 pageCount = record.pageCount,
-                fileHash = record.fileHash
+                fileHash = record.fileHash,
+                resolution = record.resolution
             )
         )
     }
@@ -1471,6 +1584,7 @@ class DhammaRepository(
         lastReadPage: Int = 0,
         totalPages: Int = audio.pageCount
     ) = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
         progressDao.upsert(
             PlaybackProgressEntity(
                 audioId = audio.id,
@@ -1482,15 +1596,53 @@ class DhammaRepository(
                 audioUrl = audio.audioUrl,
                 coverUrl = audio.coverUrl,
                 format = audio.format,
-                positionSec = positionSec,
-                durationSec = durationSec,
+                positionSec = positionSec.coerceAtLeast(0),
+                durationSec = durationSec.coerceAtLeast(0),
                 completed = completed,
                 updatedAt = System.currentTimeMillis(),
                 mediaType = audio.mediaType.name,
                 lastReadPage = lastReadPage.coerceAtLeast(0),
-                totalPages = totalPages.coerceAtLeast(0)
+                totalPages = totalPages.coerceAtLeast(0),
+                ownerUid = uid,
+                syncPending = uid.isNotBlank(),
+                deleted = false
             )
         )
+    }
+
+    suspend fun addBookmark(
+        media: DhammaAudio,
+        positionSec: Int,
+        pageNumber: Int,
+        note: String = ""
+    ): DhammaBookmark = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
+        val now = System.currentTimeMillis()
+        val entity = BookmarkEntity(
+            id = "bm_${UUID.randomUUID().toString().take(12)}",
+            mediaId = media.id,
+            mediaType = media.mediaType.name,
+            positionSec = positionSec.coerceAtLeast(0),
+            pageNumber = pageNumber.coerceAtLeast(0),
+            note = note.trim().take(500),
+            ownerUid = uid,
+            syncPending = uid.isNotBlank(),
+            deleted = false,
+            createdAt = now,
+            updatedAt = now
+        )
+        bookmarkDao.upsert(entity)
+        entity.toModel()
+    }
+
+    suspend fun deleteBookmark(bookmarkId: String) = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
+        val now = System.currentTimeMillis()
+        if (uid.isBlank()) {
+            bookmarkDao.deleteById(bookmarkId)
+        } else {
+            bookmarkDao.softDeleteById(bookmarkId, now, syncPending = true)
+        }
     }
 
     suspend fun addSearchHistory(term: String) = withContext(Dispatchers.IO) {
@@ -1505,15 +1657,20 @@ class DhammaRepository(
     }
 
     suspend fun saveSettings(settings: UserAppSettings) = withContext(Dispatchers.IO) {
+        val uid = activeOwnerUidFlow.value
         settingsDao.upsert(
             AppSettingsEntity(
-                id = 1,
+                ownerUid = uid,
                 darkTheme = settings.darkTheme,
                 audioQuality = settings.audioQuality,
                 defaultSpeed = settings.defaultSpeed,
                 wifiOnlyDownload = settings.wifiOnlyDownload,
+                autoOfflineSave = settings.autoOfflineSave,
+                allowMobileDataDownload = settings.allowMobileDataDownload,
+                pdfContinuousMode = settings.pdfContinuousMode,
                 notificationsEnabled = settings.notificationsEnabled,
-                updatedAt = settings.updatedAt
+                updatedAt = settings.updatedAt,
+                syncPending = uid.isNotBlank()
             )
         )
     }
@@ -1565,6 +1722,7 @@ class DhammaRepository(
         pageCount = pageCount,
         localFilePath = localFilePath,
         fileHash = fileHash,
+        resolution = resolution,
         available = available
     )
 
@@ -1608,7 +1766,8 @@ class DhammaRepository(
         downloadedAt = downloadedAt,
         mediaType = DhammaMediaType.fromRaw(mediaType),
         pageCount = pageCount,
-        fileHash = fileHash
+        fileHash = fileHash,
+        resolution = resolution
     )
 
     private fun PlaybackProgressEntity.toModel() = PlaybackProgress(
@@ -1628,6 +1787,18 @@ class DhammaRepository(
         mediaType = DhammaMediaType.fromRaw(mediaType),
         lastReadPage = lastReadPage,
         totalPages = totalPages
+    )
+
+    private fun BookmarkEntity.toModel() = DhammaBookmark(
+        id = id,
+        mediaId = mediaId,
+        mediaType = DhammaMediaType.fromRaw(mediaType),
+        positionSec = positionSec,
+        pageNumber = pageNumber,
+        note = note,
+        ownerUid = ownerUid,
+        createdAt = createdAt,
+        updatedAt = updatedAt
     )
 
     // ----- Dhamma Live & Events + Standalone Admin CRUD -----
@@ -2070,8 +2241,14 @@ class DhammaRepository(
     }
 
     private fun AppSettingsEntity.toModel() = UserAppSettings(
-        darkTheme = darkTheme, audioQuality = audioQuality, defaultSpeed = defaultSpeed,
-        wifiOnlyDownload = wifiOnlyDownload, notificationsEnabled = notificationsEnabled,
+        darkTheme = darkTheme,
+        audioQuality = audioQuality,
+        defaultSpeed = defaultSpeed,
+        wifiOnlyDownload = wifiOnlyDownload,
+        autoOfflineSave = autoOfflineSave,
+        allowMobileDataDownload = allowMobileDataDownload,
+        pdfContinuousMode = pdfContinuousMode,
+        notificationsEnabled = notificationsEnabled,
         updatedAt = updatedAt
     )
 
