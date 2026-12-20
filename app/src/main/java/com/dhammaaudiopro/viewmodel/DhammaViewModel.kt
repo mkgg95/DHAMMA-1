@@ -94,6 +94,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlayerUiState(
     val queue: List<DhammaAudio> = emptyList(),
@@ -469,8 +470,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingPlaybackRequest: Pair<DhammaAudio, Int>? = null
     private var pendingExpandFromNotification: Boolean = false
     private var startTrackJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
+    private var progressSaveJob: Job? = null
     private var backgroundExpansionJob: Job? = null
     private var lastProgressSavedAt: Long = 0L
+    private var lastBufferedPositionMs: Long = -1L
     private var sleepTimerJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
@@ -2113,16 +2117,25 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val ctrl = mediaController
             when (playbackState) {
-                Player.STATE_BUFFERING -> _playerState.update { it.copy(isBuffering = true, errorMessage = null) }
+                Player.STATE_BUFFERING -> {
+                    val activeTrackId = _playerState.value.currentTrack?.id
+                    val posMs = runCatching { ctrl?.currentPosition ?: -1L }.getOrDefault(-1L)
+                    lastBufferedPositionMs = posMs
+                    _playerState.update { it.copy(isBuffering = true, errorMessage = null) }
+                    if (!activeTrackId.isNullOrBlank()) {
+                        startBufferingWatchdog(activeTrackId)
+                    }
+                }
                 Player.STATE_READY -> {
-                    val durMs = ctrl?.duration ?: 0L
+                    cancelBufferingWatchdog()
+                    val durMs = runCatching { ctrl?.duration ?: 0L }.getOrDefault(0L)
                     val durSec = if (durMs > 0L) (durMs / 1000L).toInt() else 0
                     val seek = pendingSeekSec
                     if (seek != null && seek > 0) {
                         pendingSeekSec = null
-                        val currentPosMs = ctrl?.currentPosition ?: 0L
+                        val currentPosMs = runCatching { ctrl?.currentPosition ?: 0L }.getOrDefault(0L)
                         if (kotlin.math.abs(currentPosMs - seek * 1000L) > 1500L) {
-                            ctrl?.seekTo(seek * 1000L)
+                            runCatching { ctrl?.seekTo(seek * 1000L) }
                         }
                     }
                     _playerState.update {
@@ -2138,6 +2151,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 Player.STATE_ENDED -> {
+                    cancelBufferingWatchdog()
                     val st = _playerState.value
                     val track = st.currentTrack
                     if (track != null) {
@@ -2151,11 +2165,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     _playerState.update { it.copy(isPlaying = false, isBuffering = false) }
                 }
-                else -> _playerState.update { it.copy(isBuffering = false) }
+                else -> {
+                    cancelBufferingWatchdog()
+                    _playerState.update { it.copy(isBuffering = false) }
+                }
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            cancelBufferingWatchdog()
             val msg = when {
                 _playerState.value.isOfflineSource ->
                     "Offline အသံဖိုင် ဖွင့်၍ မရပါ — ဖိုင်ပျက်စီးနေပါက ဖျက်ပြီး ထပ်မံ Download လုပ်ပါ။"
@@ -2178,6 +2196,45 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun startBufferingWatchdog(trackId: String) {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = viewModelScope.launch {
+            delay(BUFFERING_TIMEOUT_MS)
+            val st = _playerState.value
+            if (!isActive || st.currentTrack?.id != trackId || !st.isBuffering || st.errorMessage != null) {
+                return@launch
+            }
+            val ctrl = mediaController
+            val currentPosMs = runCatching { ctrl?.currentPosition ?: -1L }.getOrDefault(-1L)
+            val advanced = lastBufferedPositionMs >= 0L && currentPosMs > lastBufferedPositionMs + 500L
+            if (advanced) {
+                lastBufferedPositionMs = currentPosMs
+                return@launch
+            }
+            runCatching { ctrl?.pause() }
+            _playerState.update {
+                if (it.currentTrack?.id == trackId && it.isBuffering) {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = if (it.isOfflineSource) {
+                            "Offline အသံဖိုင် ဖွင့်ရန် ကြာမြင့်နေပါသည် — ပြန်လည်ကြိုးစားပါ။"
+                        } else {
+                            "အင်တာနက်လိုင်း နှေးကွေးနေပါသည် — ပြန်လည်ကြိုးစားဖွင့်ပါ။"
+                        }
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    private fun cancelBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+    }
+
     private fun startProgressTicker() {
         viewModelScope.launch {
             while (isActive) {
@@ -2185,18 +2242,31 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 val ctrl = mediaController ?: continue
                 val st = _playerState.value
                 val track = st.currentTrack ?: continue
-                if (ctrl.isPlaying || ctrl.playbackState == Player.STATE_READY) {
-                    val posSec = (ctrl.currentPosition / 1000L).toInt().coerceAtLeast(0)
-                    val durMs = ctrl.duration
+                val playing = runCatching { ctrl.isPlaying }.getOrDefault(false)
+                val pState = runCatching { ctrl.playbackState }.getOrDefault(Player.STATE_IDLE)
+                if (playing || pState == Player.STATE_READY) {
+                    val posMs = runCatching { ctrl.currentPosition }.getOrDefault(st.positionSec * 1000L)
+                    val posSec = (posMs / 1000L).toInt().coerceAtLeast(0)
+                    val durMs = runCatching { ctrl.duration }.getOrDefault(0L)
                     val durSec = if (durMs > 0L) (durMs / 1000L).toInt() else st.durationSec
+                    if (st.isBuffering && lastBufferedPositionMs >= 0L && posMs > lastBufferedPositionMs + 500L) {
+                        cancelBufferingWatchdog()
+                        lastBufferedPositionMs = posMs
+                    }
                     if (posSec != st.positionSec || durSec != st.durationSec) {
                         _playerState.update { it.copy(positionSec = posSec, durationSec = durSec) }
                     }
                     val now = System.currentTimeMillis()
-                    if (ctrl.isPlaying && posSec > 5 && now - lastProgressSavedAt >= 10_000L) {
+                    if (playing && posSec > 5 && now - lastProgressSavedAt >= 10_000L &&
+                        progressSaveJob?.isActive != true
+                    ) {
                         lastProgressSavedAt = now
                         val done = durSec > 0 && posSec >= durSec - 10
-                        repo.savePlaybackProgress(track, posSec, durSec, completed = done)
+                        progressSaveJob = viewModelScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                repo.savePlaybackProgress(track, posSec, durSec, completed = done)
+                            }
+                        }
                     }
                 }
             }
@@ -2375,40 +2445,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             togglePlayPause()
             return
         }
-        val cleanQueue = buildList {
-            val seenIds = HashSet<String>()
-            val seenUrls = HashSet<String>()
-            val audioCanon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
-            // Keep selected track guaranteed in queue; deduplicate remaining queue items by id + canonicalUrl
-            val rawOrdered = if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList
-            for (item in rawOrdered) {
-                val canon = DhammaDownloadScraper.canonicalizeUrl(item.audioUrl)
-                if (item.id != audio.id && audioCanon.isNotBlank() && canon == audioCanon) continue
-                val idOk = seenIds.add(item.id)
-                val urlOk = canon.isBlank() || seenUrls.add(canon)
-                if (idOk && urlOk) add(item)
-            }
-        }
-        val rawIdx = cleanQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
-        val maxQueueSize = 120
-        val boundedQueue = if (cleanQueue.size <= maxQueueSize) {
-            cleanQueue
-        } else {
-            val start = (rawIdx - maxQueueSize / 2).coerceIn(0, cleanQueue.size - maxQueueSize)
-            cleanQueue.subList(start, start + maxQueueSize)
-        }
-        val boundedIdx = boundedQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+        // Paint immediately on Main Thread with the tapped track (zero URL parsing/regex dedup stall).
+        val cachedOffline = completedOfflineFiles.value.containsKey(audio.id)
         _playerState.update {
             it.copy(
-                queue = boundedQueue,
-                currentIndex = boundedIdx,
+                queue = listOf(audio),
+                currentIndex = 0,
                 positionSec = resumeSec,
                 durationSec = audio.durationSec,
-                isBuffering = true,
+                isOfflineSource = cachedOffline,
+                isBuffering = !cachedOffline,
                 errorMessage = null
             )
         }
-        startTrackAt(audio, resumeSec)
+        startTrackAt(audio, resumeSec, rawQueueList = queueList)
     }
 
     fun resumeProgress(progress: PlaybackProgress) {
@@ -2446,34 +2496,36 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun resolveTeacherPhotoUrl(track: DhammaAudio, sayadaws: List<Teacher>): String {
-        val raw = sayadaws.firstOrNull {
-            (track.teacherId.isNotBlank() && it.id == track.teacherId) ||
-                it.name.equals(track.teacherName, ignoreCase = true)
-        }?.photoUrl?.takeIf { it.isNotBlank() } ?: track.coverUrl
-        return com.dhammaaudiopro.data.remote.DhammaWebsiteApi.resolveWebsiteMediaUrl(raw)
+    private fun resolveTeacherFromIndex(
+        track: DhammaAudio,
+        byId: Map<String, Teacher>,
+        byName: Map<String, Teacher>
+    ): Teacher? {
+        if (track.teacherId.isNotBlank()) {
+            byId[track.teacherId]?.let { return it }
+        }
+        return byName[track.teacherName.trim().lowercase()]
     }
 
-    private fun buildMediaItem(
+    private fun buildMediaItemIndexed(
         track: DhammaAudio,
         localFile: File?,
-        sayadaws: List<Teacher>
+        sayadawById: Map<String, Teacher>,
+        sayadawByName: Map<String, Teacher>
     ): MediaItem {
         val safeStreamUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.normalizeAudioStreamUrl(track.audioUrl)
         val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(safeStreamUrl)
-        val teacherPhotoUrl = resolveTeacherPhotoUrl(track, sayadaws)
+        val matchedTeacher = resolveTeacherFromIndex(track, sayadawById, sayadawByName)
+        val rawPhoto = matchedTeacher?.photoUrl?.takeIf { it.isNotBlank() } ?: track.coverUrl
+        val teacherPhotoUrl = com.dhammaaudiopro.data.remote.DhammaWebsiteApi.resolveWebsiteMediaUrl(rawPhoto)
         val displayTitle = com.dhammaaudiopro.data.model.DhammaDisplayFormatter.formatAudioTitle(
             rawTitle = track.title,
             section = track.section,
             categoryName = track.categoryName
         )
-        val matchedSlug = sayadaws.firstOrNull {
-            (track.teacherId.isNotBlank() && it.id == track.teacherId) ||
-                it.name.equals(track.teacherName, ignoreCase = true)
-        }?.englishSlug.orEmpty()
         val displayTeacher = com.dhammaaudiopro.data.model.DhammaDisplayFormatter.formatSayadawName(
             rawName = track.teacherName,
-            englishSlug = matchedSlug
+            englishSlug = matchedTeacher?.englishSlug.orEmpty()
         )
         val compositeArtworkUri = Uri.Builder()
             .scheme(DhammaPlaybackService.ARTWORK_SCHEME)
@@ -2510,12 +2562,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         RepeatMode.ALL -> Player.REPEAT_MODE_ALL
     }
 
-    private fun startTrackAt(audio: DhammaAudio, resumeSec: Int) {
+    private fun startTrackAt(
+        audio: DhammaAudio,
+        resumeSec: Int,
+        rawQueueList: List<DhammaAudio>? = null
+    ) {
         startTrackJob?.cancel()
+        cancelBufferingWatchdog()
         startTrackJob = viewModelScope.launch {
             val localFilesMap = withContext(Dispatchers.IO) {
                 downloadManager.getVerifiedLocalFilesMap()
             }
+            if (!isActive || _playerState.value.currentTrack?.id != audio.id) return@launch
             val localFile = downloadManager.findVerifiedFile(localFilesMap, audio.id)
             val isOffline = localFile != null
             if (!isOffline && !_isOnline.value) {
@@ -2526,6 +2584,18 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         isBuffering = false,
                         isPlaying = false,
                         errorMessage = "အင်တာနက်မရှိပါ — Offline သိမ်းဆည်းထားသော တရားတော်များကို နာယူနိုင်ပါသည်"
+                    )
+                }
+                return@launch
+            }
+            if (!isOffline && audio.audioUrl.isBlank()) {
+                pendingPlaybackRequest = null
+                _playerState.update {
+                    it.copy(
+                        isOfflineSource = false,
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "ဤတရားတော် အသံဖိုင်လင့်ခ်ကို မတွေ့ရှိပါ။"
                     )
                 }
                 return@launch
@@ -2545,50 +2615,102 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             _playerState.update { it.copy(isOfflineSource = isOffline, isBuffering = !isOffline, errorMessage = null) }
             pendingSeekSec = if (resumeSec > 0) resumeSec else null
 
-            val sayadawsSnapshot = allSayadaws.value.ifEmpty { repo.allSayadawsFlow.first() }
-            val st = _playerState.value
-            val activeQueue = if (st.queue.isNotEmpty()) st.queue else listOf(audio)
-            val startIndex = activeQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
-            val mediaItems = withContext(Dispatchers.Default) {
-                activeQueue.map { track ->
-                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id), sayadawsSnapshot)
+            // Deduplicate and bound queue off Main Thread so tapping an item in a huge list never stalls UI.
+            val sourceQueue = rawQueueList ?: _playerState.value.queue.ifEmpty { listOf(audio) }
+            val sayadawsSnapshot = allSayadaws.value.ifEmpty {
+                withTimeoutOrNull(1200L) { repo.allSayadawsFlow.first() }.orEmpty()
+            }
+            val prepared = withContext(Dispatchers.Default) {
+                val (boundedQueue, startIndex) = buildBoundedPlayQueue(audio, sourceQueue, MAX_PLAY_QUEUE_SIZE)
+                val byId = sayadawsSnapshot.associateBy { it.id }
+                val byName = sayadawsSnapshot.associateBy { it.name.trim().lowercase() }
+                val items = boundedQueue.map { track ->
+                    buildMediaItemIndexed(
+                        track = track,
+                        localFile = downloadManager.findVerifiedFile(localFilesMap, track.id),
+                        sayadawById = byId,
+                        sayadawByName = byName
+                    )
+                }
+                Triple(boundedQueue, startIndex, items)
+            }
+            if (!isActive || _playerState.value.currentTrack?.id != audio.id) return@launch
+
+            val (boundedQueue, startIndex, mediaItems) = prepared
+            if (mediaItems.isEmpty() || startIndex !in mediaItems.indices) {
+                _playerState.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "အသံဖိုင် ဖွင့်၍ မရပါ။ ပြန်လည်ကြိုးစားပါ။"
+                    )
+                }
+                return@launch
+            }
+            _playerState.update { st ->
+                if (st.currentTrack?.id == audio.id) {
+                    st.copy(queue = boundedQueue, currentIndex = startIndex)
+                } else {
+                    st
                 }
             }
+
+            val st = _playerState.value
             val startPosMs = if (resumeSec > 0) resumeSec * 1000L else 0L
+            lastBufferedPositionMs = startPosMs
 
             val ctrl = mediaController
             if (ctrl != null) {
                 pendingPlaybackRequest = null
-                ctrl.setMediaItems(mediaItems, startIndex, startPosMs)
-                ctrl.repeatMode = toPlayerRepeatMode(st.repeatMode)
-                ctrl.shuffleModeEnabled = st.shuffle
-                ctrl.setPlaybackSpeed(st.speed)
-                ctrl.prepare()
-                ctrl.play()
+                val dispatched = runCatching {
+                    ctrl.setMediaItems(mediaItems, startIndex, startPosMs)
+                    ctrl.repeatMode = toPlayerRepeatMode(st.repeatMode)
+                    ctrl.shuffleModeEnabled = st.shuffle
+                    ctrl.setPlaybackSpeed(st.speed)
+                    ctrl.prepare()
+                    ctrl.play()
+                }.isSuccess
+                if (!dispatched) {
+                    _playerState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            errorMessage = "အသံဖွင့်စနစ် ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည် — ထပ်မံနှိပ်ကြည့်ပါ"
+                        )
+                    }
+                } else if (!isOffline) {
+                    startBufferingWatchdog(audio.id)
+                }
             } else {
                 pendingPlaybackRequest = audio to resumeSec
                 repeat(12) {
                     delay(250L)
+                    if (!isActive) return@launch
                     val readyCtrl = mediaController
                     if (readyCtrl != null) {
                         val req = pendingPlaybackRequest
-                        if (req != null && req.first.id == audio.id) {
+                        if (req != null && req.first.id == audio.id && _playerState.value.currentTrack?.id == audio.id) {
                             pendingPlaybackRequest = null
                             val latestState = _playerState.value
-                            val latestSayadaws = allSayadaws.value.ifEmpty { sayadawsSnapshot }
-                            val q = if (latestState.queue.isNotEmpty()) latestState.queue else listOf(audio)
-                            val idx = q.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
-                            val items = withContext(Dispatchers.Default) {
-                                q.map { track ->
-                                    buildMediaItem(track, downloadManager.findVerifiedFile(localFilesMap, track.id), latestSayadaws)
+                            val dispatched = runCatching {
+                                readyCtrl.setMediaItems(mediaItems, startIndex, startPosMs)
+                                readyCtrl.repeatMode = toPlayerRepeatMode(latestState.repeatMode)
+                                readyCtrl.shuffleModeEnabled = latestState.shuffle
+                                readyCtrl.setPlaybackSpeed(latestState.speed)
+                                readyCtrl.prepare()
+                                readyCtrl.play()
+                            }.isSuccess
+                            if (!dispatched) {
+                                _playerState.update {
+                                    it.copy(
+                                        isBuffering = false,
+                                        isPlaying = false,
+                                        errorMessage = "အသံဖွင့်စနစ် ချိတ်ဆက်၍ မရသေးပါ — ထပ်မံနှိပ်ကြည့်ပါ"
+                                    )
                                 }
+                            } else if (!isOffline) {
+                                startBufferingWatchdog(audio.id)
                             }
-                            readyCtrl.setMediaItems(items, idx, startPosMs)
-                            readyCtrl.repeatMode = toPlayerRepeatMode(latestState.repeatMode)
-                            readyCtrl.shuffleModeEnabled = latestState.shuffle
-                            readyCtrl.setPlaybackSpeed(latestState.speed)
-                            readyCtrl.prepare()
-                            readyCtrl.play()
                         }
                         return@launch
                     }
@@ -2608,15 +2730,25 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlayPause() {
-        val ctrl = mediaController ?: return
-        if (ctrl.isPlaying) {
-            ctrl.pause()
+        val ctrl = mediaController
+        if (ctrl == null) {
+            _playerState.value.currentTrack?.let { startTrackAt(it, _playerState.value.positionSec) }
+            return
+        }
+        val isPlayingNow = runCatching { ctrl.isPlaying }.getOrDefault(false)
+        if (isPlayingNow) {
+            runCatching { ctrl.pause() }
+            cancelBufferingWatchdog()
             persistCurrentPositionNow()
         } else {
-            if (ctrl.playbackState == Player.STATE_IDLE || _playerState.value.errorMessage != null) {
+            val pState = runCatching { ctrl.playbackState }.getOrDefault(Player.STATE_IDLE)
+            if (pState == Player.STATE_IDLE || _playerState.value.errorMessage != null) {
                 _playerState.value.currentTrack?.let { startTrackAt(it, _playerState.value.positionSec) }
             } else {
-                ctrl.play()
+                val ok = runCatching { ctrl.play() }.isSuccess
+                if (!ok) {
+                    _playerState.value.currentTrack?.let { startTrackAt(it, _playerState.value.positionSec) }
+                }
             }
         }
     }
@@ -2624,17 +2756,20 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun retryCurrentTrack() {
         val st = _playerState.value
         val track = st.currentTrack ?: return
+        cancelBufferingWatchdog()
+        _playerState.update { it.copy(isBuffering = true, errorMessage = null) }
         startTrackAt(track, st.positionSec)
     }
 
     fun seekToSec(sec: Int) {
         val safe = sec.coerceAtLeast(0)
-        mediaController?.seekTo(safe * 1000L)
+        runCatching { mediaController?.seekTo(safe * 1000L) }
         _playerState.update { it.copy(positionSec = safe) }
     }
 
     fun seekByDeltaSec(delta: Int) {
         val st = _playerState.value
+        if (st.currentTrack == null) return
         val maxDur = if (st.durationSec > 0) st.durationSec else Int.MAX_VALUE
         seekToSec((st.positionSec + delta).coerceIn(0, maxDur))
     }
@@ -2643,10 +2778,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val st = _playerState.value
         if (st.queue.isEmpty()) return
         val ctrl = mediaController
-        if (ctrl != null && ctrl.mediaItemCount == st.queue.size && ctrl.hasNextMediaItem()) {
-            ctrl.seekToNextMediaItem()
-            return
-        }
+        val handledByCtrl = ctrl != null && runCatching {
+            if (ctrl.mediaItemCount == st.queue.size && ctrl.hasNextMediaItem()) {
+                ctrl.seekToNextMediaItem()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (handledByCtrl) return
         val nextIdx = if (st.shuffle && st.queue.size > 1) {
             val candidates = st.queue.indices.filter { it != st.currentIndex }
             candidates.random()
@@ -2668,10 +2808,15 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val ctrl = mediaController
-        if (ctrl != null && ctrl.mediaItemCount == st.queue.size && ctrl.hasPreviousMediaItem()) {
-            ctrl.seekToPreviousMediaItem()
-            return
-        }
+        val handledByCtrl = ctrl != null && runCatching {
+            if (ctrl.mediaItemCount == st.queue.size && ctrl.hasPreviousMediaItem()) {
+                ctrl.seekToPreviousMediaItem()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (handledByCtrl) return
         val prevIdx = if (st.currentIndex - 1 >= 0) st.currentIndex - 1 else st.queue.lastIndex
         selectQueueIndex(prevIdx)
     }
@@ -2680,21 +2825,31 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val st = _playerState.value
         val target = st.queue.getOrNull(index) ?: return
         persistCurrentPositionNow()
+        cancelBufferingWatchdog()
         val cachedOffline = completedOfflineFiles.value.containsKey(target.id)
         _playerState.update {
             it.copy(
                 currentIndex = index,
                 isOfflineSource = cachedOffline,
+                isBuffering = !cachedOffline,
                 positionSec = 0,
                 durationSec = target.durationSec,
                 errorMessage = null
             )
         }
         val ctrl = mediaController
-        if (ctrl != null && ctrl.mediaItemCount == st.queue.size && index in 0 until ctrl.mediaItemCount) {
-            ctrl.seekTo(index, 0L)
-            ctrl.prepare()
-            ctrl.play()
+        val dispatched = ctrl != null && runCatching {
+            if (ctrl.mediaItemCount == st.queue.size && index in 0 until ctrl.mediaItemCount) {
+                ctrl.seekTo(index, 0L)
+                ctrl.prepare()
+                ctrl.play()
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (dispatched) {
+            if (!cachedOffline) startBufferingWatchdog(target.id)
             viewModelScope.launch {
                 val verified = withContext(Dispatchers.IO) {
                     downloadManager.getVerifiedLocalFile(target.id) != null
@@ -2721,13 +2876,16 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val ctrl = mediaController
-        if (ctrl != null && index in 0 until ctrl.mediaItemCount) {
-            ctrl.removeMediaItem(index)
-        }
+        val remainingCount = runCatching {
+            if (ctrl != null && index in 0 until ctrl.mediaItemCount) {
+                ctrl.removeMediaItem(index)
+            }
+            ctrl?.mediaItemCount ?: -1
+        }.getOrDefault(-1)
         if (index == st.currentIndex) {
             val nextIdx = index.coerceAtMost(nextQueue.lastIndex)
             _playerState.update { it.copy(queue = nextQueue, currentIndex = nextIdx) }
-            if (ctrl == null || ctrl.mediaItemCount != nextQueue.size) {
+            if (ctrl == null || remainingCount != nextQueue.size) {
                 startTrackAt(nextQueue[nextIdx], 0)
             }
         } else {
@@ -2737,7 +2895,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        mediaController?.setPlaybackSpeed(speed)
+        runCatching { mediaController?.setPlaybackSpeed(speed) }
         _playerState.update { it.copy(speed = speed) }
     }
 
@@ -2748,7 +2906,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                 RepeatMode.ALL -> RepeatMode.ONE
                 RepeatMode.ONE -> RepeatMode.OFF
             }
-            mediaController?.repeatMode = toPlayerRepeatMode(next)
+            runCatching { mediaController?.repeatMode = toPlayerRepeatMode(next) }
             it.copy(repeatMode = next)
         }
     }
@@ -2756,7 +2914,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleShuffle() {
         _playerState.update {
             val next = !it.shuffle
-            mediaController?.shuffleModeEnabled = next
+            runCatching { mediaController?.shuffleModeEnabled = next }
             it.copy(shuffle = next)
         }
     }
@@ -2783,7 +2941,7 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                     _playerState.update { it.copy(sleepRemainingSec = remaining) }
                 }
                 if (isActive) {
-                    mediaController?.pause()
+                    runCatching { mediaController?.pause() }
                     persistCurrentPositionNow()
                     _playerState.update {
                         it.copy(sleepMode = SleepMode.OFF, sleepRemainingSec = null, isPlaying = false)
@@ -2800,9 +2958,14 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closePlayer() {
         persistCurrentPositionNow()
+        startTrackJob?.cancel()
+        cancelBufferingWatchdog()
         sleepTimerJob?.cancel()
-        mediaController?.stop()
-        mediaController?.clearMediaItems()
+        pendingPlaybackRequest = null
+        runCatching {
+            mediaController?.stop()
+            mediaController?.clearMediaItems()
+        }
         _playerState.value = PlayerUiState(speed = settings.value.defaultSpeed)
     }
 
@@ -2811,9 +2974,11 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         val track = st.currentTrack ?: return
         if (st.positionSec > 5) {
             val done = st.durationSec > 0 && st.positionSec >= st.durationSec - 10
-            viewModelScope.launch {
-                repo.savePlaybackProgress(track, st.positionSec, st.durationSec, completed = done)
-                scheduleCloudSyncIfSignedIn()
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    repo.savePlaybackProgress(track, st.positionSec, st.durationSec, completed = done)
+                    scheduleCloudSyncIfSignedIn()
+                }
             }
         }
     }
@@ -3619,6 +3784,8 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         adminDataJob?.cancel()
         cloudSyncJob?.cancel()
         startTrackJob?.cancel()
+        bufferingWatchdogJob?.cancel()
+        progressSaveJob?.cancel()
         sleepTimerJob?.cancel()
         backgroundExpansionJob?.cancel()
         mediaSyncJobByType.values.forEach { it.cancel() }
@@ -3631,10 +3798,10 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
             } catch (_: Exception) {
             }
         }
-        mediaController?.removeListener(playerListener)
-        mediaController?.release()
+        runCatching { mediaController?.removeListener(playerListener) }
+        runCatching { mediaController?.release() }
         mediaController = null
-        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
         super.onCleared()
     }
 
@@ -3644,6 +3811,39 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_LAST_ACCOUNT_BACKUP_PREFIX = "last_account_backup_"
         private const val KEY_GUEST_PROMPT_DISMISSED_PREFIX = "guest_prompt_dismissed_"
         private const val CATALOG_SYNC_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+        internal const val MAX_PLAY_QUEUE_SIZE = 120
+        internal const val BUFFERING_TIMEOUT_MS = 25_000L
+
+        internal fun buildBoundedPlayQueue(
+            audio: DhammaAudio,
+            queueList: List<DhammaAudio>,
+            maxQueueSize: Int = MAX_PLAY_QUEUE_SIZE
+        ): Pair<List<DhammaAudio>, Int> {
+            val safeCap = maxQueueSize.coerceAtLeast(1)
+            val cleanQueue = buildList {
+                val seenIds = HashSet<String>()
+                val seenUrls = HashSet<String>()
+                val audioCanon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+                val rawOrdered = if (queueList.any { it.id == audio.id }) queueList else listOf(audio) + queueList
+                for (item in rawOrdered) {
+                    val canon = DhammaDownloadScraper.canonicalizeUrl(item.audioUrl)
+                    if (item.id != audio.id && audioCanon.isNotBlank() && canon == audioCanon) continue
+                    val idOk = seenIds.add(item.id)
+                    val urlOk = canon.isBlank() || seenUrls.add(canon)
+                    if (idOk && urlOk) add(item)
+                }
+            }
+            if (cleanQueue.isEmpty()) return listOf(audio) to 0
+            val rawIdx = cleanQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+            val boundedQueue = if (cleanQueue.size <= safeCap) {
+                cleanQueue
+            } else {
+                val start = (rawIdx - safeCap / 2).coerceIn(0, cleanQueue.size - safeCap)
+                cleanQueue.subList(start, start + safeCap)
+            }
+            val boundedIdx = boundedQueue.indexOfFirst { it.id == audio.id }.coerceAtLeast(0)
+            return boundedQueue to boundedIdx
+        }
 
         @Volatile
         internal var skipAutoSyncForTesting: Boolean = false

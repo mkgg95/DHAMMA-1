@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dhammaaudio.kmpzqx.R
+import com.dhammaaudiopro.LowRamProfile
 import com.dhammaaudiopro.data.model.DhammaAudio
 import com.dhammaaudiopro.data.model.DhammaDisplayFormatter
 import com.dhammaaudiopro.data.model.DhammaMediaType
@@ -1524,8 +1525,10 @@ fun DhammaCoverImage(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(12.dp)
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val density = LocalDensity.current
+    val lowRam = remember(context) { LowRamProfile.isLowRamDevice(context) }
+    val maxPx = if (lowRam) 512 else 768
     val fallback = coverDrawableForCategory(categoryId)
     val fallbackAlignment = remember(fallback) { coverBannerAlignmentForDrawable(fallback) }
     val normalizedUrl = remember(customUrl) { DhammaWebsiteApi.resolveWebsiteMediaUrl(customUrl) }
@@ -1537,14 +1540,14 @@ fun DhammaCoverImage(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(128, 900)
-        val reqH = with(density) { maxHeight.roundToPx() }.coerceIn(128, 900)
+        val reqW = with(density) { maxWidth.roundToPx() }.coerceIn(128, maxPx)
+        val reqH = with(density) { maxHeight.roundToPx() }.coerceIn(128, maxPx)
         if (useRemote) {
             val request = remember(context, normalizedUrl, reqW, reqH) {
                 ImageRequest.Builder(context)
                     .data(normalizedUrl)
                     .size(reqW, reqH)
-                    .allowRgb565(false)
+                    .allowRgb565(true)
                     .crossfade(false)
                     .build()
             }
@@ -1585,9 +1588,11 @@ fun TeacherAvatar(
     size: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val density = LocalDensity.current
-    val targetPx = with(density) { size.roundToPx() }.coerceIn(160, 512)
+    val lowRam = remember(context) { LowRamProfile.isLowRamDevice(context) }
+    val maxPx = if (lowRam) 320 else 440
+    val targetPx = with(density) { size.roundToPx() }.coerceIn(160, maxPx)
     val normalizedUrl = remember(photoUrl) { DhammaWebsiteApi.resolveWebsiteMediaUrl(photoUrl) }
     var loadFailed by remember(normalizedUrl) { mutableStateOf(false) }
     var loadSucceeded by remember(normalizedUrl) { mutableStateOf(false) }

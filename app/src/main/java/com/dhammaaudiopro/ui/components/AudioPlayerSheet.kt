@@ -412,29 +412,21 @@ fun FullAudioPlayerOverlay(
     val track = state.currentTrack ?: return
     BackHandler { onCollapse() }
 
-    val resolvedTeacherPhoto = teacherPhotoUrl.ifBlank { track.coverUrl }
-    val effectiveArtwork = track.coverUrl.ifBlank { teacherPhotoUrl }
-
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var customSleepText by remember { mutableStateOf("20") }
 
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubValue by remember { mutableFloatStateOf(0f) }
-    val displayPos = if (isScrubbing) scrubValue.toInt() else state.positionSec
-    val sliderMax = state.durationSec.coerceAtLeast(1).toFloat()
-
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accentHighlight = if (isDark) WarmGoldSoft else PlayerMintHighlight
     val accentBorder = if (isDark) WarmGoldAccent.copy(alpha = 0.45f) else HeroBorderTeal
-    val playerContext = LocalContext.current
+    val playerAppContext = LocalContext.current.applicationContext
     val playerDensity = LocalDensity.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val bgW = with(playerDensity) { maxWidth.roundToPx() }.coerceIn(480, 1440)
-        val bgH = with(playerDensity) { maxHeight.roundToPx() }.coerceIn(640, 2400)
-        val bgRequest = remember(playerContext, bgW, bgH) {
-            ImageRequest.Builder(playerContext)
+        val bgW = with(playerDensity) { maxWidth.roundToPx() }.coerceIn(480, 1280)
+        val bgH = with(playerDensity) { maxHeight.roundToPx() }.coerceIn(640, 2160)
+        val bgRequest = remember(playerAppContext, bgW, bgH) {
+            ImageRequest.Builder(playerAppContext)
                 .data(R.drawable.bg_bagan_pagodas)
                 .size(bgW, bgH)
                 .allowRgb565(true)
@@ -543,193 +535,16 @@ fun FullAudioPlayerOverlay(
 
             Spacer(Modifier.height(14.dp))
 
-            AnimatedContent(
-                targetState = track.id,
-                transitionSpec = {
-                    fadeIn(tween(240)) togetherWith fadeOut(tween(180))
-                },
-                label = "playerHeroTrack"
-            ) { _ ->
-                val currentArtwork = track.coverUrl.ifBlank { teacherPhotoUrl }
-                val currentSayadawPhoto = teacherPhotoUrl.ifBlank { track.coverUrl }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Paired Pagoda / Cover Artwork + Prominent Uncropped Sayadaw Portrait Medallion
-                    Box(
-                        modifier = Modifier
-                            .width(264.dp)
-                            .height(266.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(222.dp)
-                                .shadow(elevation = 20.dp, shape = RoundedCornerShape(26.dp), clip = false)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(ClayMidnightLip)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = 4.dp)
-                                    .clip(RoundedCornerShape(25.dp))
-                                    .border(
-                                        1.5.dp,
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                if (isDark) WarmGoldAccent.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.55f),
-                                                accentBorder
-                                            )
-                                        ),
-                                        RoundedCornerShape(25.dp)
-                                    )
-                            ) {
-                                DhammaCoverImage(
-                                    categoryId = track.categoryId,
-                                    customUrl = currentArtwork,
-                                    contentDescription = track.title,
-                                    shape = RoundedCornerShape(25.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    Color.Transparent,
-                                                    DarkNavyBg.copy(alpha = 0.42f)
-                                                )
-                                            )
-                                        )
-                                )
-
-                                if (state.queue.size > 1) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = ClayMidnightSurface.copy(alpha = 0.88f),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "${state.currentIndex + 1} / ${state.queue.size}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = BannerCoolWhite,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = ClayMidnightSurface.copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, accentHighlight.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(10.dp)
-                                ) {
-                                    Text(
-                                        text = if (state.isOfflineSource) "${track.format} · အော့ဖ်လိုင်း" else track.format,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = accentHighlight,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Large uncropped Sayadaw portrait anchored at the bottom center of artwork
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .size(94.dp)
-                                .shadow(elevation = 14.dp, shape = CircleShape, clip = false)
-                                .clip(CircleShape)
-                                .background(if (isDark) DarkNavyBg else Color.White)
-                                .border(
-                                    2.dp,
-                                    if (isDark) WarmGoldAccent else DeepTealPrimary.copy(alpha = 0.75f),
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TeacherAvatar(
-                                name = track.teacherName,
-                                photoUrl = currentSayadawPhoto,
-                                size = 86.dp
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // Clear Sayadaw Name Pill
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = ClayMidnightSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, accentBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RecordVoiceOver,
-                                contentDescription = null,
-                                tint = accentHighlight,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = track.teacherName,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = accentHighlight,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Track Title (sanitized so raw URLs never appear)
-                    val displayTitle = remember(track.title, track.section, track.categoryName) {
-                        DhammaDisplayFormatter.formatAudioTitle(track.title, track.section, track.categoryName)
-                    }
-                    Text(
-                        text = displayTitle,
-                        style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
-                        color = BannerCoolWhite,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-
-                    val sectionText = remember(track.section, displayTitle) {
-                        DhammaDisplayFormatter.formatSectionName(track.section)?.takeIf {
-                            it.isNotBlank() && !displayTitle.contains(it, ignoreCase = true)
-                        }
-                    }
-                    if (!sectionText.isNullOrBlank()) {
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            text = sectionText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BannerMintSubtitle,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            PlayerHeroTrackSection(
+                track = track,
+                teacherPhotoUrl = teacherPhotoUrl,
+                queueSize = state.queue.size,
+                currentIndex = state.currentIndex,
+                isOfflineSource = state.isOfflineSource,
+                isDark = isDark,
+                accentHighlight = accentHighlight,
+                accentBorder = accentBorder
+            )
 
             // Error notice
             if (state.errorMessage != null) {
@@ -762,185 +577,14 @@ fun FullAudioPlayerOverlay(
 
             Spacer(Modifier.height(20.dp))
 
-            // Sleek luminous gradient scrubber & clean elapsed/remaining timestamps
-            val hasDuration = state.durationSec > 0
-            val remaining = if (hasDuration) (state.durationSec - displayPos).coerceAtLeast(0) else 0
-            val trackFraction = if (hasDuration) (displayPos.toFloat() / sliderMax).coerceIn(0f, 1f) else 0f
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .pointerInput(hasDuration, sliderMax) {
-                            if (!hasDuration) return@pointerInput
-                            detectTapGestures { offset ->
-                                val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                                val frac = (offset.x / widthPx).coerceIn(0f, 1f)
-                                val targetSec = (frac * sliderMax).toInt()
-                                scrubValue = targetSec.toFloat()
-                                isScrubbing = false
-                                onSeekTo(targetSec)
-                            }
-                        }
-                        .pointerInput(hasDuration, sliderMax) {
-                            if (!hasDuration) return@pointerInput
-                            detectHorizontalDragGestures(
-                                onDragStart = { offset ->
-                                    isScrubbing = true
-                                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
-                                    scrubValue = frac * sliderMax
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                                    val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
-                                    scrubValue = frac * sliderMax
-                                },
-                                onDragEnd = {
-                                    onSeekTo(scrubValue.toInt())
-                                    isScrubbing = false
-                                },
-                                onDragCancel = {
-                                    isScrubbing = false
-                                }
-                            )
-                        },
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    val trackWidth = maxWidth
-                    val activeWidth = (trackWidth * trackFraction).coerceIn(0.dp, trackWidth)
-                    val thumbHaloSize = if (isScrubbing) 28.dp else 24.dp
-                    val thumbCoreSize = if (isScrubbing) 16.dp else 14.dp
-                    val thumbOffsetX = (activeWidth - (thumbHaloSize / 2f))
-                        .coerceIn(0.dp, (trackWidth - thumbHaloSize).coerceAtLeast(0.dp))
-
-                    // Inactive luminous mist rail
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.5.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(BannerCoolWhite.copy(alpha = 0.22f))
-                    )
-
-                    // Soft aura behind active progress
-                    if (trackFraction > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .width(activeWidth)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (isDark) {
-                                            listOf(
-                                                DarkNavyPrimaryTop.copy(alpha = 0.42f),
-                                                WarmGoldAccent.copy(alpha = 0.48f)
-                                            )
-                                        } else {
-                                            listOf(
-                                                DeepTealPrimary.copy(alpha = 0.34f),
-                                                ClayPinkAccent.copy(alpha = 0.44f)
-                                            )
-                                        }
-                                    )
-                                )
-                        )
-
-                        // Active luminous gradient track
-                        Box(
-                            modifier = Modifier
-                                .width(activeWidth)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (isDark) {
-                                            listOf(
-                                                DeepTealPrimary,
-                                                WarmGoldAccent,
-                                                WarmGoldSoft
-                                            )
-                                        } else {
-                                            listOf(
-                                                DeepTealPrimary,
-                                                ClayPinkAccent,
-                                                PlayerMintHighlight
-                                            )
-                                        }
-                                    )
-                                )
-                        )
-                    }
-
-                    // Glowing circular pearl thumb with soft halo
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { translationX = thumbOffsetX.toPx() }
-                            .size(thumbHaloSize)
-                            .clip(CircleShape)
-                            .background(
-                                accentHighlight.copy(
-                                    alpha = if (isScrubbing || state.isPlaying) 0.34f else 0.22f
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(thumbCoreSize)
-                                .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .border(1.5.dp, accentHighlight, CircleShape)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(2.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = formatTimeSec(displayPos),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = BannerCoolWhite
-                    )
-                    if (hasDuration) {
-                        Text(
-                            text = "-${formatTimeSec(remaining)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = BannerMintSubtitle.copy(alpha = 0.78f)
-                        )
-                    }
-                    Text(
-                        text = if (hasDuration) formatTimeSec(state.durationSec) else "--:--",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = if (hasDuration) accentHighlight else BannerMintSubtitle
-                    )
-                }
-            }
+            PlayerProgressSection(
+                positionSec = state.positionSec,
+                durationSec = state.durationSec,
+                isPlaying = state.isPlaying,
+                isDark = isDark,
+                accentHighlight = accentHighlight,
+                onSeekTo = onSeekTo
+            )
 
             Spacer(Modifier.height(20.dp))
 
@@ -1559,6 +1203,400 @@ fun FullAudioPlayerOverlay(
                 }
                 Spacer(Modifier.height(10.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerHeroTrackSection(
+    track: DhammaAudio,
+    teacherPhotoUrl: String,
+    queueSize: Int,
+    currentIndex: Int,
+    isOfflineSource: Boolean,
+    isDark: Boolean,
+    accentHighlight: Color,
+    accentBorder: Color
+) {
+    AnimatedContent(
+        targetState = track,
+        contentKey = { it.id },
+        transitionSpec = {
+            fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+        },
+        label = "playerHeroTrack"
+    ) { animatedTrack ->
+        val currentArtwork = animatedTrack.coverUrl.ifBlank { teacherPhotoUrl }
+        val currentSayadawPhoto = teacherPhotoUrl.ifBlank { animatedTrack.coverUrl }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Paired Pagoda / Cover Artwork + Prominent Uncropped Sayadaw Portrait Medallion
+            Box(
+                modifier = Modifier
+                    .width(264.dp)
+                    .height(266.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(222.dp)
+                        .shadow(elevation = 20.dp, shape = RoundedCornerShape(26.dp), clip = false)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(ClayMidnightLip)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 4.dp)
+                            .clip(RoundedCornerShape(25.dp))
+                            .border(
+                                1.5.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        if (isDark) WarmGoldAccent.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.55f),
+                                        accentBorder
+                                    )
+                                ),
+                                RoundedCornerShape(25.dp)
+                            )
+                    ) {
+                        DhammaCoverImage(
+                            categoryId = animatedTrack.categoryId,
+                            customUrl = currentArtwork,
+                            contentDescription = animatedTrack.title,
+                            shape = RoundedCornerShape(25.dp),
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            DarkNavyBg.copy(alpha = 0.42f)
+                                        )
+                                    )
+                                )
+                        )
+
+                        if (queueSize > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ClayMidnightSurface.copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = "${(currentIndex + 1).coerceIn(1, queueSize)} / $queueSize",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = BannerCoolWhite,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ClayMidnightSurface.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, accentHighlight.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = if (isOfflineSource) "${animatedTrack.format} · အော့ဖ်လိုင်း" else animatedTrack.format,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = accentHighlight,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Large uncropped Sayadaw portrait anchored at the bottom center of artwork
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(94.dp)
+                        .shadow(elevation = 14.dp, shape = CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(if (isDark) DarkNavyBg else Color.White)
+                        .border(
+                            2.dp,
+                            if (isDark) WarmGoldAccent else DeepTealPrimary.copy(alpha = 0.75f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TeacherAvatar(
+                        name = animatedTrack.teacherName,
+                        photoUrl = currentSayadawPhoto,
+                        size = 86.dp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Clear Sayadaw Name Pill
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = ClayMidnightSurface.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, accentBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = accentHighlight,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = animatedTrack.teacherName,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentHighlight,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Track Title (sanitized so raw URLs never appear)
+            val displayTitle = remember(animatedTrack.title, animatedTrack.section, animatedTrack.categoryName) {
+                DhammaDisplayFormatter.formatAudioTitle(animatedTrack.title, animatedTrack.section, animatedTrack.categoryName)
+            }
+            Text(
+                text = displayTitle,
+                style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp),
+                color = BannerCoolWhite,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            val sectionText = remember(animatedTrack.section, displayTitle) {
+                DhammaDisplayFormatter.formatSectionName(animatedTrack.section)?.takeIf {
+                    it.isNotBlank() && !displayTitle.contains(it, ignoreCase = true)
+                }
+            }
+            if (!sectionText.isNullOrBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = sectionText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BannerMintSubtitle,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerProgressSection(
+    positionSec: Int,
+    durationSec: Int,
+    isPlaying: Boolean,
+    isDark: Boolean,
+    accentHighlight: Color,
+    onSeekTo: (Int) -> Unit
+) {
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubValue by remember { mutableFloatStateOf(0f) }
+    val displayPos = if (isScrubbing) scrubValue.toInt() else positionSec
+    val sliderMax = durationSec.coerceAtLeast(1).toFloat()
+    val hasDuration = durationSec > 0
+    val remaining = if (hasDuration) (durationSec - displayPos).coerceAtLeast(0) else 0
+    val trackFraction = if (hasDuration) (displayPos.toFloat() / sliderMax).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .pointerInput(hasDuration, sliderMax) {
+                    if (!hasDuration) return@pointerInput
+                    detectTapGestures { offset ->
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                        val targetSec = (frac * sliderMax).toInt()
+                        scrubValue = targetSec.toFloat()
+                        isScrubbing = false
+                        onSeekTo(targetSec)
+                    }
+                }
+                .pointerInput(hasDuration, sliderMax) {
+                    if (!hasDuration) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isScrubbing = true
+                            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                            val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                            scrubValue = frac * sliderMax
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                            val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            scrubValue = frac * sliderMax
+                        },
+                        onDragEnd = {
+                            onSeekTo(scrubValue.toInt())
+                            isScrubbing = false
+                        },
+                        onDragCancel = {
+                            isScrubbing = false
+                        }
+                    )
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val trackWidth = maxWidth
+            val activeWidth = (trackWidth * trackFraction).coerceIn(0.dp, trackWidth)
+            val thumbHaloSize = if (isScrubbing) 28.dp else 24.dp
+            val thumbCoreSize = if (isScrubbing) 16.dp else 14.dp
+            val thumbOffsetX = (activeWidth - (thumbHaloSize / 2f))
+                .coerceIn(0.dp, (trackWidth - thumbHaloSize).coerceAtLeast(0.dp))
+
+            // Inactive luminous mist rail
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(BannerCoolWhite.copy(alpha = 0.22f))
+            )
+
+            // Soft aura behind active progress
+            if (trackFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .width(activeWidth)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (isDark) {
+                                    listOf(
+                                        DarkNavyPrimaryTop.copy(alpha = 0.42f),
+                                        WarmGoldAccent.copy(alpha = 0.48f)
+                                    )
+                                } else {
+                                    listOf(
+                                        DeepTealPrimary.copy(alpha = 0.34f),
+                                        ClayPinkAccent.copy(alpha = 0.44f)
+                                    )
+                                }
+                            )
+                        )
+                )
+
+                // Active luminous gradient track
+                Box(
+                    modifier = Modifier
+                        .width(activeWidth)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (isDark) {
+                                    listOf(
+                                        DeepTealPrimary,
+                                        WarmGoldAccent,
+                                        WarmGoldSoft
+                                    )
+                                } else {
+                                    listOf(
+                                        DeepTealPrimary,
+                                        ClayPinkAccent,
+                                        PlayerMintHighlight
+                                    )
+                                }
+                            )
+                        )
+                )
+            }
+
+            // Glowing circular pearl thumb with soft halo
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { translationX = thumbOffsetX.toPx() }
+                    .size(thumbHaloSize)
+                    .clip(CircleShape)
+                    .background(
+                        accentHighlight.copy(
+                            alpha = if (isScrubbing || isPlaying) 0.34f else 0.22f
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(thumbCoreSize)
+                        .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(1.5.dp, accentHighlight, CircleShape)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatTimeSec(displayPos),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = BannerCoolWhite
+            )
+            if (hasDuration) {
+                Text(
+                    text = "-${formatTimeSec(remaining)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = BannerMintSubtitle.copy(alpha = 0.78f)
+                )
+            }
+            Text(
+                text = if (hasDuration) formatTimeSec(durationSec) else "--:--",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (hasDuration) accentHighlight else BannerMintSubtitle
+            )
         }
     }
 }

@@ -30,8 +30,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -49,6 +52,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,6 +92,7 @@ class DhammaPlaybackService : MediaSessionService() {
             .build()
 
         val lowRam = LowRamProfile.isLowRamDevice(this)
+        DhammaArtworkCompositor.configureForDevice(lowRam)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 if (lowRam) 8_000 else 12_000,
@@ -99,7 +104,16 @@ class DhammaPlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("DhammaAudio/1.0")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
         val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -146,7 +160,9 @@ class DhammaPlaybackService : MediaSessionService() {
             .setPeriodicPositionUpdateEnabled(true)
             .build()
 
-        setMediaNotificationProvider(DhammaMediaNotificationProvider(applicationContext))
+        setMediaNotificationProvider(DhammaMediaNotificationProvider(applicationContext, artworkScope))
+        // Pre-warm default fallback notification artwork off the main thread
+        DhammaArtworkCompositor.warmFallbackAsync(applicationContext, artworkScope, null)
     }
 
     private fun ensureNotificationChannel() {
@@ -175,25 +191,30 @@ class DhammaPlaybackService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     internal fun createNotificationProviderForTesting(): MediaNotification.Provider =
-        DhammaMediaNotificationProvider(applicationContext)
+        DhammaMediaNotificationProvider(applicationContext, artworkScope)
 
     @OptIn(UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
-        if (player != null &&
-            !player.playWhenReady &&
-            player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-        ) {
-            pauseAllPlayersAndStopSelf()
+        runCatching {
+            val player = mediaSession?.player
+            if (player != null &&
+                !player.playWhenReady &&
+                player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            ) {
+                pauseAllPlayersAndStopSelf()
+            }
         }
     }
 
     override fun onDestroy() {
         artworkScope.cancel()
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
+        DhammaArtworkCompositor.clearWarmingState()
+        runCatching {
+            mediaSession?.run {
+                runCatching { player.release() }
+                runCatching { release() }
+                mediaSession = null
+            }
         }
         super.onDestroy()
     }
@@ -236,45 +257,67 @@ class DhammaPlaybackService : MediaSessionService() {
         }
 
         override fun seekToNext() {
-            if (super.hasNextMediaItem()) {
-                super.seekToNext()
-            } else if (exo.mediaItemCount > 1) {
-                exo.seekTo(0, 0L)
-                exo.prepare()
-                exo.play()
+            if (exo.mediaItemCount <= 0) return
+            runCatching {
+                if (super.hasNextMediaItem()) {
+                    super.seekToNext()
+                } else if (exo.mediaItemCount > 1) {
+                    exo.seekTo(0, 0L)
+                    exo.prepare()
+                    exo.play()
+                }
             }
         }
 
         override fun seekToNextMediaItem() {
-            if (super.hasNextMediaItem()) {
-                super.seekToNextMediaItem()
-            } else if (exo.mediaItemCount > 1) {
-                exo.seekTo(0, 0L)
-                exo.prepare()
-                exo.play()
+            if (exo.mediaItemCount <= 0) return
+            runCatching {
+                if (super.hasNextMediaItem()) {
+                    super.seekToNextMediaItem()
+                } else if (exo.mediaItemCount > 1) {
+                    exo.seekTo(0, 0L)
+                    exo.prepare()
+                    exo.play()
+                }
             }
         }
 
         override fun seekToPrevious() {
-            if (exo.currentPosition > maxSeekToPreviousPosition) {
-                exo.seekTo(0L)
-            } else if (super.hasPreviousMediaItem()) {
-                super.seekToPrevious()
-            } else if (exo.mediaItemCount > 1) {
-                exo.seekTo(exo.mediaItemCount - 1, 0L)
-                exo.prepare()
-                exo.play()
+            if (exo.mediaItemCount <= 0) return
+            runCatching {
+                if (exo.currentPosition > maxSeekToPreviousPosition) {
+                    exo.seekTo(0L)
+                } else if (super.hasPreviousMediaItem()) {
+                    super.seekToPrevious()
+                } else if (exo.mediaItemCount > 1) {
+                    exo.seekTo(exo.mediaItemCount - 1, 0L)
+                    exo.prepare()
+                    exo.play()
+                }
             }
         }
 
         override fun seekToPreviousMediaItem() {
-            if (super.hasPreviousMediaItem()) {
-                super.seekToPreviousMediaItem()
-            } else if (exo.mediaItemCount > 1) {
-                exo.seekTo(exo.mediaItemCount - 1, 0L)
-                exo.prepare()
-                exo.play()
+            if (exo.mediaItemCount <= 0) return
+            runCatching {
+                if (super.hasPreviousMediaItem()) {
+                    super.seekToPreviousMediaItem()
+                } else if (exo.mediaItemCount > 1) {
+                    exo.seekTo(exo.mediaItemCount - 1, 0L)
+                    exo.prepare()
+                    exo.play()
+                }
             }
+        }
+
+        override fun seekBack() {
+            if (exo.mediaItemCount <= 0) return
+            runCatching { super.seekBack() }
+        }
+
+        override fun seekForward() {
+            if (exo.mediaItemCount <= 0) return
+            runCatching { super.seekForward() }
         }
 
         private fun isSkipCommand(command: Int): Boolean {
@@ -292,7 +335,8 @@ class DhammaPlaybackService : MediaSessionService() {
      */
     @UnstableApi
     private class DhammaMediaNotificationProvider(
-        private val appContext: Context
+        private val appContext: Context,
+        private val artworkScope: CoroutineScope
     ) : DefaultMediaNotificationProvider(
         appContext,
         NotificationIdProvider { NOTIFICATION_ID },
@@ -327,9 +371,12 @@ class DhammaPlaybackService : MediaSessionService() {
             builder.setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             builder.setShowWhen(false)
             val artworkUri = mediaSession.player.mediaMetadata.artworkUri
-            val largeArtwork = DhammaArtworkCompositor.getCachedOrImmediateComposite(appContext, artworkUri)
+            // Strict main-thread safety: memory lookup only; never decode/draw bitmaps here.
+            val largeArtwork = DhammaArtworkCompositor.getCachedOrFallback(artworkUri)
             if (largeArtwork != null) {
                 builder.setLargeIcon(largeArtwork)
+            } else {
+                DhammaArtworkCompositor.warmFallbackAsync(appContext, artworkScope, artworkUri)
             }
             return compactIndices
         }
@@ -344,19 +391,33 @@ class DhammaPlaybackService : MediaSessionService() {
         private val appContext: Context,
         private val scope: CoroutineScope
     ) : BitmapLoader {
+        private companion object {
+            const val MAX_EMBEDDED_BYTES = 8 * 1024 * 1024
+        }
+
         override fun supportsMimeType(mimeType: String): Boolean {
             return mimeType.startsWith("image/")
         }
 
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
-            val decoded = runCatching {
-                BitmapFactory.decodeByteArray(data, 0, data.size)
-            }.getOrNull() ?: DhammaArtworkCompositor.composeArtwork(appContext, portrait = null, teacherName = "", categoryId = "")
-            return if (decoded != null) {
-                Futures.immediateFuture(decoded)
-            } else {
-                Futures.immediateFailedFuture(IllegalStateException("Unable to decode artwork"))
+            val future = SettableFuture.create<Bitmap>()
+            scope.launch {
+                try {
+                    val decoded = if (data.isNotEmpty() && data.size <= MAX_EMBEDDED_BYTES) {
+                        DhammaArtworkCompositor.decodeSampledBytes(data, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+                    } else {
+                        null
+                    } ?: DhammaArtworkCompositor.getOrCreateFallback(appContext, teacherName = "", categoryId = "")
+                    if (decoded != null && !decoded.isRecycled) {
+                        future.set(decoded)
+                    } else {
+                        future.setException(IllegalStateException("Unable to decode artwork"))
+                    }
+                } catch (t: Throwable) {
+                    future.setException(t)
+                }
             }
+            return future
         }
 
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
@@ -369,57 +430,77 @@ class DhammaPlaybackService : MediaSessionService() {
             val teacherName = if (uri.scheme == ARTWORK_SCHEME) uri.getQueryParameter("teacher").orEmpty() else ""
             val categoryId = if (uri.scheme == ARTWORK_SCHEME) uri.getQueryParameter("category").orEmpty() else ""
             val resolvedPhoto = DhammaWebsiteApi.resolveWebsiteMediaUrl(photoParam)
+            val cacheKey = uri.toString()
 
             if (!resolvedPhoto.startsWith("https://")) {
-                val immediate = DhammaArtworkCompositor.composeAndCache(
-                    context = appContext,
-                    cacheKey = uri.toString(),
-                    portrait = null,
-                    teacherName = teacherName,
-                    categoryId = categoryId
-                )
-                return if (immediate != null) {
-                    Futures.immediateFuture(immediate)
-                } else {
-                    Futures.immediateFailedFuture(IllegalStateException("Missing composite artwork fallback"))
+                DhammaArtworkCompositor.getCachedFallback(teacherName, categoryId)?.let { fb ->
+                    return Futures.immediateFuture(fb)
                 }
+                val future = SettableFuture.create<Bitmap>()
+                scope.launch {
+                    try {
+                        val fallback = DhammaArtworkCompositor.getOrCreateFallback(appContext, teacherName, categoryId)
+                        if (fallback != null && !fallback.isRecycled) {
+                            DhammaArtworkCompositor.putComposite(cacheKey, fallback)
+                            future.set(fallback)
+                        } else {
+                            future.setException(IllegalStateException("Missing composite artwork fallback"))
+                        }
+                    } catch (t: Throwable) {
+                        future.setException(t)
+                    }
+                }
+                return future
             }
 
             val future = SettableFuture.create<Bitmap>()
             scope.launch {
-                val loadedPortrait = runCatching {
-                    val request = ImageRequest.Builder(appContext)
-                        .data(resolvedPhoto)
-                        .size(360, 360)
-                        .allowHardware(false)
-                        .build()
-                    val result = appContext.imageLoader.execute(request)
-                    val drawable = (result as? SuccessResult)?.drawable ?: return@runCatching null
-                    when (drawable) {
-                        is BitmapDrawable -> drawable.bitmap?.takeIf { !it.isRecycled }
-                        else -> {
-                            val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 360
-                            val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 360
-                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
-                                val c = Canvas(bmp)
-                                drawable.setBounds(0, 0, w, h)
-                                drawable.draw(c)
+                try {
+                    val loadedPortrait = try {
+                        val request = ImageRequest.Builder(appContext)
+                            .data(resolvedPhoto)
+                            .size(360, 360)
+                            .allowHardware(false)
+                            .build()
+                        val result = appContext.imageLoader.execute(request)
+                        val drawable = (result as? SuccessResult)?.drawable
+                        when (drawable) {
+                            is BitmapDrawable -> drawable.bitmap?.takeIf { !it.isRecycled }
+                            null -> null
+                            else -> {
+                                val w = drawable.intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(360) ?: 360
+                                val h = drawable.intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(360) ?: 360
+                                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                                    val c = Canvas(bmp)
+                                    drawable.setBounds(0, 0, w, h)
+                                    drawable.draw(c)
+                                }
                             }
                         }
+                    } catch (_: Throwable) {
+                        null
                     }
-                }.getOrNull()
 
-                val composite = DhammaArtworkCompositor.composeAndCache(
-                    context = appContext,
-                    cacheKey = uri.toString(),
-                    portrait = loadedPortrait,
-                    teacherName = teacherName,
-                    categoryId = categoryId
-                )
-                if (composite != null) {
-                    future.set(composite)
-                } else {
-                    future.setException(IllegalStateException("Failed to compose artwork"))
+                    val composite = if (loadedPortrait != null) {
+                        DhammaArtworkCompositor.composeAndCache(
+                            context = appContext,
+                            cacheKey = cacheKey,
+                            portrait = loadedPortrait,
+                            teacherName = teacherName,
+                            categoryId = categoryId
+                        )
+                    } else {
+                        DhammaArtworkCompositor.getOrCreateFallback(appContext, teacherName, categoryId)?.also { fb ->
+                            DhammaArtworkCompositor.putComposite(cacheKey, fb)
+                        }
+                    }
+                    if (composite != null && !composite.isRecycled) {
+                        future.set(composite)
+                    } else {
+                        future.setException(IllegalStateException("Failed to compose artwork"))
+                    }
+                } catch (t: Throwable) {
+                    future.setException(t)
                 }
             }
             return future
@@ -427,22 +508,107 @@ class DhammaPlaybackService : MediaSessionService() {
     }
 
     internal object DhammaArtworkCompositor {
-        private val compositeCache = object : LruCache<String, Bitmap>(16) {}
+        private const val NORMAL_COMPOSITE_KB = 12 * 1024
+        private const val LOW_RAM_COMPOSITE_KB = 6 * 1024
+        private const val NORMAL_FALLBACK_KB = 4 * 1024
+        private const val LOW_RAM_FALLBACK_KB = 2 * 1024
+
+        @Volatile
+        private var compositeCache: LruCache<String, Bitmap> = createBitmapCache(NORMAL_COMPOSITE_KB)
+
+        @Volatile
+        private var fallbackCache: LruCache<String, Bitmap> = createBitmapCache(NORMAL_FALLBACK_KB)
+
+        private val warmingKeys = ConcurrentHashMap.newKeySet<String>()
         private val fallbackLock = Any()
+
+        private fun createBitmapCache(maxSizeKb: Int): LruCache<String, Bitmap> =
+            object : LruCache<String, Bitmap>(maxSizeKb) {
+                override fun sizeOf(key: String, value: Bitmap): Int {
+                    return (value.allocationByteCount / 1024).coerceAtLeast(1)
+                }
+            }
+
+        fun configureForDevice(lowRam: Boolean) {
+            synchronized(fallbackLock) {
+                val targetCompositeKb = if (lowRam) LOW_RAM_COMPOSITE_KB else NORMAL_COMPOSITE_KB
+                if (compositeCache.maxSize() != targetCompositeKb) {
+                    compositeCache = createBitmapCache(targetCompositeKb)
+                }
+                val targetFallbackKb = if (lowRam) LOW_RAM_FALLBACK_KB else NORMAL_FALLBACK_KB
+                if (fallbackCache.maxSize() != targetFallbackKb) {
+                    fallbackCache = createBitmapCache(targetFallbackKb)
+                }
+            }
+        }
+
+        fun clearWarmingState() {
+            warmingKeys.clear()
+        }
 
         fun getCachedBitmap(uri: Uri?): Bitmap? {
             val key = uri?.toString() ?: return null
-            return synchronized(compositeCache) {
+            return synchronized(fallbackLock) {
                 compositeCache.get(key)?.takeIf { !it.isRecycled }
             }
         }
 
-        fun getCachedOrImmediateComposite(context: Context, uri: Uri?): Bitmap? {
+        fun fallbackKeyFor(teacherName: String, categoryId: String): String {
+            return "${pickBackgroundDrawable(categoryId)}|${pagodaFallbackDrawable(teacherName)}"
+        }
+
+        fun getCachedFallback(teacherName: String, categoryId: String): Bitmap? {
+            val fbKey = fallbackKeyFor(teacherName, categoryId)
+            return synchronized(fallbackLock) {
+                fallbackCache.get(fbKey)?.takeIf { !it.isRecycled }
+            }
+        }
+
+        /**
+         * Pure O(1) memory lookup safe for the Main Thread (zero disk I/O, decoding, or Canvas drawing).
+         */
+        fun getCachedOrFallback(uri: Uri?): Bitmap? {
             getCachedBitmap(uri)?.let { return it }
             val teacherName = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("teacher").orEmpty() else ""
             val categoryId = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("category").orEmpty() else ""
-            return synchronized(fallbackLock) {
-                composeArtwork(context, portrait = null, teacherName = teacherName, categoryId = categoryId)
+            getCachedFallback(teacherName, categoryId)?.let { return it }
+            // Fall back to default pre-warmed emblem artwork if available
+            return getCachedFallback("", "")
+        }
+
+        fun warmFallbackAsync(context: Context, scope: CoroutineScope, uri: Uri?) {
+            val teacherName = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("teacher").orEmpty() else ""
+            val categoryId = if (uri?.scheme == ARTWORK_SCHEME) uri.getQueryParameter("category").orEmpty() else ""
+            val fbKey = fallbackKeyFor(teacherName, categoryId)
+            if (getCachedFallback(teacherName, categoryId) != null) return
+            if (!warmingKeys.add(fbKey)) return
+            val appCtx = context.applicationContext
+            scope.launch {
+                try {
+                    getOrCreateFallback(appCtx, teacherName, categoryId)
+                } finally {
+                    warmingKeys.remove(fbKey)
+                }
+            }
+        }
+
+        fun getOrCreateFallback(context: Context, teacherName: String, categoryId: String): Bitmap? {
+            val fbKey = fallbackKeyFor(teacherName, categoryId)
+            synchronized(fallbackLock) {
+                fallbackCache.get(fbKey)?.takeIf { !it.isRecycled }?.let { return it }
+            }
+            val created = composeArtwork(context, portrait = null, teacherName = teacherName, categoryId = categoryId)
+                ?: return null
+            synchronized(fallbackLock) {
+                fallbackCache.put(fbKey, created)
+            }
+            return created
+        }
+
+        fun putComposite(cacheKey: String, bitmap: Bitmap) {
+            if (bitmap.isRecycled) return
+            synchronized(fallbackLock) {
+                compositeCache.put(cacheKey, bitmap)
             }
         }
 
@@ -454,10 +620,34 @@ class DhammaPlaybackService : MediaSessionService() {
             categoryId: String
         ): Bitmap? {
             val composed = composeArtwork(context, portrait, teacherName, categoryId) ?: return null
-            synchronized(compositeCache) {
-                compositeCache.put(cacheKey, composed)
-            }
+            putComposite(cacheKey, composed)
             return composed
+        }
+
+        fun decodeSampledBytes(data: ByteArray, reqW: Int, reqH: Int): Bitmap? = try {
+            if (data.isEmpty()) {
+                null
+            } else {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+                if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+                    null
+                } else {
+                    var sampleSize = 1
+                    val halfH = opts.outHeight / 2
+                    val halfW = opts.outWidth / 2
+                    while ((halfH / sampleSize) >= reqH && (halfW / sampleSize) >= reqW) {
+                        sampleSize *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, decodeOpts)
+                }
+            }
+        } catch (_: Throwable) {
+            null
         }
 
         fun composeArtwork(
@@ -465,7 +655,7 @@ class DhammaPlaybackService : MediaSessionService() {
             portrait: Bitmap?,
             teacherName: String,
             categoryId: String
-        ): Bitmap? {
+        ): Bitmap? = try {
             val size = ARTWORK_SIZE_PX
             val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
@@ -615,7 +805,9 @@ class DhammaPlaybackService : MediaSessionService() {
                 if (!badgeRaw.isRecycled) badgeRaw.recycle()
             }
 
-            return out
+            out
+        } catch (_: Throwable) {
+            null
         }
 
         private fun pickBackgroundDrawable(categoryId: String): Int {
@@ -643,7 +835,7 @@ class DhammaPlaybackService : MediaSessionService() {
             return drawables[idx]
         }
 
-        private fun decodeSampledResource(context: Context, resId: Int, reqW: Int, reqH: Int): Bitmap? {
+        private fun decodeSampledResource(context: Context, resId: Int, reqW: Int, reqH: Int): Bitmap? = try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeResource(context.resources, resId, opts)
             var sampleSize = 1
@@ -658,7 +850,9 @@ class DhammaPlaybackService : MediaSessionService() {
                 inSampleSize = sampleSize
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            return BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+            BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+        } catch (_: Throwable) {
+            null
         }
 
         private fun drawCenterCropped(
