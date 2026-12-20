@@ -127,13 +127,20 @@ fun LibraryScreen(
     allSayadaws: List<Teacher> = emptyList(),
     onSelectTeacher: (Teacher) -> Unit = {},
     stats: LibraryStats = LibraryStats(),
-    onMediaTypeChange: (DhammaMediaType) -> Unit = {}
+    onMediaTypeChange: (DhammaMediaType) -> Unit = {},
+    audioListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    videoListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    pdfListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var playlistTargetAudio by remember { mutableStateOf<DhammaAudio?>(null) }
 
-    val listState = rememberLazyListState()
+    val listState = when (state.mediaType) {
+        DhammaMediaType.AUDIO -> audioListState
+        DhammaMediaType.VIDEO -> videoListState
+        DhammaMediaType.PDF -> pdfListState
+    }
     val topicsRowState = rememberLazyListState()
     val historyRowState = rememberLazyListState()
     val catPillsRowState = rememberLazyListState()

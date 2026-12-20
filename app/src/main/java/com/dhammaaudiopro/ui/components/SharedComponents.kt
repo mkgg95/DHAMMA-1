@@ -2046,7 +2046,7 @@ fun AudioTrackRow(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Offline သိမ်းပြီး",
+                                    contentDescription = "အော့ဖ်လိုင်း သိမ်းပြီး",
                                     tint = EmeraldDone,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -2070,7 +2070,7 @@ fun AudioTrackRow(
                             )
                             else -> Icon(
                                 imageVector = Icons.Rounded.Download,
-                                contentDescription = "Offline Download",
+                                contentDescription = "ဒေါင်းလုဒ်လုပ်မည်",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -2438,7 +2438,7 @@ fun VideoMediaCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "Offline သိမ်းပြီး",
+                                contentDescription = "အော့ဖ်လိုင်း သိမ်းပြီး",
                                 tint = EmeraldDone,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -2463,7 +2463,7 @@ fun VideoMediaCard(
                         )
                         else -> Icon(
                             imageVector = Icons.Rounded.Download,
-                            contentDescription = "Offline Download",
+                            contentDescription = "ဒေါင်းလုဒ်လုပ်မည်",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
@@ -2659,7 +2659,7 @@ fun PdfMediaCard(
                         border = BorderStroke(0.8.dp, EmeraldDone.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = "Offline",
+                            text = "အော့ဖ်လိုင်း",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -2737,7 +2737,7 @@ fun PdfMediaCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "Offline သိမ်းပြီး",
+                                contentDescription = "အော့ဖ်လိုင်း သိမ်းပြီး",
                                 tint = EmeraldDone,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -2762,7 +2762,7 @@ fun PdfMediaCard(
                         )
                         else -> Icon(
                             imageVector = Icons.Rounded.Download,
-                            contentDescription = "Offline Download",
+                            contentDescription = "ဒေါင်းလုဒ်လုပ်မည်",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )

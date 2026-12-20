@@ -114,13 +114,13 @@ fun SettingsScreen(
     accountUser: AccountUser = AccountUser(),
     syncStatus: SyncStatusUiState = SyncStatusUiState(),
     storageUsage: StorageUsageSummary = StorageUsageSummary(),
-    onOpenAccount: () -> Unit = {}
+    onOpenAccount: () -> Unit = {},
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
 ) {
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var supportOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
 
     LazyColumn(
         state = listState,
@@ -642,7 +642,7 @@ fun SettingsScreen(
                                     icon = Icons.Rounded.OfflinePin,
                                     tone = BadgeTone.MIDNIGHT_TEAL,
                                     value = "${formatNumber(downloadCount)} ပုဒ်",
-                                    label = "Offline သိမ်းပြီး",
+                                    label = "ဒေါင်းလုဒ်ဖိုင်များ",
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -665,7 +665,7 @@ fun SettingsScreen(
                             AboutFeatureRow(
                                 icon = Icons.Rounded.OfflinePin,
                                 tone = BadgeTone.EMERALD,
-                                title = "Offline သိမ်းဆည်းနာယူမှု",
+                                title = "အော့ဖ်လိုင်း နာယူမှု",
                                 description = "အင်တာနက်မလို နားထောင်ရန် Download သိမ်းဆည်းနိုင်ခြင်း"
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -10,8 +10,8 @@ enum class AppTab {
 
 enum class SavedSection(val label: String) {
     FAVORITES("အကြိုက်ဆုံး"),
-    PLAYLISTS("Playlist"),
-    DOWNLOADS("သိမ်းပြီး")
+    PLAYLISTS("စာရင်း"),
+    DOWNLOADS("ဒေါင်းလုဒ်")
 }
 
 enum class RepeatMode {

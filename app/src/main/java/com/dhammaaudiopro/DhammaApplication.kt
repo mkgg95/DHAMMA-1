@@ -27,8 +27,8 @@ class DhammaApplication : Application(), ImageLoaderFactory {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memClassMb = am?.memoryClass ?: 0
         val lowRam = LowRamProfile.isLowRamDevice(this)
-        val memPercent = if (lowRam) 0.10 else 0.18
-        val diskBytes = if (lowRam) 32L * 1024L * 1024L else 64L * 1024L * 1024L
+        val memPercent = if (lowRam) 0.10 else 0.20
+        val diskBytes = if (lowRam) 32L * 1024L * 1024L else 96L * 1024L * 1024L
 
         return ImageLoader.Builder(this)
             .memoryCache {

@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -377,6 +378,13 @@ private fun DhammaAppShell(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val homeListState = rememberLazyListState()
+    val libraryAudioListState = rememberLazyListState()
+    val libraryVideoListState = rememberLazyListState()
+    val libraryPdfListState = rememberLazyListState()
+    val teachersDirListState = rememberLazyListState()
+    val savedListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -684,7 +692,8 @@ private fun DhammaAppShell(
                                 continueWatching = continueWatching,
                                 continueReading = continueReading,
                                 onOpenAccount = { viewModel.openAccountHub() },
-                                onQuickDestination = { viewModel.openQuickDestination(it) }
+                                onQuickDestination = { viewModel.openQuickDestination(it) },
+                                mainListState = homeListState
                             )
 
                             AppTab.DHAMMA -> {
@@ -710,7 +719,10 @@ private fun DhammaAppShell(
                                         if (libraryState.mediaType == DhammaMediaType.AUDIO) {
                                             viewModel.indexMoreSayadaws()
                                         } else {
-                                            viewModel.syncVideoAndPdfLibrary()
+                                            viewModel.syncVideoAndPdfLibrary(
+                                                targetType = libraryState.mediaType,
+                                                force = true
+                                            )
                                         }
                                     },
                                     onPlayAudio = { audio, q -> viewModel.openMediaItem(audio, q) },
@@ -724,7 +736,10 @@ private fun DhammaAppShell(
                                     allSayadaws = allSayadaws,
                                     onSelectTeacher = { viewModel.openTeacher(it) },
                                     stats = stats,
-                                    onMediaTypeChange = { viewModel.setLibraryMediaType(it) }
+                                    onMediaTypeChange = { viewModel.setLibraryMediaType(it) },
+                                    audioListState = libraryAudioListState,
+                                    videoListState = libraryVideoListState,
+                                    pdfListState = libraryPdfListState
                                 )
                             }
 
@@ -759,7 +774,8 @@ private fun DhammaAppShell(
                                     onBatchDownload = { viewModel.batchDownload(it) },
                                     onShareTeacher = onShareTeacher,
                                     onAddToPlaylist = { plId, aId -> viewModel.addAudioToPlaylist(plId, aId) },
-                                    onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) }
+                                    onCreatePlaylistWithAudio = { name, aId -> viewModel.createPlaylist(name, "", aId) },
+                                    dirListState = teachersDirListState
                                 )
                             }
 
@@ -801,7 +817,8 @@ private fun DhammaAppShell(
                                     onResumeAllDownloads = { viewModel.resumeAllDownloads() },
                                     onDeleteDownload = { viewModel.deleteDownload(it) },
                                     onDeleteSelectedDownloads = { viewModel.deleteSelectedDownloads(it) },
-                                    onDeleteAllDownloads = { viewModel.deleteAllDownloads() }
+                                    onDeleteAllDownloads = { viewModel.deleteAllDownloads() },
+                                    listState = savedListState
                                 )
                             }
 
@@ -824,7 +841,8 @@ private fun DhammaAppShell(
                                 accountUser = accountUser,
                                 syncStatus = syncStatus,
                                 storageUsage = storageUsage,
-                                onOpenAccount = { viewModel.openAccountHub() }
+                                onOpenAccount = { viewModel.openAccountHub() },
+                                listState = settingsListState
                             )
                         }
                         }

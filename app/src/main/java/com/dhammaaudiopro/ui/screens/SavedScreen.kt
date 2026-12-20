@@ -138,7 +138,8 @@ fun SavedScreen(
     onResumeAllDownloads: () -> Unit = {},
     onDeleteDownload: (String) -> Unit,
     onDeleteSelectedDownloads: (Set<String>) -> Unit = {},
-    onDeleteAllDownloads: () -> Unit
+    onDeleteAllDownloads: () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
 ) {
     val subTab = selectedSection
     var searchQuery by remember { mutableStateOf("") }
@@ -203,7 +204,6 @@ fun SavedScreen(
         completedDownloads.sumOf { if (it.bytesDownloaded > 0) it.bytesDownloaded else it.totalBytes }
     }
     val offlineQueue = remember(completedDownloads) { completedDownloads.map { it.toDhammaAudio() } }
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex >= 3 }
@@ -364,7 +364,7 @@ fun SavedScreen(
                     item(key = "fav_empty") {
                         EmptySavedCard(
                             if (searchQuery.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ"
-                            else "အကြိုက်ဆုံး တရားတော် (သို့) ဆရာတော် မသိမ်းဆည်းရသေးပါ။\nနှလုံးသားပုံ ခလုတ်ကို နှိပ်၍ သိမ်းဆည်းနိုင်ပါသည်။"
+                            else "အကြိုက်ဆုံး တရားတော် သို့မဟုတ် ဆရာတော် မရှိသေးပါ။"
                         )
                     }
                 } else {
@@ -493,7 +493,7 @@ fun SavedScreen(
                     item(key = "pl_empty") {
                         EmptySavedCard(
                             if (searchQuery.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ"
-                            else "ကိုယ်ပိုင် Playlist မရှိသေးပါ။\nအပေါ်ရှိ ခလုတ်ဖြင့် ဖန်တီးနိုင်ပါသည်။"
+                            else "ကိုယ်ပိုင် စာရင်း မရှိသေးပါ။"
                         )
                     }
                 } else {
@@ -604,7 +604,7 @@ fun SavedScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "အော့ဖ်လိုင်း သိမ်းဆည်းမှု · ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)})",
+                                        text = "စက်ထဲရှိ ဖိုင်များ · ${completedDownloads.size} ဖိုင် (${formatBytes(totalDownloadedBytes)})",
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     if (availableStorageBytes > 0L) {
@@ -749,7 +749,7 @@ fun SavedScreen(
                     item(key = "dl_empty") {
                         EmptySavedCard(
                             if (searchQuery.isNotBlank()) "ရှာဖွေမှုရလဒ်မရှိပါ"
-                            else "အော့ဖ်လိုင်း သိမ်းဆည်းထားသော တရားတော် မရှိသေးပါ။\nအင်တာနက်မလိုဘဲ နာယူရန် တရားတော်ဘေးရှိ သိမ်းဆည်းခလုတ်ကို နှိပ်ပါ။"
+                            else "ဒေါင်းလုဒ်လုပ်ထားသော ဖိုင် မရှိသေးပါ။"
                         )
                     }
                 } else {
@@ -861,7 +861,7 @@ fun SavedScreen(
                                                  DhammaMediaType.PDF -> if (rec.pageCount > 0) "တရားစာပေ (${rec.pageCount} မျက်နှာ) · " else "တရားစာပေ · "
                                                  DhammaMediaType.AUDIO -> ""
                                              }
-                                             Text("${typeLabel}အော့ဖ်လိုင်း အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
+                                             Text("${typeLabel}ဖွင့်ရန် အသင့် · ${formatBytes(rec.bytesDownloaded)}", style = MaterialTheme.typography.labelSmall, color = EmeraldDone)
                                          }
                                          isDownloading -> Column {
                                              LinearProgressIndicator(
@@ -881,28 +881,70 @@ fun SavedScreen(
                                          else -> Text("ခေတ္တရပ်ထားသည် · ${rec.progress}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                      }
                                  }
-                                 if (isDone) {
-                                     IconButton(onClick = { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }) {
-                                         Icon(
-                                             imageVector = if (active && isPlaying && rec.mediaType == DhammaMediaType.AUDIO) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                             contentDescription = if (rec.mediaType == DhammaMediaType.PDF) "စာအုပ် ဖတ်ရန်" else "ဖွင့်ရန်",
-                                             tint = MaterialTheme.colorScheme.primary
-                                         )
+                                 Row(
+                                     verticalAlignment = Alignment.CenterVertically,
+                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                 ) {
+                                     if (isDone) {
+                                         IconButton(onClick = { onPlayAudio(rec.toDhammaAudio(), offlineQueue) }) {
+                                             Box(
+                                                 modifier = Modifier
+                                                     .size(36.dp)
+                                                     .clip(RoundedCornerShape(11.dp))
+                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                     .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
+                                                 contentAlignment = Alignment.Center
+                                             ) {
+                                                 Icon(
+                                                     imageVector = if (active && isPlaying && rec.mediaType == DhammaMediaType.AUDIO) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                     contentDescription = if (rec.mediaType == DhammaMediaType.PDF) "စာအုပ် ဖတ်ရန်" else "ဖွင့်ရန်",
+                                                     tint = MaterialTheme.colorScheme.primary,
+                                                     modifier = Modifier.size(20.dp)
+                                                 )
+                                             }
+                                         }
+                                     } else if (isDownloading) {
+                                         IconButton(onClick = { onPauseDownload(rec.audioId) }) {
+                                             Box(
+                                                 modifier = Modifier
+                                                     .size(36.dp)
+                                                     .clip(RoundedCornerShape(11.dp))
+                                                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(11.dp)),
+                                                 contentAlignment = Alignment.Center
+                                             ) {
+                                                 Icon(Icons.Rounded.Pause, contentDescription = "ခေတ္တရပ်ရန်", modifier = Modifier.size(19.dp))
+                                             }
+                                         }
+                                     } else {
+                                         IconButton(onClick = { onRetryDownload(rec) }) {
+                                             Box(
+                                                 modifier = Modifier
+                                                     .size(36.dp)
+                                                     .clip(RoundedCornerShape(11.dp))
+                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                                     .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
+                                                 contentAlignment = Alignment.Center
+                                             ) {
+                                                 Icon(Icons.Rounded.Refresh, contentDescription = "ပြန်လည်ဒေါင်းလုဒ်လုပ်ရန်", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                                             }
+                                         }
                                      }
-                                } else if (isDownloading) {
-                                    IconButton(onClick = { onPauseDownload(rec.audioId) }) {
-                                        Icon(Icons.Rounded.Pause, contentDescription = "ခေတ္တရပ်ရန်")
-                                    }
-                                } else {
-                                    IconButton(onClick = { onRetryDownload(rec) }) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "ပြန်လည်ဒေါင်းလုဒ်လုပ်ရန်", tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-                                IconButton(onClick = { confirmDeleteSingle = rec }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "ဖျက်ရန်", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
-                                }
-                            }
-                        }
+                                     IconButton(onClick = { confirmDeleteSingle = rec }) {
+                                         Box(
+                                             modifier = Modifier
+                                                 .size(36.dp)
+                                                 .clip(RoundedCornerShape(11.dp))
+                                                 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                                                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.24f), RoundedCornerShape(11.dp)),
+                                             contentAlignment = Alignment.Center
+                                         ) {
+                                             Icon(Icons.Rounded.Delete, contentDescription = "ဖျက်ရန်", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                         }
+                                     }
+                                 }
+                             }
+                         }
                     }
                 }
             }
@@ -1204,7 +1246,7 @@ private fun DownloadRecord.toDhammaAudio() = DhammaAudio(
     teacherId = sayadawId,
     teacherName = teacherName,
     categoryId = "cat-discourse",
-    categoryName = "Offline",
+    categoryName = "အော့ဖ်လိုင်း",
     audioUrl = audioUrl,
     coverUrl = coverUrl,
     durationSec = durationSec,

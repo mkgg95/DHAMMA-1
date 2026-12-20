@@ -178,8 +178,18 @@ fun PdfReaderOverlay(
     var searchHits by remember { mutableStateOf<List<PdfSearchHit>>(emptyList()) }
 
     val renderMutex = remember(item.id, offlineFilePath, retryNonce) { Mutex() }
-    val bitmapCache = remember(item.id, offlineFilePath, retryNonce) {
-        object : LruCache<String, Bitmap>(6) {
+    val maxCacheBytes = remember(context) {
+        if (com.dhammaaudiopro.LowRamProfile.isLowRamDevice(context)) {
+            20 * 1024 * 1024 // 20 MB on low-RAM devices
+        } else {
+            32 * 1024 * 1024 // 32 MB on mid/high-RAM devices (e.g. Redmi Note 12 Pro 5G)
+        }
+    }
+    val bitmapCache = remember(item.id, offlineFilePath, retryNonce, maxCacheBytes) {
+        object : LruCache<String, Bitmap>(maxCacheBytes) {
+            override fun sizeOf(key: String, value: Bitmap): Int =
+                value.allocationByteCount.coerceAtLeast(1)
+
             override fun entryRemoved(evicted: Boolean, key: String?, oldValue: Bitmap?, newValue: Bitmap?) {
                 if (evicted && oldValue != null && !oldValue.isRecycled && oldValue !== newValue) {
                     oldValue.recycle()
@@ -191,7 +201,7 @@ fun PdfReaderOverlay(
     val listState = rememberLazyListState()
     val horizontalScrollState = rememberScrollState()
 
-    // Open offline file or stream HTTPS PDF to internal cache on IO
+    // Open offline file or valid preview cache; only download over HTTPS when missing/corrupt
     LaunchedEffect(item.id, offlineFilePath, retryNonce) {
         loadState = PdfLoadState.Loading(0, "တရားစာပေ ဖွင့်နေပါသည်...")
         val result = withContext(Dispatchers.IO) {
@@ -200,50 +210,65 @@ fun PdfReaderOverlay(
                 val localOffline = offlineFilePath?.takeIf { it.isNotBlank() }?.let { File(it) }
                     ?.takeIf { it.exists() && it.length() >= 128L }
 
-                val (pdfFile, usingOffline) = if (localOffline != null) {
-                    if (!hasValidPdfMagic(localOffline)) {
-                        throw IOException("အော့ဖ်လိုင်း စာပေဖိုင် ပျက်စီးနေပါသည်")
-                    }
-                    localOffline to true
-                } else {
-                    val cacheDir = File(context.cacheDir, "dhamma_pdf_cache").apply { mkdirs() }
-                    val cachedFile = File(cacheDir, "$safeId.pdf")
-                    if (cachedFile.exists() && cachedFile.length() >= 128L && hasValidPdfMagic(cachedFile)) {
-                        cachedFile to false
-                    } else {
-                        cachedFile.delete()
-                        val remoteUrl = DhammaWebsiteApi.normalizeAudioStreamUrl(item.audioUrl)
-                        downloadPdfToCache(remoteUrl, cachedFile) { pct ->
-                            scope.launch(Dispatchers.Main.immediate) {
-                                if (loadState is PdfLoadState.Loading) {
-                                    loadState = PdfLoadState.Loading(
-                                        progressPct = pct,
-                                        label = if (pct > 0) "တရားစာပေ ရယူနေပါသည် ($pct%)" else "တရားစာပေ ချိတ်ဆက်နေပါသည်..."
-                                    )
-                                }
-                            }
+                val openValidated: (File, Boolean) -> PdfLoadState.Ready = { file, usingOffline ->
+                    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    try {
+                        val renderer = PdfRenderer(pfd)
+                        if (renderer.pageCount <= 0) {
+                            renderer.close()
+                            pfd.close()
+                            throw IOException("စာမျက်နှာ မတွေ့ရှိပါ")
                         }
-                        cachedFile to false
+                        PdfLoadState.Ready(
+                            renderer = renderer,
+                            pfd = pfd,
+                            totalPages = renderer.pageCount,
+                            isOffline = usingOffline
+                        )
+                    } catch (e: Exception) {
+                        runCatching { pfd.close() }
+                        throw e
                     }
                 }
 
-                val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                try {
-                    val renderer = PdfRenderer(pfd)
-                    if (renderer.pageCount <= 0) {
-                        renderer.close()
-                        pfd.close()
-                        throw IOException("စာမျက်နှာ မတွေ့ရှိပါ")
+                if (localOffline != null) {
+                    if (!hasValidPdfMagic(localOffline)) {
+                        throw IOException("အော့ဖ်လိုင်း စာပေဖိုင် ပျက်စီးနေပါသည်")
                     }
-                    PdfLoadState.Ready(
-                        renderer = renderer,
-                        pfd = pfd,
-                        totalPages = renderer.pageCount,
-                        isOffline = usingOffline
-                    )
-                } catch (e: Exception) {
-                    runCatching { pfd.close() }
-                    throw e
+                    openValidated(localOffline, true)
+                } else {
+                    val cacheDir = File(context.cacheDir, "dhamma_pdf_cache").apply { mkdirs() }
+                    val cachedFile = File(cacheDir, "$safeId.pdf")
+                    val reportProgress: (Int) -> Unit = { pct ->
+                        scope.launch(Dispatchers.Main.immediate) {
+                            if (loadState is PdfLoadState.Loading) {
+                                loadState = PdfLoadState.Loading(
+                                    progressPct = pct,
+                                    label = if (pct > 0) "တရားစာပေ ရယူနေပါသည် ($pct%)" else "တရားစာပေ ချိတ်ဆက်နေပါသည်..."
+                                )
+                            }
+                        }
+                    }
+
+                    // Reuse valid preview cache immediately without hitting the network
+                    if (cachedFile.exists() && cachedFile.length() >= 128L && hasValidPdfMagic(cachedFile)) {
+                        val cachedOpen = runCatching { openValidated(cachedFile, false) }
+                        if (cachedOpen.isSuccess) {
+                            runCatching { cachedFile.setLastModified(System.currentTimeMillis()) }
+                            return@runCatching cachedOpen.getOrThrow()
+                        } else {
+                            // Auto-recover: delete ONLY the corrupted cache entry (never offline downloads)
+                            cachedFile.delete()
+                            File(cacheDir, "$safeId.pdf.part").delete()
+                        }
+                    } else if (cachedFile.exists()) {
+                        cachedFile.delete()
+                    }
+
+                    trimPdfPreviewCache(cacheDir, maxBytes = PDF_PREVIEW_CACHE_MAX_BYTES, excludeName = cachedFile.name)
+                    val remoteUrl = DhammaWebsiteApi.normalizeAudioStreamUrl(item.audioUrl)
+                    downloadPdfToCacheWithResume(remoteUrl, cachedFile, reportProgress)
+                    openValidated(cachedFile, false)
                 }
             }
         }
@@ -1030,9 +1055,9 @@ private fun PdfPageCard(
                 bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled } ?: runCatching {
                     renderer.openPage(pageIndex).use { page ->
                         val aspect = if (page.width > 0) page.height.toFloat() / page.width.toFloat() else 1.414f
-                        val w = bucketWidth.coerceIn(480, 2200)
-                        val h = (w * aspect).roundToInt().coerceIn(480, 3200)
-                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out ->
+                        val w = bucketWidth.coerceIn(480, 1800)
+                        val h = (w * aspect).roundToInt().coerceIn(480, 2600)
+                        Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { out ->
                             Canvas(out).drawColor(android.graphics.Color.WHITE)
                             page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             bitmapCache.put(cacheKey, out)
@@ -1094,17 +1119,78 @@ internal fun hasValidPdfMagic(file: File): Boolean {
         return false
     }
     if (n < 5) return false
-    val text = String(buf, 0, n, Charsets.ISO_8859_1)
-        .trimStart('\uFEFF', '\r', '\n', ' ', '\t')
+    var offset = 0
+    if (n >= 3 &&
+        (buf[0].toInt() and 0xFF) == 0xEF &&
+        (buf[1].toInt() and 0xFF) == 0xBB &&
+        (buf[2].toInt() and 0xFF) == 0xBF
+    ) {
+        offset = 3
+    }
+    if (n - offset < 5) return false
+    val text = String(buf, offset, n - offset, Charsets.ISO_8859_1)
+        .trimStart('\r', '\n', ' ', '\t')
     return text.startsWith("%PDF-")
 }
 
-private fun downloadPdfToCache(
+private const val PDF_PREVIEW_CACHE_MAX_BYTES = 120L * 1024L * 1024L
+
+internal fun trimPdfPreviewCache(cacheDir: File, maxBytes: Long, excludeName: String = "") {
+    if (!cacheDir.exists() || !cacheDir.isDirectory) return
+    val files = cacheDir.listFiles()?.filter { it.isFile && it.name != excludeName && !it.name.endsWith(".part") }
+        ?: return
+    var total = files.sumOf { it.length().coerceAtLeast(0L) }
+    if (total <= maxBytes) return
+    val oldestFirst = files.sortedBy { it.lastModified() }
+    for (f in oldestFirst) {
+        if (total <= maxBytes) break
+        val len = f.length().coerceAtLeast(0L)
+        if (runCatching { f.delete() }.getOrDefault(false)) {
+            total -= len
+        }
+    }
+}
+
+private fun downloadPdfToCacheWithResume(
+    initialUrl: String,
+    targetFile: File,
+    onProgressPct: (Int) -> Unit,
+    maxAttempts: Int = 2
+) {
+    var lastError: Exception? = null
+    for (attempt in 1..maxAttempts) {
+        try {
+            downloadPdfToCacheAttempt(initialUrl, targetFile, onProgressPct)
+            return
+        } catch (e: IOException) {
+            lastError = e
+            val msg = e.message.orEmpty()
+            // Do not retry non-recoverable server/content errors
+            if (msg.contains("မတွေ့ရှိပါ") || msg.contains("အစစ် မဟုတ်ပါ") || msg.contains("HTTPS")) {
+                throw e
+            }
+            if (attempt < maxAttempts) {
+                try {
+                    Thread.sleep(350L * attempt)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+            }
+        }
+    }
+    throw lastError ?: IOException("PDF ရယူ၍ မရပါ")
+}
+
+private fun downloadPdfToCacheAttempt(
     initialUrl: String,
     targetFile: File,
     onProgressPct: (Int) -> Unit
 ) {
     val encoded = DhammaDownloadScraper.encodeAnyHttpsUrl(initialUrl) ?: initialUrl
+    val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
+    val existingBytes = if (partFile.exists() && partFile.isFile) partFile.length().coerceAtLeast(0L) else 0L
+
     var currentUrl = encoded
     var conn: HttpURLConnection? = null
     for (hop in 0 until 5) {
@@ -1117,6 +1203,9 @@ private fun downloadPdfToCache(
             readTimeout = 30_000
             instanceFollowRedirects = false
             setRequestProperty("User-Agent", "DhammaAudioPro/1.0 (Android Native PDF Reader)")
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
         }
         val code = c.responseCode
         if (code in listOf(301, 302, 303, 307, 308)) {
@@ -1140,20 +1229,32 @@ private fun downloadPdfToCache(
     }
 
     val activeConn = conn ?: throw IOException("PDF ချိတ်ဆက်မှု မအောင်မြင်ပါ")
-    val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
     try {
-        if (activeConn.responseCode !in 200..299) {
-            throw IOException("PDF ဖိုင်ကို ဆာဗာတွင် မတွေ့ရှိပါ (${activeConn.responseCode})")
+        val code = activeConn.responseCode
+        if (code == 416 && existingBytes > 0L) {
+            // Range not satisfiable: discard partial and restart cleanly on next attempt
+            partFile.delete()
+            throw IOException("PDF ပြန်လည်ရယူနေပါသည်")
+        }
+        if (code !in 200..299) {
+            throw IOException("PDF ဖိုင်ကို ဆာဗာတွင် မတွေ့ရှိပါ ($code)")
         }
         val mime = (activeConn.contentType ?: "").lowercase()
         if (mime.contains("text/html")) {
+            partFile.delete()
             throw IOException("PDF ဖိုင်အစစ် မဟုတ်ပါ")
         }
-        val total = activeConn.contentLengthLong
-        var downloaded = 0L
-        var lastPct = -1
+        val isResuming = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+        val remaining = activeConn.contentLengthLong
+        val total = if (remaining > 0L) {
+            if (isResuming) existingBytes + remaining else remaining
+        } else -1L
+        var downloaded = if (isResuming) existingBytes else 0L
+        var lastPct = if (total > 0L && downloaded > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else -1
+        if (lastPct > 0) onProgressPct(lastPct)
+
         BufferedInputStream(activeConn.inputStream, 32 * 1024).use { input ->
-            FileOutputStream(tmpFile, false).use { output ->
+            FileOutputStream(partFile, isResuming).use { output ->
                 val buf = ByteArray(32 * 1024)
                 var read: Int
                 while (input.read(buf).also { read = it } != -1) {
@@ -1170,17 +1271,21 @@ private fun downloadPdfToCache(
                 output.fd.sync()
             }
         }
-        if (tmpFile.length() < 128L || !hasValidPdfMagic(tmpFile)) {
-            tmpFile.delete()
+        if (partFile.length() < 128L || !hasValidPdfMagic(partFile)) {
+            partFile.delete()
             throw IOException("PDF ဖိုင် ပျက်စီးနေပါသည်")
         }
         if (targetFile.exists()) targetFile.delete()
-        if (!tmpFile.renameTo(targetFile)) {
+        if (!partFile.renameTo(targetFile)) {
             throw IOException("PDF cache သိမ်းဆည်း၍ မရပါ")
         }
         onProgressPct(100)
-    } catch (e: Exception) {
-        tmpFile.delete()
+    } catch (e: IOException) {
+        // Keep .part file for HTTP Range resume unless it is a corrupt/HTML payload
+        val msg = e.message.orEmpty()
+        if (msg.contains("ပျက်စီး") || msg.contains("အစစ် မဟုတ်ပါ")) {
+            partFile.delete()
+        }
         throw e
     } finally {
         activeConn.disconnect()

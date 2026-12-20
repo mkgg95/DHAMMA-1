@@ -120,7 +120,8 @@ fun TeachersScreen(
     onBatchDownload: (List<DhammaAudio>) -> Unit,
     onShareTeacher: (Teacher) -> Unit,
     onAddToPlaylist: (String, String) -> Unit,
-    onCreatePlaylistWithAudio: (String, String) -> Unit
+    onCreatePlaylistWithAudio: (String, String) -> Unit,
+    dirListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
 ) {
     val activeTeacher = detailState.teacher
     BackHandler(enabled = activeTeacher != null) { onCloseDetail() }
@@ -175,7 +176,6 @@ fun TeachersScreen(
         } else {
             var sortMenuExpanded by remember { mutableStateOf(false) }
             var visibleCount by remember(dirQuery, dirSort) { mutableIntStateOf(36) }
-            val dirListState = rememberLazyListState()
             val dirScope = rememberCoroutineScope()
             val showDirScrollToTop by remember {
                 derivedStateOf { dirListState.firstVisibleItemIndex >= 3 }

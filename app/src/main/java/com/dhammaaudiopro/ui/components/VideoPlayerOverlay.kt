@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.BrightnessHigh
@@ -220,6 +221,7 @@ fun VideoPlayerOverlay(
     var scrubPositionSec by remember(item.id) { mutableFloatStateOf(initialPositionSec.toFloat()) }
     var errorMessage by remember(item.id, retryNonce) { mutableStateOf<String?>(null) }
 
+    var showSpeedDialog by remember(item.id) { mutableStateOf(false) }
     var showTracksDialog by remember(item.id) { mutableStateOf(false) }
     var showBookmarksDialog by remember(item.id) { mutableStateOf(false) }
     var bookmarkNoteInput by remember { mutableStateOf("") }
@@ -802,26 +804,6 @@ fun VideoPlayerOverlay(
                                 },
                                 modifier = Modifier.testTag("video_download_button")
                             )
-
-                            if (isFullscreen) {
-                                VideoGlassOrbButton(
-                                    icon = Icons.Rounded.FullscreenExit,
-                                    contentDescription = "မျက်နှာပြင်ပုံမှန်",
-                                    iconTint = accentHighlight,
-                                    iconSize = 21.dp,
-                                    onClick = { isFullscreen = false },
-                                    modifier = Modifier.testTag("video_fullscreen_button")
-                                )
-                            } else {
-                                VideoGlassOrbButton(
-                                    icon = Icons.Rounded.ScreenRotation,
-                                    contentDescription = "မျက်နှာပြင်အပြည့် / လှည့်မည်",
-                                    iconTint = accentHighlight,
-                                    iconSize = 20.dp,
-                                    onClick = { isFullscreen = true },
-                                    modifier = Modifier.testTag("video_fullscreen_button")
-                                )
-                            }
                         }
                     }
 
@@ -1104,51 +1086,36 @@ fun VideoPlayerOverlay(
                         )
                     }
 
-                    // Uniform 3D claymorphic feature pills row
+                    // Single-purpose 3D tactile action tiles (one button per feature, matching AudioPlayerSheet)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
-                            val selected = abs(playbackSpeed - spd) < 0.05f
-                            VideoClayPillButton(
-                                label = if (spd == 1.0f) "1x" else "${spd}x",
-                                active = selected,
-                                isDark = isDark,
-                                onClick = {
-                                    playbackSpeed = spd
-                                    exoPlayer.setPlaybackSpeed(spd)
-                                },
-                                modifier = Modifier.testTag("video_speed_${spd}")
-                            )
-                        }
-
-                        VideoClayPillButton(
+                        VideoMiniActionTile(
                             icon = Icons.Rounded.Tune,
-                            iconTint = accentHighlight,
                             label = "အရည်အသွေး",
                             active = false,
                             isDark = isDark,
                             onClick = { showTracksDialog = true },
-                            modifier = Modifier.testTag("video_quality_tracks_button")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("video_quality_tracks_button")
                         )
 
-                        VideoClayPillButton(
+                        VideoMiniActionTile(
                             icon = Icons.Rounded.Bookmarks,
-                            iconTint = if (bookmarks.isNotEmpty()) WarmGoldAccent else BannerCoolWhite,
                             label = if (bookmarks.isNotEmpty()) "မှတ်သား (${bookmarks.size})" else "မှတ်သား",
                             active = bookmarks.isNotEmpty(),
                             isDark = isDark,
                             onClick = { showBookmarksDialog = true },
-                            modifier = Modifier.testTag("video_bookmarks_button")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("video_bookmarks_button")
                         )
 
-                        VideoClayPillButton(
+                        VideoMiniActionTile(
                             icon = Icons.Rounded.Headphones,
-                            iconTint = WarmGoldAccent,
                             label = "နောက်ခံအသံ",
                             active = false,
                             isDark = isDark,
@@ -1158,62 +1125,58 @@ fun VideoPlayerOverlay(
                                 if (cur > 2) latestSaveProgress(cur, dur, false)
                                 onContinueInBackgroundAudio(cur)
                             },
-                            modifier = Modifier.testTag("video_background_audio_button")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("video_background_audio_button")
                         )
 
-                        VideoClayPillButton(
+                        VideoMiniActionTile(
                             icon = Icons.Rounded.Lock,
-                            iconTint = BannerCoolWhite,
                             label = "လော့ခ်",
                             active = false,
                             isDark = isDark,
                             onClick = { isControlsLocked = true },
-                            modifier = Modifier.testTag("video_lock_button")
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("video_lock_button")
                         )
                     }
 
-                    // Responsive bottom utility strip (Bookmark shortcut, Volume/Mute, Fullscreen)
+                    // Bottom utility row: ONE Speed button, ONE Volume/Mute control, ONE Fullscreen button
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val showVolumeSlider = maxWidth >= 420.dp
+                        val showVolumeSlider = maxWidth >= 400.dp
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            VideoClayPillButton(
+                                icon = Icons.Rounded.AvTimer,
+                                iconTint = accentHighlight,
+                                label = if (abs(playbackSpeed - 1.0f) < 0.05f) "1.0x" else "${playbackSpeed}x",
+                                active = abs(playbackSpeed - 1.0f) >= 0.05f,
+                                isDark = isDark,
+                                onClick = { showSpeedDialog = true },
+                                modifier = Modifier.testTag("video_speed_button")
+                            )
+
                             Spacer(Modifier.weight(1f))
 
-                            IconButton(
-                                onClick = { showBookmarksDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("video_add_bookmark_shortcut")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BookmarkAdd,
-                                    contentDescription = "မှတ်သားမည်",
-                                    tint = WarmGoldAccent
-                                )
-                            }
-
-                            IconButton(
+                            VideoGlassOrbButton(
+                                icon = if (isMuted || volumeLevel == 0f) {
+                                    Icons.AutoMirrored.Rounded.VolumeOff
+                                } else {
+                                    Icons.AutoMirrored.Rounded.VolumeUp
+                                },
+                                contentDescription = "အသံအတိုးအကျယ်",
+                                iconTint = if (isMuted) WarmGoldAccent else BannerCoolWhite,
+                                iconSize = 20.dp,
                                 onClick = {
                                     isMuted = !isMuted
                                     exoPlayer.volume = if (isMuted) 0f else volumeLevel
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("video_mute_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted || volumeLevel == 0f) {
-                                        Icons.AutoMirrored.Rounded.VolumeOff
-                                    } else {
-                                        Icons.AutoMirrored.Rounded.VolumeUp
-                                    },
-                                    contentDescription = "အသံအတိုးအကျယ်",
-                                    tint = BannerCoolWhite
-                                )
-                            }
+                                modifier = Modifier.testTag("video_mute_button")
+                            )
 
                             if (showVolumeSlider) {
                                 Slider(
@@ -1235,23 +1198,94 @@ fun VideoPlayerOverlay(
                                 )
                             }
 
-                            IconButton(
+                            VideoClayPillButton(
+                                icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                iconTint = accentHighlight,
+                                label = if (isFullscreen) "ပုံမှန်" else "အပြည့်",
+                                active = isFullscreen,
+                                isDark = isDark,
                                 onClick = { isFullscreen = !isFullscreen },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("video_bottom_fullscreen_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                    contentDescription = if (isFullscreen) "မျက်နှာပြင်ပုံမှန်" else "မျက်နှာပြင်အပြည့်",
-                                    tint = accentHighlight
-                                )
-                            }
+                                modifier = Modifier.testTag("video_fullscreen_button")
+                            )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showSpeedDialog) {
+        AlertDialog(
+            onDismissRequest = { showSpeedDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SacredIconBadge(
+                        icon = Icons.Rounded.AvTimer,
+                        tone = BadgeTone.TEAL,
+                        size = 34.dp,
+                        iconSize = 18.dp
+                    )
+                    Text("ဖွင့်နှုန်း (${playbackSpeed}x)", style = MaterialTheme.typography.titleMedium)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).chunked(3).forEach { rowSpeeds ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSpeeds.forEach { spd ->
+                                val selected = abs(playbackSpeed - spd) < 0.05f
+                                Surface(
+                                    onClick = {
+                                        playbackSpeed = spd
+                                        exoPlayer.setPlaybackSpeed(spd)
+                                        showSpeedDialog = false
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("video_speed_${spd}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "${spd}x",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowSpeeds.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpeedDialog = false }) {
+                    Text("ပိတ်ရန်", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
     }
 
     if (showTracksDialog) {
@@ -1856,6 +1890,91 @@ private fun VideoClayPillButton(
                 color = BannerCoolWhite,
                 maxLines = 1,
                 softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoMiniActionTile(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressDp by animateFloatAsState(
+        targetValue = if (pressed) 1.5f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "videoMiniTilePress"
+    )
+    val lipColor = when {
+        active && isDark -> DarkNavyPrimaryLip
+        active -> PrimaryBaseShadow
+        else -> ClayMidnightLip
+    }
+    val capGrad = when {
+        active && isDark -> listOf(DarkNavyPrimaryTop, DarkNavyPrimaryBottom)
+        active -> listOf(PrimaryCapHighlight.copy(alpha = 0.90f), DeepTealPrimary)
+        else -> listOf(ClayMidnightTop.copy(alpha = 0.88f), ClayMidnightSurface.copy(alpha = 0.94f))
+    }
+
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .shadow(elevation = if (pressed) 2.dp else 5.dp, shape = RoundedCornerShape(14.dp), clip = false)
+            .clip(RoundedCornerShape(14.dp))
+            .background(lipColor),
+        propagateMinConstraints = true
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(bottom = 2.5.dp)
+                .graphicsLayer { translationY = pressDp.dp.toPx() }
+                .clip(RoundedCornerShape(13.dp))
+                .background(Brush.verticalGradient(capGrad))
+                .border(
+                    1.dp,
+                    if (active) {
+                        if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.40f)
+                    } else {
+                        Color.White.copy(alpha = 0.16f)
+                    },
+                    RoundedCornerShape(13.dp)
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = when {
+                    active && isDark -> WarmGoldSoft
+                    active -> Color.White
+                    isDark -> WarmGoldAccent
+                    else -> PlayerMintHighlight
+                },
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (active) BannerCoolWhite else BannerMintSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

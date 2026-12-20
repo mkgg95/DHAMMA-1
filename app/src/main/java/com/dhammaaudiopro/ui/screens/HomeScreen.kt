@@ -208,7 +208,8 @@ fun HomeScreen(
     continueWatching: PlaybackProgress? = null,
     continueReading: PlaybackProgress? = null,
     onOpenAccount: () -> Unit = {},
-    onQuickDestination: (HomeQuickMenuDestination) -> Unit = {}
+    onQuickDestination: (HomeQuickMenuDestination) -> Unit = {},
+    mainListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
 ) {
     val greeting = remember {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -222,7 +223,6 @@ fun HomeScreen(
     val popularAudios = remember(latestAudios) { latestAudios.asReversed().take(8) }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    val mainListState = rememberLazyListState()
     val showcaseRowState = rememberLazyListState()
     val sayadawRowState = rememberLazyListState()
     val latestRowState = rememberLazyListState()
@@ -445,7 +445,7 @@ fun HomeScreen(
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Text(
-                                            text = "သိမ်းပြီး ${formatNumber(downloadCount)}",
+                                            text = "ဒေါင်းလုဒ် ${formatNumber(downloadCount)}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )

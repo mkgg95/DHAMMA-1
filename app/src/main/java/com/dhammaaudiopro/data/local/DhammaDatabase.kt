@@ -612,10 +612,22 @@ interface CatalogDao {
     suspend fun getSayadawIndexSignature(): String?
 
     @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(MAX(publishedDate), 0) || ':' || COALESCE(SUM(LENGTH(title)), 0) " +
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1"
+    )
+    suspend fun getMediaIndexSignature(mediaType: String): String?
+
+    @Query(
         "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
             "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1 ORDER BY publishedDate DESC, id ASC"
     )
     suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
+
+    @Query(
+        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
+            "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 ORDER BY publishedDate DESC, id ASC"
+    )
+    suspend fun loadAudioSearchIndexRowsByType(mediaType: String): List<AudioSearchIndexRow>
 
     @Query("SELECT id, englishSlug FROM sayadaws WHERE englishSlug != ''")
     suspend fun loadSayadawSlugs(): List<SayadawSlugRow>
