@@ -21,7 +21,7 @@ object DhammaTitleNaturalSort {
 
     // Priority 1: Explicit part/episode markers in Myanmar or English
     private val EXPLICIT_PART_RE = Regex(
-        """(?i)(?:\(\s*)?(?:အပိုင်း|ပိုင်း|အမှတ်စဉ်|အမှတ်|အခန်း|သင်ခန်းစာ|part|ep\.?|episode|chapter|track|no\.?|vol\.?|disc)\s*[-:._#(/]*\s*(\d{1,4})(?:\s*[-./]\s*(\d{1,3}))?\s*\)?"""
+        """(?i)(?:\(\s*)?(?:တရားအမှတ်|အပိုင်း|ပိုင်း|အမှတ်စဉ်|အမှတ်|အခန်း|သင်ခန်းစာ|အပုဒ်|ပုဒ်|အကြိမ်|စဉ်|\b(?:part|pt\.?|ep\.?|episode|chapter|track|no\.?|vol\.?|disc))\s*[-:._#(/]*\s*(\d{1,4})(?:\s*[-./]\s*(\d{1,3}))?\s*\)?"""
     )
 
     // Priority 2a: Trailing parenthesized / bracketed number, e.g. "တရားတော် (10)"
@@ -34,9 +34,9 @@ object DhammaTitleNaturalSort {
         """(?:[-–—·_:/|]|\s+)\s*(\d{1,3})\s*$"""
     )
 
-    // Priority 2c: Leading numbered list item, e.g. "10. မင်္ဂလသုတ်" or "၁။ မင်္ဂလသုတ်"
+    // Priority 2c: Leading numbered list item, e.g. "10. မင်္ဂလသုတ်", "၁။ မင်္ဂလသုတ်", "01_Title", "10-Title", "(2) Title"
     private val LEADING_NUM_RE = Regex(
-        """^\s*(\d{1,3})\s*[။\.\)\]-]\s+"""
+        """^\s*(?:[\(\[]\s*(\d{1,3})\s*[\)\]]\s*[–—·_.\s-]*|(\d{1,3})\s*[။\.\)\]–—_:-]\s*)"""
     )
 
     private val EDGE_PUNCT_RE = Regex("""^[\s\-–—·_:.,။/|()\[\]]+|[\s\-–—·_:.,။/|()\[\]]+$""")
@@ -150,9 +150,10 @@ object DhammaTitleNaturalSort {
             }
         }
 
-        // 2c. Leading list index like "၁။ မဟာသတိပဋ္ဌာနသုတ်" or "10. Metta"
+        // 2c. Leading list index like "၁။ မဟာသတိပဋ္ဌာနသုတ်", "10. Metta", "01_Title", "10-Title", or "(2) Title"
         LEADING_NUM_RE.find(maskedForImplicit)?.let { m ->
-            val num = m.groupValues[1].toIntOrNull()
+            val rawDigits = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val num = rawDigits.toIntOrNull()
             if (num != null) {
                 val stripped = folded.removeRange(m.range)
                 val seriesKey = cleanSeriesSegment(stripped)

@@ -138,7 +138,13 @@ class DhammaRepository(
         catalogDao.observePopularSayadaws(16).map { list -> list.map { it.toModel() } }.distinctUntilChanged()
 
     val latestAudiosFlow: Flow<List<DhammaAudio>> =
-        catalogDao.observeLatestAudios(16).map { list -> list.map { it.toModel() } }.distinctUntilChanged()
+        catalogDao.observeLatestAudios(16)
+            .map { list ->
+                DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(
+                    deduplicateAudiosByCanonicalUrl(list.map { it.toModel() })
+                )
+            }
+            .distinctUntilChanged()
 
     val sayadawCountFlow: Flow<Int> = catalogDao.observeSayadawCount().distinctUntilChanged()
     val indexedSayadawCountFlow: Flow<Int> = catalogDao.observeIndexedSayadawCount().distinctUntilChanged()
@@ -352,6 +358,7 @@ class DhammaRepository(
                     catalogDao.pruneEnglishAudios()
                     catalogDao.pruneEnglishSayadaws()
                 }
+                deduplicateExistingCatalogSafely()
 
                 var websiteSyncedCount = 0
                 var apiTotalPages = 1
@@ -613,7 +620,11 @@ class DhammaRepository(
             val formattedTeacher = DhammaDisplayFormatter.formatSayadawName(link.sayadawName)
             DhammaDisplayFormatter.hasMyanmarScript(formattedTitle) &&
                 DhammaDisplayFormatter.hasMyanmarScript(formattedTeacher)
-        }.distinctBy { it.canonicalKey.ifBlank { it.id } }
+        }.distinctBy { link ->
+            DhammaDownloadScraper.canonicalizeUrl(link.mediaUrl)
+                .ifBlank { link.canonicalKey }
+                .ifBlank { link.id }
+        }
         if (filtered.isEmpty()) return 0
 
         val parentEntities = mutableListOf<SayadawEntity>()
@@ -653,10 +664,13 @@ class DhammaRepository(
             val blob = BilingualSearchMap.normalizeNfc(
                 "${link.title} $resolvedSayadawName ${link.section.orEmpty()} ${link.category.name} ${link.format} ${link.mediaType.label}"
             )
+            val canonical = DhammaDownloadScraper.canonicalizeUrl(link.mediaUrl)
+                .ifBlank { link.canonicalKey }
+                .ifBlank { link.id }
             audioEntities.add(
                 DhammaAudioEntity(
                     id = link.id,
-                    canonicalUrl = link.canonicalKey,
+                    canonicalUrl = canonical,
                     title = link.title,
                     sayadawId = resolvedSayadawId,
                     sayadawName = resolvedSayadawName,
@@ -669,7 +683,7 @@ class DhammaRepository(
                     sourceId = sourceId,
                     sourceName = sourceName,
                     format = link.format,
-                    publishedDate = stableFallbackPublishedDate(link.canonicalKey.ifBlank { link.id }, idx),
+                    publishedDate = stableFallbackPublishedDate(canonical, idx),
                     downloadable = true,
                     searchBlob = blob,
                     mediaType = link.mediaType.name,
@@ -680,11 +694,14 @@ class DhammaRepository(
             )
         }
 
+        val dedupedEntities = audioEntities.distinctBy { it.canonicalUrl.ifBlank { it.id } }
         return db.withTransaction {
             if (parentEntities.isNotEmpty()) {
                 catalogDao.insertSayadawsIgnore(parentEntities.distinctBy { it.id })
             }
-            catalogDao.insertAudiosIgnoreDuplicates(audioEntities).count { it != -1L }
+            val results = catalogDao.insertAudiosIgnoreDuplicates(dedupedEntities)
+            enrichConflictingEntitiesIfBlank(dedupedEntities, results)
+            results.count { it != -1L }
         }
     }
 
@@ -937,12 +954,15 @@ class DhammaRepository(
                 )
             }
             .mapIndexed { idx, link ->
+                val canonical = DhammaDownloadScraper.canonicalizeUrl(link.audioUrl)
+                    .ifBlank { link.canonicalKey }
+                    .ifBlank { link.id }
                 val blob = BilingualSearchMap.normalizeNfc(
                     "${link.title} ${entity.name} ${entity.englishSlug} ${link.section.orEmpty()} ${link.category.name}"
                 )
                 DhammaAudioEntity(
                     id = link.id,
-                    canonicalUrl = link.canonicalKey,
+                    canonicalUrl = canonical,
                     title = link.title,
                     sayadawId = entity.id,
                     sayadawName = entity.name,
@@ -955,13 +975,18 @@ class DhammaRepository(
                     sourceId = entity.sourceId,
                     sourceName = entity.sourceName,
                     format = link.format,
-                    publishedDate = stableFallbackPublishedDate(link.canonicalKey.ifBlank { link.id }, idx),
+                    publishedDate = stableFallbackPublishedDate(canonical, idx),
                     downloadable = true,
                     searchBlob = blob
                 )
             }
+            .distinctBy { it.canonicalUrl.ifBlank { it.id } }
         val insertedCount = if (audioEntities.isNotEmpty()) {
-            catalogDao.insertAudiosIgnoreDuplicates(audioEntities).count { it != -1L }
+            db.withTransaction {
+                val results = catalogDao.insertAudiosIgnoreDuplicates(audioEntities)
+                enrichConflictingEntitiesIfBlank(audioEntities, results)
+                results.count { it != -1L }
+            }
         } else 0
         val count = catalogDao.countAudiosForSayadaw(entity.id)
         catalogDao.markSayadawIndexed(
@@ -1033,11 +1058,322 @@ class DhammaRepository(
                 searchBlob = blob
             )
         }
+        val dedupedEntities = entities.distinctBy { it.canonicalUrl.ifBlank { it.id } }
         return db.withTransaction {
             catalogDao.insertSayadawsIgnore(missingParents)
-            val inserted = catalogDao.insertAudiosIgnoreDuplicates(entities)
+            val inserted = catalogDao.insertAudiosIgnoreDuplicates(dedupedEntities)
+            enrichConflictingEntitiesIfBlank(dedupedEntities, inserted)
             inserted.count { it != -1L }
         }
+    }
+
+    private suspend fun enrichConflictingEntitiesIfBlank(
+        entities: List<DhammaAudioEntity>,
+        insertResults: List<Long>
+    ) {
+        for (i in entities.indices) {
+            if (insertResults.getOrNull(i) != -1L) continue
+            val incoming = entities[i]
+            val hasEnrichableData = incoming.durationSec > 0 ||
+                incoming.thumbnailUrl.isNotBlank() ||
+                incoming.fileSizeBytes > 0L ||
+                incoming.pageCount > 0 ||
+                incoming.localFilePath.isNotBlank() ||
+                incoming.fileHash.isNotBlank()
+            if (!hasEnrichableData) continue
+            val existing = catalogDao.getAudioById(incoming.id)
+                ?: incoming.canonicalUrl.takeIf { it.isNotBlank() }?.let { catalogDao.getAudioByCanonicalUrl(it) }
+                ?: continue
+            catalogDao.enrichAudioMetadataIfBlank(
+                id = existing.id,
+                durationSec = incoming.durationSec,
+                thumbnailUrl = incoming.thumbnailUrl,
+                fileSizeBytes = incoming.fileSizeBytes,
+                pageCount = incoming.pageCount,
+                localFilePath = incoming.localFilePath,
+                fileHash = incoming.fileHash
+            )
+        }
+    }
+
+    data class CatalogDedupReport(
+        val beforeCountByType: Map<DhammaMediaType, Int>,
+        val afterCountByType: Map<DhammaMediaType, Int>,
+        val removedCountByType: Map<DhammaMediaType, Int>,
+        val preservedSameTitleDistinctCount: Int,
+        val remappedReferences: Int
+    ) {
+        val totalBefore: Int get() = beforeCountByType.values.sum()
+        val totalAfter: Int get() = afterCountByType.values.sum()
+        val totalRemoved: Int get() = removedCountByType.values.sum()
+    }
+
+    /**
+     * Non-destructive, transactional deduplication for existing catalog records.
+     *
+     * Rules:
+     * - Operates separately per mediaType (MP3 / VIDEO / PDF never merged across types).
+     * - Removes ONLY proven true duplicates sharing either:
+     *   (a) the same normalized canonical audio/media URL, OR
+     *   (b) the same sayadawId and the same non-empty normalized localFilePath.
+     * - NEVER merges items that merely share a title with different URLs, parts, or Sayadaws.
+     * - Remaps Favorites, Playlists, PlaybackProgress, Bookmarks, and Downloads to the kept ID
+     *   so user history and downloaded files are preserved without loss.
+     */
+    suspend fun deduplicateExistingCatalogSafely(): CatalogDedupReport = withContext(Dispatchers.IO) {
+        var totalRemovedAny = false
+        val report = db.withTransaction {
+            val allRows = catalogDao.getAllAudiosForDedup()
+            val beforeCounts = linkedMapOf(
+                DhammaMediaType.AUDIO to 0,
+                DhammaMediaType.VIDEO to 0,
+                DhammaMediaType.PDF to 0
+            )
+            val removedCounts = linkedMapOf(
+                DhammaMediaType.AUDIO to 0,
+                DhammaMediaType.VIDEO to 0,
+                DhammaMediaType.PDF to 0
+            )
+            for (row in allRows) {
+                val mt = DhammaMediaType.fromRaw(row.mediaType)
+                beforeCounts[mt] = (beforeCounts[mt] ?: 0) + 1
+            }
+
+            if (allRows.size <= 1) {
+                return@withTransaction CatalogDedupReport(
+                    beforeCountByType = beforeCounts,
+                    afterCountByType = beforeCounts.toMap(),
+                    removedCountByType = removedCounts,
+                    preservedSameTitleDistinctCount = 0,
+                    remappedReferences = 0
+                )
+            }
+
+            val downloadsAll = downloadDao.getAllOnce()
+            val completedDownloadIds = downloadsAll.asSequence()
+                .filter { it.status == "completed" && it.localFilePath.isNotBlank() }
+                .mapTo(hashSetOf()) { it.audioId }
+            val allFavorites = favoriteDao.getAllIncludingDeleted()
+            val allPlaylists = playlistDao.getAllIncludingDeleted()
+            val allProgress = progressDao.getAllIncludingDeleted()
+            val allBookmarks = bookmarkDao.getAllIncludingDeleted()
+
+            val referencedIds = HashSet<String>()
+            downloadsAll.forEach { referencedIds.add(it.audioId) }
+            allFavorites.filter { it.itemType == "audio" }.forEach { referencedIds.add(it.itemId) }
+            allProgress.forEach { referencedIds.add(it.audioId) }
+            allBookmarks.forEach { referencedIds.add(it.mediaId) }
+            allPlaylists.forEach { pl ->
+                pl.audioIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { referencedIds.add(it) }
+            }
+
+            val remapOldToKeeper = LinkedHashMap<String, String>()
+            var preservedSameTitleCount = 0
+
+            val byType = allRows.groupBy { DhammaMediaType.fromRaw(it.mediaType) }
+            for ((mediaType, rows) in byType) {
+                if (rows.size <= 1) continue
+
+                val parent = IntArray(rows.size) { it }
+                fun find(x: Int): Int {
+                    var curr = x
+                    while (parent[curr] != curr) {
+                        parent[curr] = parent[parent[curr]]
+                        curr = parent[curr]
+                    }
+                    return curr
+                }
+                fun union(a: Int, b: Int) {
+                    val ra = find(a)
+                    val rb = find(b)
+                    if (ra != rb) parent[rb] = ra
+                }
+
+                val firstByUrl = HashMap<String, Int>()
+                val firstByLocalPath = HashMap<String, Int>()
+                rows.forEachIndexed { idx, row ->
+                    val normUrl = DhammaDownloadScraper.canonicalizeUrl(row.audioUrl)
+                        .ifBlank { DhammaDownloadScraper.canonicalizeUrl(row.canonicalUrl) }
+                    if (normUrl.isNotBlank()) {
+                        val prev = firstByUrl.putIfAbsent(normUrl, idx)
+                        if (prev != null) union(prev, idx)
+                    }
+                    val normLocalPath = row.localFilePath.trim().replace('\\', '/').lowercase()
+                    if (normLocalPath.isNotBlank()) {
+                        val pathKey = "${row.sayadawId}\u0000$normLocalPath"
+                        val prev = firstByLocalPath.putIfAbsent(pathKey, idx)
+                        if (prev != null) union(prev, idx)
+                    }
+                }
+
+                val components = rows.indices.groupBy { find(it) }.values
+                val keptRows = ArrayList<DhammaAudioEntity>(components.size)
+
+                for (component in components) {
+                    if (component.size == 1) {
+                        keptRows.add(rows[component[0]])
+                        continue
+                    }
+                    val group = component.map { rows[it] }
+                    val keeper = group.sortedWith(
+                        compareByDescending<DhammaAudioEntity> { it.localFilePath.isNotBlank() }
+                            .thenByDescending { it.id in completedDownloadIds }
+                            .thenByDescending { it.id in referencedIds }
+                            .thenByDescending { entity ->
+                                (if (entity.durationSec > 0) 2 else 0) +
+                                    (if (entity.pageCount > 0) 1 else 0) +
+                                    (if (entity.fileSizeBytes > 0L) 1 else 0) +
+                                    (if (entity.thumbnailUrl.isNotBlank()) 1 else 0) +
+                                    (if (entity.fileHash.isNotBlank()) 1 else 0)
+                            }
+                            .thenByDescending { it.available }
+                            .thenBy { if (it.publishedDate > 0L) it.publishedDate else Long.MAX_VALUE }
+                            .thenBy { it.id }
+                    ).first()
+
+                    for (dup in group) {
+                        if (dup.id == keeper.id) continue
+                        catalogDao.enrichAudioMetadataIfBlank(
+                            id = keeper.id,
+                            durationSec = dup.durationSec,
+                            thumbnailUrl = dup.thumbnailUrl,
+                            fileSizeBytes = dup.fileSizeBytes,
+                            pageCount = dup.pageCount,
+                            localFilePath = dup.localFilePath,
+                            fileHash = dup.fileHash
+                        )
+                        remapOldToKeeper[dup.id] = keeper.id
+                        removedCounts[mediaType] = (removedCounts[mediaType] ?: 0) + 1
+                    }
+                    keptRows.add(keeper)
+                }
+
+                // Count distinct kept items sharing identical normalized titles (intentionally preserved)
+                preservedSameTitleCount += keptRows
+                    .groupBy { BilingualSearchMap.normalizeForSearch(it.title) }
+                    .count { (t, list) -> t.isNotBlank() && list.size > 1 }
+            }
+
+            var remappedRefs = 0
+            if (remapOldToKeeper.isNotEmpty()) {
+                totalRemovedAny = true
+                val now = System.currentTimeMillis()
+
+                // 1. Favorites (respect UNIQUE ownerUid, itemType, itemId)
+                val favByKey = allFavorites.associateBy { Triple(it.ownerUid, it.itemType, it.itemId) }.toMutableMap()
+                for (fav in allFavorites) {
+                    if (fav.itemType != "audio") continue
+                    val targetId = remapOldToKeeper[fav.itemId] ?: continue
+                    val targetKey = Triple(fav.ownerUid, fav.itemType, targetId)
+                    val existingTarget = favByKey[targetKey]
+                    if (existingTarget == null) {
+                        favoriteDao.updateItemId(fav.id, targetId, maxOf(fav.updatedAt, now))
+                        favByKey.remove(Triple(fav.ownerUid, fav.itemType, fav.itemId))
+                        favByKey[targetKey] = fav.copy(itemId = targetId)
+                        remappedRefs += 1
+                    } else if (existingTarget.id != fav.id) {
+                        if (existingTarget.deleted && !fav.deleted) {
+                            favoriteDao.deleteById(existingTarget.id)
+                            favoriteDao.updateItemId(fav.id, targetId, maxOf(fav.updatedAt, now))
+                            favByKey[targetKey] = fav.copy(itemId = targetId)
+                        } else {
+                            favoriteDao.deleteById(fav.id)
+                        }
+                        remappedRefs += 1
+                    }
+                }
+
+                // 2. Playlists (replace oldId with keeperId and deduplicate IDs)
+                for (pl in allPlaylists) {
+                    val originalIds = pl.audioIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    val mappedIds = originalIds.map { remapOldToKeeper[it] ?: it }.distinct()
+                    if (mappedIds != originalIds) {
+                        playlistDao.upsert(
+                            pl.copy(
+                                audioIdsCsv = mappedIds.joinToString(","),
+                                updatedAt = maxOf(pl.updatedAt, now),
+                                syncPending = pl.ownerUid.isNotBlank() || pl.syncPending
+                            )
+                        )
+                        remappedRefs += 1
+                    }
+                }
+
+                // 3. PlaybackProgress (composite PK audioId, ownerUid)
+                val progByKey = allProgress.associateBy { it.audioId to it.ownerUid }.toMutableMap()
+                for (prog in allProgress) {
+                    val targetId = remapOldToKeeper[prog.audioId] ?: continue
+                    val targetKey = targetId to prog.ownerUid
+                    val existingTarget = progByKey[targetKey]
+                    if (existingTarget == null) {
+                        progressDao.upsert(prog.copy(audioId = targetId))
+                        progressDao.deleteByAudioIdAndOwner(prog.audioId, prog.ownerUid)
+                        progByKey[targetKey] = prog.copy(audioId = targetId)
+                        remappedRefs += 1
+                    } else {
+                        val preferDup = (!prog.deleted && existingTarget.deleted) ||
+                            (prog.deleted == existingTarget.deleted && (
+                                prog.updatedAt > existingTarget.updatedAt ||
+                                    prog.positionSec > existingTarget.positionSec ||
+                                    prog.lastReadPage > existingTarget.lastReadPage
+                                ))
+                        if (preferDup) {
+                            progressDao.upsert(prog.copy(audioId = targetId))
+                            progByKey[targetKey] = prog.copy(audioId = targetId)
+                        }
+                        progressDao.deleteByAudioIdAndOwner(prog.audioId, prog.ownerUid)
+                        remappedRefs += 1
+                    }
+                }
+
+                // 4. Bookmarks
+                for (bm in allBookmarks) {
+                    val targetId = remapOldToKeeper[bm.mediaId] ?: continue
+                    bookmarkDao.updateMediaId(bm.id, targetId, maxOf(bm.updatedAt, now))
+                    remappedRefs += 1
+                }
+
+                // 5. Downloads (never delete physical offline files!)
+                val downloadsById = downloadsAll.associateBy { it.audioId }.toMutableMap()
+                for (dl in downloadsAll) {
+                    val targetId = remapOldToKeeper[dl.audioId] ?: continue
+                    val existingTarget = downloadsById[targetId]
+                    if (existingTarget == null || (existingTarget.status != "completed" && dl.status == "completed")) {
+                        downloadDao.upsert(dl.copy(audioId = targetId))
+                        downloadDao.deleteById(dl.audioId)
+                        downloadsById[targetId] = dl.copy(audioId = targetId)
+                        remappedRefs += 1
+                    } else if (existingTarget.localFilePath == dl.localFilePath || dl.status != "completed") {
+                        downloadDao.deleteById(dl.audioId)
+                        remappedRefs += 1
+                    }
+                }
+
+                // 6. Remove only verified redundant catalog rows
+                for (dupId in remapOldToKeeper.keys) {
+                    catalogDao.deleteAudioById(dupId)
+                }
+                catalogDao.refreshSayadawCountsFromAudios()
+            }
+
+            val afterCounts = linkedMapOf(
+                DhammaMediaType.AUDIO to ((beforeCounts[DhammaMediaType.AUDIO] ?: 0) - (removedCounts[DhammaMediaType.AUDIO] ?: 0)),
+                DhammaMediaType.VIDEO to ((beforeCounts[DhammaMediaType.VIDEO] ?: 0) - (removedCounts[DhammaMediaType.VIDEO] ?: 0)),
+                DhammaMediaType.PDF to ((beforeCounts[DhammaMediaType.PDF] ?: 0) - (removedCounts[DhammaMediaType.PDF] ?: 0))
+            )
+
+            CatalogDedupReport(
+                beforeCountByType = beforeCounts,
+                afterCountByType = afterCounts,
+                removedCountByType = removedCounts,
+                preservedSameTitleDistinctCount = preservedSameTitleCount,
+                remappedReferences = remappedRefs
+            )
+        }
+        if (totalRemovedAny) {
+            clearMetadataMemoryCaches()
+        }
+        report
     }
 
     private fun deduplicateAudiosByCanonicalUrl(audios: List<DhammaAudio>): List<DhammaAudio> {
@@ -1090,7 +1426,20 @@ class DhammaRepository(
                 it.id to "${it.name} ${it.slug} ${it.description}"
             }
             val rows = catalogDao.loadAudioSearchIndexRowsByType(mediaType.name)
-            val built = rows.map { row ->
+            // Deduplicate inside the search index before computing totals and paginating
+            val seenIds = HashSet<String>(rows.size)
+            val seenUrls = HashSet<String>(rows.size)
+            val seenLocalPaths = HashSet<String>()
+            val uniqueRows = rows.sortedByDescending { it.localFilePath.isNotBlank() }.filter { row ->
+                val idOk = seenIds.add(row.id)
+                val normUrl = DhammaDownloadScraper.canonicalizeUrl(row.audioUrl)
+                    .ifBlank { DhammaDownloadScraper.canonicalizeUrl(row.canonicalUrl) }
+                val urlOk = normUrl.isBlank() || seenUrls.add(normUrl)
+                val normPath = row.localFilePath.trim().replace('\\', '/').lowercase()
+                val pathOk = normPath.isBlank() || seenLocalPaths.add("${row.sayadawId}\u0000$normPath")
+                idOk && urlOk && pathOk
+            }
+            val built = uniqueRows.map { row ->
                 val slug = slugsById[row.sayadawId].orEmpty()
                 val formattedTeacher = DhammaDisplayFormatter.formatSayadawName(row.sayadawName, slug)
                 val formattedTitle = DhammaDisplayFormatter.formatAudioTitle(row.title, row.section, row.categoryName)
@@ -1173,7 +1522,7 @@ class DhammaRepository(
                     if (dateCmp != 0) dateCmp else a.id.compareTo(b.id)
                 }
                 "sayadaw" -> filtered.sortedWith { a, b ->
-                    val teacherCmp = a.teacherNorm.compareTo(b.teacherNorm)
+                    val teacherCmp = DhammaTitleNaturalSort.compareNaturalStrings(a.teacherNorm, b.teacherNorm)
                     if (teacherCmp != 0) return@sortedWith teacherCmp
                     val titleCmp = DhammaTitleNaturalSort.compareByTitleAndParts(a.title, a.partKey, b.title, b.partKey)
                     if (titleCmp != 0) return@sortedWith titleCmp
@@ -1248,7 +1597,7 @@ class DhammaRepository(
                 if (dateCmp != 0) dateCmp else a.first.id.compareTo(b.first.id)
             }
             "sayadaw" -> Comparator<Pair<IndexedAudioEntry, Int>> { a, b ->
-                val teacherCmp = a.first.teacherNorm.compareTo(b.first.teacherNorm)
+                val teacherCmp = DhammaTitleNaturalSort.compareNaturalStrings(a.first.teacherNorm, b.first.teacherNorm)
                 if (teacherCmp != 0) return@Comparator teacherCmp
                 val titleCmp = DhammaTitleNaturalSort.compareByTitleAndParts(
                     a.first.title, a.first.partKey, b.first.title, b.first.partKey
@@ -2211,20 +2560,18 @@ class DhammaRepository(
         val resolvedId = existing?.id ?: "$idPrefix${UUID.randomUUID().toString().take(12)}"
         val resolvedCanonical = DhammaDownloadScraper.canonicalizeUrl(cleanAudioUrl).ifBlank { "admin/$resolvedId" }
         val cleanHash = fileHash.trim()
-        if (existing == null) {
-            val duplicateByUrl = catalogDao.getAudioByCanonicalUrl(resolvedCanonical)
-            if (duplicateByUrl != null) {
+        val duplicateByUrl = catalogDao.getAudioByCanonicalUrl(resolvedCanonical)
+        if (duplicateByUrl != null && duplicateByUrl.id != resolvedId) {
+            return@withContext Result.failure(
+                IllegalArgumentException("ဤ URL ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
+            )
+        }
+        if (cleanHash.isNotEmpty()) {
+            val duplicateByHash = catalogDao.getAudioByFileHash(cleanHash)
+            if (duplicateByHash != null && duplicateByHash.id != resolvedId) {
                 return@withContext Result.failure(
-                    IllegalArgumentException("ဤ URL ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
+                    IllegalArgumentException("ဤ File Hash ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
                 )
-            }
-            if (cleanHash.isNotEmpty()) {
-                val duplicateByHash = catalogDao.getAudioByFileHash(cleanHash)
-                if (duplicateByHash != null) {
-                    return@withContext Result.failure(
-                        IllegalArgumentException("ဤ File Hash ဖြင့် ဖိုင်စာရင်းထဲတွင် ရှိပြီးဖြစ်ပါသည်")
-                    )
-                }
             }
         }
         val defaultFmt = when (mediaType) {

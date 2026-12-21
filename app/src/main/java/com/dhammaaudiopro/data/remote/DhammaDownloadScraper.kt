@@ -304,17 +304,24 @@ object DhammaDownloadScraper {
     }
 
     fun canonicalizeUrl(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
         return try {
-            val parsed = URL(url)
+            val parsed = URL(trimmed)
             val host = parsed.host.lowercase().removePrefix("www.")
             val decodedPath = try {
                 URLDecoder.decode(parsed.path, "UTF-8")
             } catch (_: Exception) {
                 parsed.path
             }
-            "$host${decodedPath.lowercase().replace(Regex("/+"), "/")}"
+            val nfcPath = java.text.Normalizer.normalize(decodedPath, java.text.Normalizer.Form.NFC)
+            var cleanPath = nfcPath.lowercase().replace(Regex("/+"), "/")
+            if (cleanPath.length > 1 && cleanPath.endsWith('/')) {
+                cleanPath = cleanPath.trimEnd('/')
+            }
+            "$host$cleanPath"
         } catch (_: Exception) {
-            url.lowercase().trim()
+            java.text.Normalizer.normalize(trimmed, java.text.Normalizer.Form.NFC).lowercase()
         }
     }
 

@@ -245,6 +245,7 @@ class CloudSyncRepository(
                         val idsList = (remote.get("audioIds") as? List<*>)
                             ?.mapNotNull { it?.toString()?.trim() }
                             ?.filter { it.isNotEmpty() }
+                            ?.distinct()
                             .orEmpty()
                         val localEntity = PlaylistEntity(
                             id = local?.id ?: docId,
@@ -280,7 +281,7 @@ class CloudSyncRepository(
                                     "id" to docId,
                                     "name" to local.name.take(160),
                                     "description" to local.description.take(500),
-                                    "audioIds" to parseCsv(local.audioIdsCsv).take(200),
+                                    "audioIds" to parseCsv(local.audioIdsCsv).distinct().take(200),
                                     "deleted" to local.deleted,
                                     "clientUpdatedAt" to local.updatedAt.coerceAtLeast(0L),
                                     "createdAt" to createdAtField,
@@ -595,6 +596,7 @@ class CloudSyncRepository(
                             val audioIds = (doc.get("audioIds") as? List<*>)
                                 ?.mapNotNull { it?.toString()?.trim() }
                                 ?.filter { it.isNotEmpty() }
+                                ?.distinct()
                                 .orEmpty()
                             playlistDao.upsert(
                                 PlaylistEntity(

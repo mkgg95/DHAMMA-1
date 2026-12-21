@@ -1792,11 +1792,19 @@ class DhammaViewModel(application: Application) : AndroidViewModel(application) 
                         if (score > 0) a to score else null
                     }
                 }.sortedByDescending { it.second }.map { it.first }
+            val seenOfflineIds = HashSet<String>(baseCompleted.size)
+            val seenOfflineUrls = HashSet<String>(baseCompleted.size)
+            val uniqueOffline = baseCompleted.filter { audio ->
+                val idOk = seenOfflineIds.add(audio.id)
+                val canon = DhammaDownloadScraper.canonicalizeUrl(audio.audioUrl)
+                val urlOk = canon.isBlank() || seenOfflineUrls.add(canon)
+                idOk && urlOk
+            }
             val queryHasExplicitDigit = expanded.normalized.any { it in '0'..'9' }
             val completed = if (!queryHasExplicitDigit) {
-                com.dhammaaudiopro.data.model.DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(baseCompleted)
+                com.dhammaaudiopro.data.model.DhammaTitleNaturalSort.sortAudiosPreservingBaseOrder(uniqueOffline)
             } else {
-                baseCompleted
+                uniqueOffline
             }
             _libraryState.update {
                 it.copy(

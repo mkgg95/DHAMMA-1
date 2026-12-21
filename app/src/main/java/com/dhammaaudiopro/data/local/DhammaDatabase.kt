@@ -370,6 +370,9 @@ data class SuttaCountsRow(
 
 data class AudioSearchIndexRow(
     val id: String,
+    val canonicalUrl: String,
+    val audioUrl: String,
+    val localFilePath: String,
     val title: String,
     val sayadawId: String,
     val sayadawName: String,
@@ -517,6 +520,29 @@ interface CatalogDao {
     @Query("SELECT * FROM dhamma_audios WHERE fileHash != '' AND fileHash = :fileHash LIMIT 1")
     suspend fun getAudioByFileHash(fileHash: String): DhammaAudioEntity?
 
+    @Query("SELECT * FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' ORDER BY id ASC")
+    suspend fun getAllAudiosForDedup(): List<DhammaAudioEntity>
+
+    @Query(
+        "UPDATE dhamma_audios SET " +
+            "durationSec = CASE WHEN durationSec = 0 AND :durationSec > 0 THEN :durationSec ELSE durationSec END, " +
+            "thumbnailUrl = CASE WHEN thumbnailUrl = '' AND :thumbnailUrl != '' THEN :thumbnailUrl ELSE thumbnailUrl END, " +
+            "fileSizeBytes = CASE WHEN fileSizeBytes = 0 AND :fileSizeBytes > 0 THEN :fileSizeBytes ELSE fileSizeBytes END, " +
+            "pageCount = CASE WHEN pageCount = 0 AND :pageCount > 0 THEN :pageCount ELSE pageCount END, " +
+            "localFilePath = CASE WHEN localFilePath = '' AND :localFilePath != '' THEN :localFilePath ELSE localFilePath END, " +
+            "fileHash = CASE WHEN fileHash = '' AND :fileHash != '' THEN :fileHash ELSE fileHash END " +
+            "WHERE id = :id"
+    )
+    suspend fun enrichAudioMetadataIfBlank(
+        id: String,
+        durationSec: Int,
+        thumbnailUrl: String,
+        fileSizeBytes: Long,
+        pageCount: Int,
+        localFilePath: String,
+        fileHash: String
+    )
+
     @Query("UPDATE dhamma_audios SET durationSec = :durationSec WHERE id = :audioId AND durationSec = 0")
     suspend fun updateDurationIfUnknown(audioId: String, durationSec: Int)
 
@@ -618,13 +644,13 @@ interface CatalogDao {
     suspend fun getMediaIndexSignature(mediaType: String): String?
 
     @Query(
-        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
+        "SELECT id, canonicalUrl, audioUrl, localFilePath, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
             "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND available = 1 ORDER BY publishedDate DESC, id ASC"
     )
     suspend fun loadAudioSearchIndexRows(): List<AudioSearchIndexRow>
 
     @Query(
-        "SELECT id, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
+        "SELECT id, canonicalUrl, audioUrl, localFilePath, title, sayadawId, sayadawName, section, categoryId, categoryName, sourceName, searchBlob, publishedDate, mediaType " +
             "FROM dhamma_audios WHERE sourceId NOT LIKE '%-en' AND mediaType = :mediaType AND available = 1 ORDER BY publishedDate DESC, id ASC"
     )
     suspend fun loadAudioSearchIndexRowsByType(mediaType: String): List<AudioSearchIndexRow>
@@ -668,6 +694,12 @@ interface FavoriteDao {
     @Query("UPDATE favorites SET deleted = 1, syncPending = :syncPending, updatedAt = :updatedAt WHERE id = :id")
     suspend fun softDeleteById(id: String, updatedAt: Long, syncPending: Boolean)
 
+    @Query("SELECT * FROM favorites")
+    suspend fun getAllIncludingDeleted(): List<FavoriteEntity>
+
+    @Query("UPDATE favorites SET itemId = :newItemId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateItemId(id: String, newItemId: String, updatedAt: Long)
+
     @Query("DELETE FROM favorites WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -709,6 +741,9 @@ interface PlaylistDao {
 
     @Query("UPDATE playlists SET deleted = 1, syncPending = :syncPending, updatedAt = :updatedAt WHERE id = :id")
     suspend fun softDeleteById(id: String, updatedAt: Long, syncPending: Boolean)
+
+    @Query("SELECT * FROM playlists")
+    suspend fun getAllIncludingDeleted(): List<PlaylistEntity>
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deleteById(id: String)
@@ -822,6 +857,12 @@ interface PlaybackProgressDao {
     @Query("UPDATE playback_progress SET syncPending = 0 WHERE ownerUid = :ownerUid AND audioId IN (:audioIds)")
     suspend fun markSyncedForOwner(ownerUid: String, audioIds: List<String>)
 
+    @Query("SELECT * FROM playback_progress")
+    suspend fun getAllIncludingDeleted(): List<PlaybackProgressEntity>
+
+    @Query("DELETE FROM playback_progress WHERE audioId = :audioId AND ownerUid = :ownerUid")
+    suspend fun deleteByAudioIdAndOwner(audioId: String, ownerUid: String)
+
     @Query("DELETE FROM playback_progress WHERE ownerUid = :ownerUid")
     suspend fun deleteAllForOwner(ownerUid: String)
 }
@@ -854,6 +895,12 @@ interface BookmarkDao {
 
     @Query("UPDATE bookmarks SET syncPending = 0 WHERE id IN (:ids)")
     suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT * FROM bookmarks")
+    suspend fun getAllIncludingDeleted(): List<BookmarkEntity>
+
+    @Query("UPDATE bookmarks SET mediaId = :newMediaId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateMediaId(id: String, newMediaId: String, updatedAt: Long)
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteById(id: String)
